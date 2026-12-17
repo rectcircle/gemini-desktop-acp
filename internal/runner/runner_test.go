@@ -1,0 +1,449 @@
+package runner
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"gemini-desktop-acp/internal/ax"
+	"gemini-desktop-acp/internal/pool"
+)
+
+type mockDriver struct {
+	polls                atomic.Int32
+	writeResultMD        bool
+	failFirstMCPThenPass bool
+	failContinueNotFound bool
+	continueCalls        atomic.Int32
+	dispatchCalls        atomic.Int32
+	replyText            string
+	dispatchedConv       string
+	lastPrompt           string
+	stopped              atomic.Bool
+	simulateBgConv       bool
+	bgInspectCount       atomic.Int32
+}
+
+func (m *mockDriver) Check(ctx context.Context) (*ax.Result, error) {
+	return &ax.Result{OK: true, AccessibilityOK: true, GeminiRunning: true}, nil
+}
+func (m *mockDriver) ListConvs(ctx context.Context) (*ax.Result, error) {
+	return &ax.Result{OK: true}, nil
+}
+func (m *mockDriver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
+	n := m.dispatchCalls.Add(1)
+	m.lastPrompt = prompt
+	if m.writeResultMD && !m.failFirstMCPThenPass {
+		// Extract absolute result.md path from prompt and write simulated Gemini output.
+		re := regexp.MustCompile(`(/[^\s（]+result\.md)`)
+		if match := re.FindStringSubmatch(prompt); len(match) > 1 {
+			_ = os.WriteFile(match[1], []byte("# Done\nResult from Gemini Task mode"), 0o644)
+		}
+	}
+	cid := convID
+	if cid == "" {
+		cid = fmt.Sprintf("sidebar.conversation.mock-%d", n)
+	}
+	m.dispatchedConv = cid
+	return &ax.Result{OK: true, ConvID: cid, Submitted: true}, nil
+}
+func (m *mockDriver) ContinueConv(ctx context.Context, convID string, prompt string) (*ax.Result, error) {
+	m.continueCalls.Add(1)
+	if m.failContinueNotFound {
+		return &ax.Result{OK: false, Code: 13, Error: "conversation not found in sidebar", ConvID: convID}, fmt.Errorf("ax helper continue-conv error (code=13): conversation not found in sidebar")
+	}
+	m.lastPrompt = prompt
+	if m.writeResultMD {
+		re := regexp.MustCompile(`(/[^\s（]+result\.md)`)
+		if match := re.FindStringSubmatch(prompt); len(match) > 1 {
+			_ = os.WriteFile(match[1], []byte("# Recovered\nResult after MCP auto-retry"), 0o644)
+		}
+	}
+	return &ax.Result{OK: true, ConvID: convID, Submitted: true}, nil
+}
+func (m *mockDriver) ConvStatus(ctx context.Context, convID string, autoApprove bool, selectIfNeeded bool) (*ax.Result, error) {
+	if selectIfNeeded {
+		m.bgInspectCount.Add(1)
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  convID,
+			IsRunning:     false,
+			AllowClicked:  autoApprove,
+			ProgressSteps: []string{"背景巡检已自动允许目录访问"},
+		}, nil
+	}
+	n := m.polls.Add(1)
+	if m.simulateBgConv {
+		if m.bgInspectCount.Load() == 0 {
+			return &ax.Result{
+				OK:           true,
+				ActiveConvID: "sidebar.conversation.other-task",
+				IsRunning:    true,
+				SidebarBusy:  true,
+			}, nil
+		}
+		return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: false}, nil
+	}
+	if n == 1 {
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  convID,
+			IsRunning:     true,
+			HasStopButton: true,
+			AllowClicked:  autoApprove,
+			ProgressSteps: []string{"正在深入思考", "连接项目工作目录以写入结果文件"},
+		}, nil
+	}
+	if n == 2 {
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  convID,
+			IsRunning:     false,
+			ProgressSteps: []string{"正在深入思考", "将最终回复写入结果文件"},
+		}, nil
+	}
+	return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: false, HasStopButton: false}, nil
+}
+func (m *mockDriver) StopConv(ctx context.Context, convID string) (*ax.Result, error) {
+	m.stopped.Store(true)
+	return &ax.Result{OK: true, Stopped: true}, nil
+}
+func (m *mockDriver) ReadModel(ctx context.Context) (*ax.Result, error) {
+	return &ax.Result{OK: true, Model: "Gemini Auto"}, nil
+}
+func (m *mockDriver) ListModels(ctx context.Context) (*ax.Result, error) {
+	return &ax.Result{OK: true, Models: []ax.ModelItem{
+		{ID: "gemini-4-neon", Name: "4 Neon · 更深入的分析"},
+		{ID: "gemini-4-hydrogen", Name: "4 Hydrogen · 日常帮助"},
+	}}, nil
+}
+func (m *mockDriver) SwitchModel(ctx context.Context, targetModel string) (*ax.Result, error) {
+	return &ax.Result{OK: true, Model: targetModel}, nil
+}
+func (m *mockDriver) ReadReply(ctx context.Context, convID string) (*ax.Result, error) {
+	return &ax.Result{OK: true, ReplyText: m.replyText, CopyCount: 1}, nil
+}
+
+func TestRunnerTaskModeResultMD(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = t.TempDir()
+	cfg.PreferredTool = "@desktop-commander"
+	r := New(drv, st, cfg)
+
+	cwd := t.TempDir()
+	var statuses []string
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-task",
+		Cwd:       cwd,
+		Mode:      ModeTask,
+		Prompt:    "Analyze repo structure",
+		OnStatus: func(s string) {
+			statuses = append(statuses, s)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected source result.md, got %s", resp.Source)
+	}
+	if !strings.HasPrefix(resp.ResultFile, cfg.HubDir) {
+		t.Fatalf("expected result.md inside dedicated HubDir %s, got %s", cfg.HubDir, resp.ResultFile)
+	}
+	if _, statErr := os.Stat(cwd + "/.gemini-task"); !os.IsNotExist(statErr) {
+		t.Fatalf("expected project cwd not to be polluted with .gemini-task")
+	}
+	if !strings.Contains(drv.lastPrompt, "`DONE`") {
+		t.Fatalf("expected concise DONE instruction in task prompt, got: %s", drv.lastPrompt)
+	}
+	if !strings.Contains(resp.Text, "Result from Gemini Task mode") {
+		t.Fatalf("unexpected text: %s", resp.Text)
+	}
+	if resp.ConvID != "sidebar.conversation.mock-1" {
+		t.Fatalf("unexpected convID: %s", resp.ConvID)
+	}
+	if !strings.Contains(drv.lastPrompt, "@desktop-commander") {
+		t.Fatalf("expected @desktop-commander instruction in task prompt, got: %s", drv.lastPrompt)
+	}
+	// Verify deduplicated progress steps were streamed via OnStatus.
+	thinkingCount := 0
+	sawWriteStep := false
+	for _, s := range statuses {
+		if s == "• 正在深入思考" {
+			thinkingCount++
+		}
+		if s == "• 将最终回复写入结果文件" {
+			sawWriteStep = true
+		}
+	}
+	if thinkingCount != 1 || !sawWriteStep {
+		t.Fatalf("expected deduped progress steps (thinkingCount=%d, sawWriteStep=%v), got: %v", thinkingCount, sawWriteStep, statuses)
+	}
+}
+
+func TestRunnerBackgroundInspectAutoApprove(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true, simulateBgConv: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.BgInspectInterval = 25 * time.Millisecond
+	r := New(drv, st, cfg)
+
+	var statuses []string
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-bg",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "Parallel background task",
+		OnStatus: func(s string) {
+			statuses = append(statuses, s)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected result.md, got %s", resp.Source)
+	}
+	if drv.bgInspectCount.Load() != 1 {
+		t.Fatalf("expected 1 background inspection switch, got %d", drv.bgInspectCount.Load())
+	}
+	joined := strings.Join(statuses, "\n")
+	if !strings.Contains(joined, "背景巡检已自动允许目录访问") {
+		t.Fatalf("expected background inspection progress step, got: %s", joined)
+	}
+}
+
+func TestRunnerAskModeFallbackCopyButton(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: false, replyText: "Answer via copy-button"}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	r := New(drv, st, cfg)
+
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-ask",
+		Cwd:       t.TempDir(),
+		Mode:      ModeAsk,
+		Prompt:    "Hello Gemini",
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "copy-button" || resp.Text != "Answer via copy-button" {
+		t.Fatalf("unexpected resp: %+v", resp)
+	}
+}
+
+func TestRunnerAutoRetryOnMCPUnavailable(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{
+		writeResultMD:        true,
+		failFirstMCPThenPass: true,
+		replyText:            "[MCP_UNAVAILABLE: @desktop-commander]",
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.PreferredTool = "@desktop-commander"
+	r := New(drv, st, cfg)
+
+	var statuses []string
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-mcp-retry",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "Check repo status",
+		OnStatus: func(s string) {
+			statuses = append(statuses, s)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" || !strings.Contains(resp.Text, "Result after MCP auto-retry") {
+		t.Fatalf("expected recovered result.md response, got: %+v", resp)
+	}
+	if drv.continueCalls.Load() != 1 {
+		t.Fatalf("expected 1 automatic ContinueConv retry, got %d", drv.continueCalls.Load())
+	}
+	if !strings.Contains(strings.Join(statuses, "\n"), "自动重试一次") {
+		t.Fatalf("expected retry notice in statuses, got: %v", statuses)
+	}
+}
+
+func TestRunnerOffloadsPriorHandoffContextToFile(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	r := New(drv, st, cfg)
+
+	handoffPrompt := "## 待办\n执行 veneer plugin install\n\n[End of prior conversation context. Respond to the user’s message below.]\n\n上面我们做了啥？"
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-handoff",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    handoffPrompt,
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected result.md, got %s", resp.Source)
+	}
+	if strings.Contains(drv.lastPrompt, "veneer plugin install") {
+		t.Fatalf("expected prior context to be offloaded out of dispatched prompt, got: %s", drv.lastPrompt)
+	}
+	if !strings.Contains(drv.lastPrompt, "prior_context.md") || !strings.Contains(drv.lastPrompt, "上面我们做了啥？") {
+		t.Fatalf("expected prior_context.md reference and current user question in prompt, got: %s", drv.lastPrompt)
+	}
+	priorFile := strings.TrimSuffix(resp.ResultFile, "result.md") + "prior_context.md"
+	data, err := os.ReadFile(priorFile)
+	if err != nil {
+		t.Fatalf("read prior_context.md: %v", err)
+	}
+	if !strings.Contains(string(data), "veneer plugin install") {
+		t.Fatalf("expected prior transcript inside prior_context.md, got: %s", string(data))
+	}
+
+	// Also verify Orca's Native Chat switch-agent marker ("Use the current user message for instructions.").
+	nativeSwitchPrompt := "The saved chat history below provides context for the new user message that follows it.\nRecent saved chat context:\n````text\nold stuff\n````\nUse the current user message for instructions.\n\n总结一下上面的改动"
+	prior, cur, ok := splitPriorContext(nativeSwitchPrompt)
+	if !ok || !strings.Contains(prior, "old stuff") || cur != "总结一下上面的改动" {
+		t.Fatalf("unexpected splitPriorContext result: ok=%v prior=%q cur=%q", ok, prior, cur)
+	}
+}
+
+func TestRunnerRecreatesDeletedConvWithLocalTranscript(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	r := New(drv, st, cfg)
+	cwd := t.TempDir()
+
+	// Turn 1: establishes conversation and saves local transcript.
+	resp1, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-recreate",
+		Cwd:       cwd,
+		Mode:      ModeTask,
+		Prompt:    "First turn secret token: ALPHA_999",
+	})
+	if err != nil {
+		t.Fatalf("Turn 1 RunTurn: %v", err)
+	}
+	if resp1.ConvID != "sidebar.conversation.mock-1" {
+		t.Fatalf("unexpected turn 1 convID: %s", resp1.ConvID)
+	}
+
+	// Turn 2: simulate user deleted mock-1 in Gemini.app sidebar (ContinueConv returns code=13).
+	drv.failContinueNotFound = true
+	var statuses []string
+	resp2, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-recreate",
+		ConvID:    resp1.ConvID,
+		Cwd:       cwd,
+		Mode:      ModeTask,
+		Prompt:    "What was the secret token?",
+		OnStatus: func(s string) {
+			statuses = append(statuses, s)
+		},
+	})
+	if err != nil {
+		t.Fatalf("Turn 2 RunTurn: %v", err)
+	}
+	if resp2.ConvID != "sidebar.conversation.mock-2" {
+		t.Fatalf("expected recreated convID mock-2, got %s", resp2.ConvID)
+	}
+	if !strings.Contains(drv.lastPrompt, "prior_context.md") {
+		t.Fatalf("expected prior_context.md in recreated prompt, got: %s", drv.lastPrompt)
+	}
+	priorFile := strings.TrimSuffix(resp2.ResultFile, "result.md") + "prior_context.md"
+	data, err := os.ReadFile(priorFile)
+	if err != nil {
+		t.Fatalf("read recreated prior_context.md: %v", err)
+	}
+	if !strings.Contains(string(data), "ALPHA_999") || !strings.Contains(string(data), "Result from Gemini Task mode") {
+		t.Fatalf("expected turn 1 history in prior_context.md, got: %s", string(data))
+	}
+	if !strings.Contains(strings.Join(statuses, "\n"), "被删除") {
+		t.Fatalf("expected deletion recovery notice in statuses, got: %v", statuses)
+	}
+}
+
+func TestRunnerSavesImageAndAudioAttachments(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = t.TempDir()
+	r := New(drv, st, cfg)
+	cwd := t.TempDir()
+
+	// 1x1 transparent PNG in base64 + dummy wav bytes
+	pngB64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	wavB64 := "UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA="
+
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-mm",
+		Cwd:       cwd,
+		Mode:      ModeTask,
+		Prompt:    "帮我看看这张图",
+		Attachments: []Attachment{
+			{Kind: "image", MimeType: "image/png", Data: pngB64},
+			{Kind: "audio", MimeType: "audio/wav", Data: wavB64},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if !strings.Contains(drv.lastPrompt, "image-1.png") || !strings.Contains(drv.lastPrompt, "audio-2.wav") {
+		t.Fatalf("expected saved attachment paths in prompt, got: %s", drv.lastPrompt)
+	}
+	if !strings.Contains(drv.lastPrompt, "view_file") {
+		t.Fatalf("expected native view_file instruction for multimodal attachments, got: %s", drv.lastPrompt)
+	}
+	attachDir := strings.TrimSuffix(resp.ResultFile, "result.md") + "attachments"
+	if info, err := os.Stat(attachDir + "/image-1.png"); err != nil || info.Size() == 0 {
+		t.Fatalf("expected saved image-1.png, err=%v", err)
+	}
+	if info, err := os.Stat(attachDir + "/audio-2.wav"); err != nil || info.Size() == 0 {
+		t.Fatalf("expected saved audio-2.wav, err=%v", err)
+	}
+}

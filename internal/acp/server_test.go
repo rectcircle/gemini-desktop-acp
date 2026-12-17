@@ -1,0 +1,123 @@
+package acp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"gemini-desktop-acp/internal/pool"
+	"gemini-desktop-acp/internal/runner"
+)
+
+type fakeTurnRunner struct {
+	lastReq runner.Request
+	resp    *runner.Response
+}
+
+func (f *fakeTurnRunner) RunTurn(ctx context.Context, req runner.Request) (*runner.Response, error) {
+	f.lastReq = req
+	if req.OnStatus != nil {
+		req.OnStatus("working...")
+	}
+	return f.resp, nil
+}
+
+func TestACPStdioLifecycle(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	fr := &fakeTurnRunner{
+		resp: &runner.Response{
+			ConvID: "sidebar.conversation.abc",
+			Text:   "Hello from Gemini Desktop!",
+			Source: "result.md",
+		},
+	}
+
+	var out bytes.Buffer
+	srv := NewServer(fr, st, &out, "gemini-auto", runner.ModeTask)
+
+	// 1. initialize
+	initRes, err := srv.HandleRequest(context.Background(), "initialize", json.RawMessage(`{"protocolVersion":1}`))
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	ir := initRes.(InitializeResult)
+	if ir.ProtocolVersion != 1 || !ir.AgentCapabilities.LoadSession || !ir.AgentCapabilities.PromptCapabilities.Image || !ir.AgentCapabilities.PromptCapabilities.Audio {
+		t.Fatalf("unexpected initialize result: %+v", ir)
+	}
+
+	// 2. session/new
+	newRes, err := srv.HandleRequest(context.Background(), "session/new", json.RawMessage(`{"cwd":"/tmp/demo"}`))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	ss := newRes.(SessionState)
+	if ss.SessionID == "" {
+		t.Fatalf("expected non-empty sessionId")
+	}
+
+	// 3. session/set_model
+	if _, err := srv.HandleRequest(context.Background(), "session/set_model",
+		json.RawMessage(`{"sessionId":"`+ss.SessionID+`","modelId":"gemini-4-neon"}`)); err != nil {
+		t.Fatalf("session/set_model: %v", err)
+	}
+
+	// 4. session/prompt (including an embedded resource context block)
+	promptPayload := `{"sessionId":"` + ss.SessionID + `","prompt":[{"type":"resource","resource":{"uri":"file:///tmp/demo/main.go","text":"package main"}},{"type":"text","text":"Explain ACP"}]}`
+	pRes, err := srv.HandleRequest(context.Background(), "session/prompt", json.RawMessage(promptPayload))
+	if err != nil {
+		t.Fatalf("session/prompt: %v", err)
+	}
+	pr := pRes.(SessionPromptResult)
+	if pr.StopReason != "end_turn" {
+		t.Fatalf("expected end_turn, got %s", pr.StopReason)
+	}
+	if fr.lastReq.Model != "gemini-4-neon" || fr.lastReq.Cwd != "/tmp/demo" {
+		t.Fatalf("unexpected runner request: %+v", fr.lastReq)
+	}
+	if !strings.Contains(fr.lastReq.Prompt, "package main") || !strings.Contains(fr.lastReq.Prompt, "Explain ACP") {
+		t.Fatalf("expected embedded resource and text in prompt, got: %s", fr.lastReq.Prompt)
+	}
+	if !strings.Contains(out.String(), "Hello from Gemini Desktop!") {
+		t.Fatalf("expected agent_message_chunk in stdout, got: %s", out.String())
+	}
+
+	// 5. Verify session persisted with convID for future session/load.
+	saved, err := st.GetSession(ss.SessionID)
+	if err != nil || saved == nil || saved.ConvID != "sidebar.conversation.abc" || saved.TurnCount != 1 {
+		t.Fatalf("unexpected persisted session: %+v err=%v", saved, err)
+	}
+}
+
+func TestDynamicResolveModels(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	fr := &fakeTurnRunner{resp: &runner.Response{Text: "ok"}}
+	var out bytes.Buffer
+	srv := NewServer(fr, st, &out, "gemini-4-neon", runner.ModeTask)
+	srv.ResolveModels = func(ctx context.Context) []ModelInfo {
+		return []ModelInfo{
+			{ModelID: "gemini-4-carbon", Name: "4 Carbon · 代码和复杂工作", Description: "dynamic"},
+			{ModelID: "gemini-4-hydrogen", Name: "4 Hydrogen · 日常帮助", Description: "dynamic"},
+		}
+	}
+
+	res, err := srv.HandleRequest(context.Background(), "session/new", json.RawMessage(`{"cwd":"/tmp/demo"}`))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	ss := res.(SessionState)
+	if len(ss.Models.AvailableModels) != 2 || ss.Models.AvailableModels[0].ModelID != "gemini-4-carbon" {
+		t.Fatalf("expected dynamic models, got: %+v", ss.Models.AvailableModels)
+	}
+	// Default model "gemini-4-neon" was not in dynamic list, so it should fall back to first dynamic model.
+	if ss.Models.CurrentModelID != "gemini-4-carbon" {
+		t.Fatalf("expected CurrentModelID to fall back to gemini-4-carbon, got %s", ss.Models.CurrentModelID)
+	}
+}

@@ -1,0 +1,9 @@
+# Build artifacts
+bin/
+
+# Local debug logs & scratch files
+.debug/
+*.log
+
+# macOS metadata
+.DS_Store
