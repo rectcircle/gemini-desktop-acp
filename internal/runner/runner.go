@@ -810,6 +810,7 @@ func (r *Runner) executeAttempt(
 	sawRunning := false
 	stableIdlePolls := 0
 	consecutiveErrs := 0
+	copyNotFoundRetries := 0
 	lastActiveOrInspect := time.Now()
 	readResultFile := func() (string, bool) {
 		if resultFile == "" {
@@ -894,12 +895,13 @@ func (r *Runner) executeAttempt(
 			}
 
 			// Avoid prematurely declaring a turn finished right after submission before
-			// Gemini.app has rendered stop_button / sidebar busy status (10 polls ≈ 15s).
+			// Gemini.app has rendered stop_button / sidebar busy status (10 polls ≈ 15s),
+			// or during brief tool-call transitions in Task mode (4 polls ≈ 6s).
 			minIdlePolls := 2
 			if !sawRunning {
 				minIdlePolls = 10
 			} else if mode == ModeTask && resultFile != "" {
-				minIdlePolls = 3
+				minIdlePolls = 4
 			}
 			if stableIdlePolls < minIdlePolls {
 				continue
@@ -930,6 +932,17 @@ func (r *Runner) executeAttempt(
 				}
 			}
 
+			// Re-check result.md right before taking the read lock in case it just landed.
+			if text, ok := readResultFile(); ok {
+				return &Response{
+					ConvID:          convID,
+					Text:            text,
+					ResultFile:      resultFile,
+					Source:          "result.md",
+					FallbackModelID: fallbackModelID,
+				}, nil
+			}
+
 			// Fallback (or Ask mode): read reply via native AX helper (copy-button with clipboard restore).
 			readLockCtx, readLockCancel := context.WithTimeout(turnCtx, 15*time.Second)
 			rfl, rlerr := lock.Acquire(readLockCtx, r.Store.DispatchLockPath())
@@ -948,6 +961,23 @@ func (r *Runner) executeAttempt(
 						Source:          "result.md",
 						FallbackModelID: fallbackModelID,
 					}, nil
+				}
+				// If ReadReply saw stop/allow buttons on the selected conversation, Gemini is still running.
+				if replyRes != nil && replyRes.IsRunning {
+					sawRunning = true
+					stableIdlePolls = 0
+					continue
+				}
+				// If copy-button is not rendered yet (e.g. still generating or mid-tool gap), keep polling
+				// up to 6 times instead of prematurely failing the turn.
+				isCopyNotFound := (replyRes != nil && replyRes.Code == 15) || strings.Contains(strings.ToLower(rerr.Error()), "copy-button not found")
+				if isCopyNotFound && copyNotFoundRetries < 6 {
+					copyNotFoundRetries++
+					stableIdlePolls = 0
+					if copyNotFoundRetries == 1 {
+						notify("Waiting for Gemini.app to finish rendering response...")
+					}
+					continue
 				}
 				return nil, fmt.Errorf("read reply from Gemini.app: %w", rerr)
 			}

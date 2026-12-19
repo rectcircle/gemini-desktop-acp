@@ -20,9 +20,9 @@ import (
 const Version = "0.1.0"
 
 var AvailableModels = []ModelInfo{
-	{ModelID: "gemini-4-neon", Name: "4 Neon · 更深入的分析", Description: "Gemini 4 Neon via macOS Gemini.app"},
-	{ModelID: "gemini-4-hydrogen", Name: "4 Hydrogen · 日常帮助", Description: "Gemini 4 Hydrogen via macOS Gemini.app"},
-	{ModelID: "gemini-4-carbon", Name: "4 Carbon · 代码和复杂工作", Description: "Gemini 4 Carbon via macOS Gemini.app"},
+	{ModelID: "gemini-4-helium", Name: "日常帮助 · 氦 (Helium)", Description: "Gemini 4 Helium via macOS Gemini.app"},
+	{ModelID: "gemini-4-neon", Name: "更深入的分析 · Neon", Description: "Gemini 4 Neon via macOS Gemini.app"},
+	{ModelID: "gemini-4-carbon", Name: "代码和复杂工作 · Carbon", Description: "Gemini 4 Carbon via macOS Gemini.app"},
 }
 
 // TurnRunner abstracts runner.Runner so ACP protocol tests can inject mocks.

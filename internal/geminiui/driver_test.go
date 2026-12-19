@@ -329,3 +329,195 @@ func TestConvStatusBackgroundApprovalAndRestore(t *testing.T) {
 		t.Fatalf("expected previous active conv restored, got %q", res.ActiveConvID)
 	}
 }
+
+func TestHeliumChineseModelDiscoveryAndSwitch(t *testing.T) {
+	if !looksLikeModelLabel("日常帮助 新 氦") {
+		t.Fatalf("expected Chinese Helium label to be recognized as a model")
+	}
+	if got := normalizeModelID("日常帮助 新 氦"); got != "gemini-4-helium" {
+		t.Fatalf("normalizeModelID = %q, want gemini-4-helium", got)
+	}
+	if !textMatchesKeywords("氦，选择模型", modelKeywords("gemini-4-helium")) {
+		t.Fatalf("expected gemini-4-helium keywords to match Chinese '氦，选择模型'")
+	}
+	if !textMatchesKeywords("Helium, select model", modelKeywords("gemini-4-helium")) {
+		t.Fatalf("expected gemini-4-helium keywords to match English 'Helium, select model'")
+	}
+
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "toolbar", Role: "AXGroup", Enabled: true})
+	m.addNode("toolbar", ax.NodeInfo{Ref: "model_sel", Role: "AXButton", ID: "tab_stop_model_selector", Desc: "Neon，选择模型", Enabled: true})
+	m.onPress = func(ref string) {
+		switch ref {
+		case "model_sel":
+			if _, exists := m.nodes["pop"]; !exists {
+				m.addNode("toolbar", ax.NodeInfo{Ref: "pop", Role: "AXPopover", Enabled: true})
+				m.addNode("pop", ax.NodeInfo{Ref: "m_helium", Role: "AXButton", Enabled: true, StaticTexts: []string{"日常帮助", "新", "氦"}})
+				m.addNode("pop", ax.NodeInfo{Ref: "m_neon", Role: "AXButton", Enabled: true, StaticTexts: []string{"更深入的分析", "Neon"}})
+			}
+		case "m_helium":
+			m.nodes["model_sel"].info.Desc = "氦，选择模型"
+		}
+	}
+
+	d := newFastDriver(m)
+	listRes, err := d.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels error: %v", err)
+	}
+	foundHelium := false
+	for _, item := range listRes.Models {
+		if item.ID == "gemini-4-helium" {
+			foundHelium = true
+		}
+	}
+	if !foundHelium {
+		t.Fatalf("expected gemini-4-helium in ListModels, got %+v", listRes.Models)
+	}
+
+	swRes, err := d.SwitchModel(context.Background(), "gemini-4-helium")
+	if err != nil {
+		t.Fatalf("SwitchModel error: %v", err)
+	}
+	if swRes.ModelFallback || swRes.Model != "氦，选择模型" {
+		t.Fatalf("expected direct switch to 氦，选择模型, got %+v", swRes)
+	}
+}
+
+func TestSubmitPromptRetriesFreshSendButtonAndFailsWhenUnconfirmed(t *testing.T) {
+	newClockDriver := func(m *mockTransport) *Driver {
+		d := NewDriver(m)
+		cur := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+		d.now = func() time.Time { return cur }
+		d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+		return d
+	}
+
+	t.Run("retries with fresh send_button ref and succeeds when placeholder restored", func(t *testing.T) {
+		m := newMockTransport()
+		m.windows = []string{"mw"}
+		m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+		m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", Value: "接下来做什么？", Enabled: true})
+		m.addNode("mw", ax.NodeInfo{Ref: "send_v1", Role: "AXButton", ID: "send_button", Enabled: true})
+
+		m.onPress = func(ref string) {
+			switch ref {
+			case "send_v1":
+				// Simulate SwiftUI recreating send_button on first click without submitting.
+				m.nodes["mw"].children = []string{"composer", "send_v2"}
+				delete(m.nodes, "send_v1")
+				m.nodes["send_v2"] = &fakeNode{
+					parent: "mw",
+					info:   ax.NodeInfo{Ref: "send_v2", Role: "AXButton", ID: "send_button", Enabled: true},
+				}
+			case "send_v2":
+				// Second press on the freshly queried ref submits and restores placeholder.
+				m.nodes["composer"].info.Value = "接下来做什么？"
+			}
+		}
+
+		d := newClockDriver(m)
+		ok, errMsg := d.submitPrompt(context.Background(), "app1", "mw", "hello follow-up", false, "")
+		if !ok || errMsg != "" {
+			t.Fatalf("expected submitPrompt to succeed on retry, got ok=%v err=%q", ok, errMsg)
+		}
+		if len(m.pressed) != 2 || m.pressed[0] != "send_v1" || m.pressed[1] != "send_v2" {
+			t.Fatalf("expected fresh send_button ref on retry, got pressed=%v", m.pressed)
+		}
+	})
+
+	t.Run("returns false when composer stays non-empty and stop_button never appears", func(t *testing.T) {
+		m := newMockTransport()
+		m.windows = []string{"mw"}
+		m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+		m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", Value: "", Enabled: true})
+		m.addNode("mw", ax.NodeInfo{Ref: "send_v1", Role: "AXButton", ID: "send_button", Enabled: true})
+
+		d := newClockDriver(m)
+		ok, errMsg := d.submitPrompt(context.Background(), "app1", "mw", "stuck prompt", false, "")
+		if ok {
+			t.Fatalf("expected submitPrompt to fail when submission is never confirmed")
+		}
+		if !strings.Contains(errMsg, "did not submit") {
+			t.Fatalf("unexpected error message: %q", errMsg)
+		}
+		if len(m.pressed) != 3 {
+			t.Fatalf("expected 3 send_button attempts, got %d (%v)", len(m.pressed), m.pressed)
+		}
+	})
+}
+
+func TestContinueConvRefusesToSendWhenSidebarSelectionDoesNotSwitch(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_current", Desc: "当前对话", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_target", Role: "AXButton", ID: "sidebar.conversation.c_target", Desc: "目标对话", Selected: false, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", Value: "", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "send_v1", Role: "AXButton", ID: "send_button", Enabled: true})
+
+	// Simulate AXPress/AXSelected failing to change selection away from c_current.
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	res, err := d.ContinueConv(context.Background(), "sidebar.conversation.c_target", "1+1=?")
+	if err == nil {
+		t.Fatalf("expected ContinueConv to fail when sidebar selection never switched, got res=%+v", res)
+	}
+	if res == nil || res.Code != 14 || !res.ConvFound {
+		t.Fatalf("expected Code=14 ConvFound=true, got %+v", res)
+	}
+	if _, wrote := m.setValues["composer"]; wrote {
+		t.Fatalf("must NOT write prompt into composer when target conversation failed to select")
+	}
+}
+
+func TestDispatchDetectsNewConversationBelowPinnedTopConversation(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "new_chat_btn", Role: "AXButton", Desc: "发起新对话", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_pinned", Role: "AXButton", ID: "sidebar.conversation.c_pinned", Desc: "【完成】Gemini 桌面端 Orca 接入，已固定", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_old", Role: "AXButton", ID: "sidebar.conversation.c_old", Desc: "旧对话", Selected: false, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", Value: "接下来做什么？", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "send_btn", Role: "AXButton", ID: "send_button", Enabled: true})
+
+	m.onPress = func(ref string) {
+		switch ref {
+		case "new_chat_btn":
+			m.nodes["sb_pinned"].info.Selected = false
+		case "send_btn":
+			m.nodes["composer"].info.Value = "接下来做什么？"
+			// New conversation is inserted BELOW the pinned conversation at index 1!
+			m.nodes["sb_new"] = &fakeNode{
+				parent: "mw",
+				info: ax.NodeInfo{
+					Ref:      "sb_new",
+					Role:     "AXButton",
+					ID:       "sidebar.conversation.c_brand_new",
+					Desc:     "新测试对话",
+					Selected: true,
+					Enabled:  true,
+				},
+			}
+			m.nodes["mw"].children = []string{"new_chat_btn", "sb_pinned", "sb_new", "sb_old", "composer", "send_btn"}
+		}
+	}
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	res, err := d.Dispatch(context.Background(), "", "hello pinned test", false, "")
+	if err != nil {
+		t.Fatalf("Dispatch error: %v", err)
+	}
+	if res.ConvID != "sidebar.conversation.c_brand_new" {
+		t.Fatalf("expected newly created conv below pinned row, got %q", res.ConvID)
+	}
+}

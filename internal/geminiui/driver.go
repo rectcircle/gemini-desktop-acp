@@ -271,20 +271,124 @@ func (d *Driver) ensureSidebarOpen(ctx context.Context, mwRef string) {
 	}
 }
 
+func (d *Driver) sidebarSelectionState(ctx context.Context, mwRef, target string) (found bool, targetSelected bool, anySelected bool, row *ax.NodeInfo) {
+	rows := d.listSidebarConversations(ctx, mwRef)
+	for i := range rows {
+		if rows[i].Selected {
+			anySelected = true
+		}
+		if rows[i].ID == target {
+			found = true
+			targetSelected = rows[i].Selected
+			cp := rows[i]
+			row = &cp
+		}
+	}
+	return found, targetSelected, anySelected, row
+}
+
 func (d *Driver) selectConversation(ctx context.Context, mwRef string, convID string) bool {
+	_, selected := d.selectConversationStatus(ctx, mwRef, convID)
+	return selected
+}
+
+func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, convID string) (found bool, selected bool) {
 	if convID == "" {
-		return true
+		return true, true
 	}
 	target := normalizeConvID(convID)
 	d.ensureSidebarOpen(ctx, mwRef)
-	for _, row := range d.listSidebarConversations(ctx, mwRef) {
-		if row.ID == target {
-			_, _ = d.ax.Action(ctx, row.Ref, "AXPress")
-			d.sleep(250 * time.Millisecond)
-			return true
+
+	found, targetSelected, anySelectedBefore, row := d.sidebarSelectionState(ctx, mwRef, target)
+	if !found || row == nil {
+		return false, false
+	}
+	if targetSelected {
+		return true, true
+	}
+
+	waitSelected := func(timeout time.Duration) bool {
+		return d.waitUntil(ctx, timeout, 80*time.Millisecond, func() bool {
+			_, sel, _, _ := d.sidebarSelectionState(ctx, mwRef, target)
+			return sel
+		})
+	}
+	tryAction := func(ref, action string) bool {
+		act, err := d.ax.Action(ctx, ref, action)
+		return err == nil && act.Success
+	}
+	trySelectAttr := func(ref string) bool {
+		act, err := d.ax.SetBoolAttr(ctx, ref, "AXSelected", true)
+		return err == nil && act.Success
+	}
+
+	// Strategy 1: AXPress on the conversation node itself.
+	succeeded := tryAction(row.Ref, "AXPress")
+	if waitSelected(600 * time.Millisecond) {
+		d.sleep(150 * time.Millisecond)
+		return true, true
+	}
+
+	// Strategy 2: Set AXSelected=true on the node, then AXConfirm.
+	if trySelectAttr(row.Ref) {
+		succeeded = true
+		if waitSelected(500 * time.Millisecond) {
+			d.sleep(150 * time.Millisecond)
+			return true, true
 		}
 	}
-	return false
+	if tryAction(row.Ref, "AXConfirm") {
+		succeeded = true
+		if waitSelected(500 * time.Millisecond) {
+			d.sleep(150 * time.Millisecond)
+			return true, true
+		}
+	}
+
+	// Strategy 3: Try enclosing AXRow / AXCell / AXGroup (SwiftUI List / NSOutlineView
+	// often requires selection on the parent row rather than the inner item).
+	if parent, err := d.ax.Parent(ctx, row.Ref); err == nil && parent != nil {
+		if parent.Role == "AXRow" || parent.Role == "AXCell" || parent.Role == "AXGroup" {
+			if trySelectAttr(parent.Ref) || tryAction(parent.Ref, "AXPress") {
+				succeeded = true
+				if waitSelected(500 * time.Millisecond) {
+					d.sleep(150 * time.Millisecond)
+					return true, true
+				}
+			}
+		}
+	}
+
+	// Strategy 4: Try AXPress on a direct child AXButton / AXStaticText / AXGroup.
+	if kids, err := d.ax.Children(ctx, row.Ref, []string{"AXButton", "AXStaticText", "AXGroup"}, false); err == nil {
+		for _, k := range kids {
+			if tryAction(k.Ref, "AXPress") {
+				succeeded = true
+				if waitSelected(500 * time.Millisecond) {
+					d.sleep(150 * time.Millisecond)
+					return true, true
+				}
+				break
+			}
+		}
+	}
+
+	// Safety gate: if Gemini.app exposes AXSelected on sidebar rows, never return true
+	// unless the target actually became selected — preventing prompts from leaking into
+	// whichever unrelated conversation happens to be open.
+	_, targetSelectedAfter, anySelectedAfter, _ := d.sidebarSelectionState(ctx, mwRef, target)
+	if targetSelectedAfter {
+		d.sleep(150 * time.Millisecond)
+		return true, true
+	}
+	if anySelectedBefore || anySelectedAfter {
+		return true, false
+	}
+	if succeeded {
+		d.sleep(250 * time.Millisecond)
+		return true, true
+	}
+	return true, false
 }
 
 func isSidebarRowBusy(desc string) bool {
@@ -504,13 +608,47 @@ func modelKeywords(raw string) []string {
 	return out
 }
 
+type elementAlias struct {
+	en string
+	zh string
+}
+
+// elementModelAliases maps periodic-table codenames used by macOS Gemini.app
+// (in either English or localized Chinese) to canonical model IDs.
+var elementModelAliases = []elementAlias{
+	{en: "helium", zh: "氦"},
+	{en: "hydrogen", zh: "氢"},
+	{en: "neon", zh: "氖"},
+	{en: "carbon", zh: "碳"},
+	{en: "argon", zh: "氩"},
+	{en: "lithium", zh: "锂"},
+	{en: "beryllium", zh: "铍"},
+	{en: "boron", zh: "硼"},
+	{en: "nitrogen", zh: "氮"},
+	{en: "oxygen", zh: "氧"},
+	{en: "fluorine", zh: "氟"},
+	{en: "silicon", zh: "硅"},
+	{en: "krypton", zh: "氪"},
+	{en: "xenon", zh: "氙"},
+}
+
 func textMatchesKeywords(text string, keywords []string) bool {
 	if len(keywords) == 0 {
 		return false
 	}
 	low := strings.ToLower(text)
 	for _, kw := range keywords {
-		if !strings.Contains(low, kw) {
+		if strings.Contains(low, kw) {
+			continue
+		}
+		matchedAlias := false
+		for _, el := range elementModelAliases {
+			if (kw == el.en && strings.Contains(low, el.zh)) || (kw == el.zh && strings.Contains(low, el.en)) {
+				matchedAlias = true
+				break
+			}
+		}
+		if !matchedAlias {
 			return false
 		}
 	}
@@ -519,15 +657,12 @@ func textMatchesKeywords(text string, keywords []string) bool {
 
 func normalizeModelID(label string) string {
 	low := strings.ToLower(label)
+	for _, el := range elementModelAliases {
+		if strings.Contains(low, el.en) || strings.Contains(low, el.zh) {
+			return "gemini-4-" + el.en
+		}
+	}
 	switch {
-	case strings.Contains(low, "neon"):
-		return "gemini-4-neon"
-	case strings.Contains(low, "hydrogen"):
-		return "gemini-4-hydrogen"
-	case strings.Contains(low, "carbon"):
-		return "gemini-4-carbon"
-	case strings.Contains(low, "argon"):
-		return "gemini-4-argon"
 	case strings.Contains(low, "thinking"):
 		return "gemini-thinking"
 	case strings.Contains(low, "pro"):
@@ -552,7 +687,12 @@ func normalizeModelID(label string) string {
 
 func looksLikeModelLabel(label string) bool {
 	low := strings.ToLower(label)
-	for _, kw := range []string{"neon", "hydrogen", "carbon", "argon", "pro", "flash", "thinking", "gemini"} {
+	for _, el := range elementModelAliases {
+		if strings.Contains(low, el.en) || strings.Contains(low, el.zh) {
+			return true
+		}
+	}
+	for _, kw := range []string{"pro", "flash", "thinking", "gemini", "日常帮助", "更深入的分析", "代码和复杂工作"} {
 		if strings.Contains(low, kw) {
 			return true
 		}
@@ -1178,7 +1318,7 @@ func (d *Driver) attachFolderOnWindow(ctx context.Context, appRef, mwRef, folder
 func (d *Driver) findCopyButtons(ctx context.Context, mwRef string) []ax.NodeInfo {
 	btns, _ := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:    mwRef,
-		MaxDepth:   18,
+		MaxDepth:   24,
 		PruneRoles: []string{"AXOutline"},
 		Match:      ax.QueryMatch{Roles: []string{"AXButton"}},
 	})
@@ -1240,6 +1380,57 @@ func (d *Driver) triggerNewChat(ctx context.Context, appRef, mwRef string) bool 
 	return false
 }
 
+func isComposerCleared(val, prompt string) bool {
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return true
+	}
+	if strings.TrimSpace(prompt) == trimmed {
+		return false
+	}
+	switch strings.ToLower(trimmed) {
+	case "接下来做什么？", "接下来做什么?", "what's next?", "ask gemini", "问问 gemini":
+		return true
+	}
+	return false
+}
+
+func (d *Driver) findSendButton(ctx context.Context, mwRef string, waitTimeout time.Duration) *ax.NodeInfo {
+	var sendBtn *ax.NodeInfo
+	d.waitUntil(ctx, waitTimeout, 100*time.Millisecond, func() bool {
+		nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:    mwRef,
+			MaxDepth:   18,
+			Limit:      1,
+			PruneRoles: pruneChatContent,
+			Match:      ax.QueryMatch{IDExact: "send_button"},
+		})
+		if len(nodes) > 0 && nodes[0].Enabled {
+			sendBtn = &nodes[0]
+			return true
+		}
+		return false
+	})
+	return sendBtn
+}
+
+func (d *Driver) isSubmissionConfirmed(ctx context.Context, mwRef, composerRef, prompt string) bool {
+	stops, _ := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:    mwRef,
+		MaxDepth:   18,
+		Limit:      1,
+		PruneRoles: pruneChatContent,
+		Match:      ax.QueryMatch{IDExact: "stop_button"},
+	})
+	if len(stops) > 0 {
+		return true
+	}
+	if cur, err := d.ax.Node(ctx, composerRef, false); err == nil && isComposerCleared(cur.Value, prompt) {
+		return true
+	}
+	return false
+}
+
 func (d *Driver) submitPrompt(ctx context.Context, appRef, mwRef, prompt string, taskMode bool, mountDir string) (bool, string) {
 	if taskMode {
 		btns, _ := d.ax.Query(ctx, ax.QueryOpts{
@@ -1272,53 +1463,53 @@ func (d *Driver) submitPrompt(ctx context.Context, appRef, mwRef, prompt string,
 	}
 	composer := composers[0]
 
+	// Focus composer before and after writing AXValue so SwiftUI flushes
+	// text state to send_button even when Gemini.app is running in the background.
+	_, _ = d.ax.SetBoolAttr(ctx, composer.Ref, "AXFocused", true)
 	if setRes, err := d.ax.SetStringAttr(ctx, composer.Ref, "AXValue", prompt); err != nil || !setRes.Success {
 		if err != nil {
 			return false, "AXValue write to composer failed: " + err.Error()
 		}
 		return false, fmt.Sprintf("AXValue write to composer failed (AXError %d)", setRes.AXError)
 	}
+	_, _ = d.ax.SetBoolAttr(ctx, composer.Ref, "AXFocused", true)
+	d.sleep(150 * time.Millisecond)
 
-	var sendBtn *ax.NodeInfo
-	sendReady := d.waitUntil(ctx, 3*time.Second, 100*time.Millisecond, func() bool {
-		nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
-			RootRef:    mwRef,
-			MaxDepth:   18,
-			Limit:      1,
-			PruneRoles: pruneChatContent,
-			Match:      ax.QueryMatch{IDExact: "send_button"},
-		})
-		if len(nodes) > 0 && nodes[0].Enabled {
-			sendBtn = &nodes[0]
-			return true
+	const maxAttempts = 3
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		waitTimeout := 3 * time.Second
+		if attempt > 0 {
+			waitTimeout = 1 * time.Second
 		}
-		return false
-	})
-	if !sendReady || sendBtn == nil {
-		return false, "send_button not enabled after writing prompt"
+		sendBtn := d.findSendButton(ctx, mwRef, waitTimeout)
+		if sendBtn == nil {
+			if d.isSubmissionConfirmed(ctx, mwRef, composer.Ref, prompt) {
+				return true, ""
+			}
+			if attempt == 0 {
+				return false, "send_button not enabled after writing prompt"
+			}
+			continue
+		}
+
+		act, err := d.ax.Action(ctx, sendBtn.Ref, "AXPress")
+		if err != nil || !act.Success {
+			_, _ = d.ax.Action(ctx, sendBtn.Ref, "AXConfirm")
+		}
+
+		confirmed := d.waitUntil(ctx, 2500*time.Millisecond, 100*time.Millisecond, func() bool {
+			return d.isSubmissionConfirmed(ctx, mwRef, composer.Ref, prompt)
+		})
+		if confirmed {
+			return true, ""
+		}
+
+		// Re-focus composer before re-querying a fresh send_button ref on the next attempt.
+		_, _ = d.ax.SetBoolAttr(ctx, composer.Ref, "AXFocused", true)
+		d.sleep(150 * time.Millisecond)
 	}
 
-	_, _ = d.ax.Action(ctx, sendBtn.Ref, "AXPress")
-	confirmed := d.waitUntil(ctx, 3*time.Second, 100*time.Millisecond, func() bool {
-		stops, _ := d.ax.Query(ctx, ax.QueryOpts{
-			RootRef:    mwRef,
-			MaxDepth:   18,
-			Limit:      1,
-			PruneRoles: pruneChatContent,
-			Match:      ax.QueryMatch{IDExact: "stop_button"},
-		})
-		if len(stops) > 0 {
-			return true
-		}
-		if cur, err := d.ax.Node(ctx, composer.Ref, false); err == nil && cur.Value == "" {
-			return true
-		}
-		return false
-	})
-	if !confirmed {
-		_, _ = d.ax.Action(ctx, sendBtn.Ref, "AXPress")
-	}
-	return true, ""
+	return false, "send_button press did not submit prompt (composer still non-empty)"
 }
 
 func (d *Driver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
@@ -1327,6 +1518,42 @@ func (d *Driver) Dispatch(ctx context.Context, convID string, prompt string, tas
 
 func (d *Driver) ContinueConv(ctx context.Context, convID string, prompt string) (*ax.Result, error) {
 	return d.dispatchOrContinue(ctx, convID, prompt, false, "", false)
+}
+
+func isPinnedSidebarRow(desc string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(desc))
+	for _, s := range []string{"，已固定", ", 已固定", ", pinned", "，pinned"} {
+		if strings.HasSuffix(trimmed, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func detectNewConversationID(rows []ax.NodeInfo, beforeSet map[string]bool, beforeSelected string) string {
+	// Priority 1: A brand-new conversation ID not present before submission (prefer selected).
+	firstNew := ""
+	for _, r := range rows {
+		if r.ID == "" || beforeSet[r.ID] {
+			continue
+		}
+		if r.Selected {
+			return r.ID
+		}
+		if firstNew == "" {
+			firstNew = r.ID
+		}
+	}
+	if firstNew != "" {
+		return firstNew
+	}
+	// Priority 2: Newly selected unpinned conversation.
+	for _, r := range rows {
+		if r.ID != "" && r.Selected && r.ID != beforeSelected && !isPinnedSidebarRow(r.Desc) {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, taskMode bool, mountDir string, isDispatch bool) (*ax.Result, error) {
@@ -1340,18 +1567,32 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 		return nil, err
 	}
 	d.ensureSidebarOpen(ctx, mw.Ref)
-	beforeTopConv := ""
-	if rows := d.listSidebarConversations(ctx, mw.Ref); len(rows) > 0 {
-		beforeTopConv = rows[0].ID
+	beforeConvSet := map[string]bool{}
+	beforeSelected := ""
+	for _, r := range d.listSidebarConversations(ctx, mw.Ref) {
+		if r.ID != "" {
+			beforeConvSet[r.ID] = true
+			if r.Selected {
+				beforeSelected = r.ID
+			}
+		}
 	}
 
 	if convID != "" {
-		if !d.selectConversation(ctx, mw.Ref, convID) {
+		found, selected := d.selectConversationStatus(ctx, mw.Ref, convID)
+		if !found {
 			res := &ax.Result{OK: false, Code: 13, Error: "conversation not found in sidebar", ConvID: convID, ConvFound: false}
 			return res, fmt.Errorf("%s", res.Error)
 		}
+		if !selected {
+			res := &ax.Result{OK: false, Code: 14, Error: "failed to switch to target conversation in sidebar", ConvID: convID, ConvFound: true}
+			return res, fmt.Errorf("%s", res.Error)
+		}
 	} else if isDispatch {
-		d.triggerNewChat(ctx, app.Ref, mw.Ref)
+		if !d.triggerNewChat(ctx, app.Ref, mw.Ref) {
+			res := &ax.Result{OK: false, Code: 14, Error: "failed to open new chat in Gemini.app", ConvID: convID, ConvFound: false}
+			return res, fmt.Errorf("%s", res.Error)
+		}
 	}
 
 	effectiveMount := ""
@@ -1367,12 +1608,31 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 	activeConv := normalizeConvID(convID)
 	if activeConv == "" {
 		d.ensureSidebarOpen(ctx, mw.Ref)
-		d.waitUntil(ctx, 2500*time.Millisecond, 150*time.Millisecond, func() bool {
+		d.waitUntil(ctx, 3500*time.Millisecond, 150*time.Millisecond, func() bool {
 			rows := d.listSidebarConversations(ctx, mw.Ref)
-			return len(rows) > 0 && rows[0].ID != "" && rows[0].ID != beforeTopConv
+			if detected := detectNewConversationID(rows, beforeConvSet, beforeSelected); detected != "" {
+				activeConv = detected
+				return true
+			}
+			return false
 		})
-		if rows := d.listSidebarConversations(ctx, mw.Ref); len(rows) > 0 {
-			activeConv = rows[0].ID
+		if activeConv == "" {
+			rows := d.listSidebarConversations(ctx, mw.Ref)
+			// Final fallback: prefer any selected unpinned row, else first unpinned row.
+			for _, r := range rows {
+				if r.ID != "" && r.Selected && !isPinnedSidebarRow(r.Desc) {
+					activeConv = r.ID
+					break
+				}
+			}
+			if activeConv == "" {
+				for _, r := range rows {
+					if r.ID != "" && !isPinnedSidebarRow(r.Desc) {
+						activeConv = r.ID
+						break
+					}
+				}
+			}
 		}
 	}
 
@@ -1630,12 +1890,33 @@ func (d *Driver) ReadReply(ctx context.Context, convID string) (*ax.Result, erro
 		d.selectConversation(ctx, mw.Ref, convID)
 	}
 	var copies []ax.NodeInfo
-	d.waitUntil(ctx, 1500*time.Millisecond, 150*time.Millisecond, func() bool {
+	d.waitUntil(ctx, 3*time.Second, 200*time.Millisecond, func() bool {
 		copies = d.findCopyButtons(ctx, mw.Ref)
 		return len(copies) > 0
 	})
 	if len(copies) == 0 {
-		res := &ax.Result{OK: false, Code: 15, Error: "copy-button not found in Gemini.app", ConvID: convID, CopyCount: 0}
+		// Check if the conversation is actually still generating or waiting on an allow card.
+		btns, _ := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:    mw.Ref,
+			MaxDepth:   20,
+			PruneRoles: []string{"AXOutline"},
+			Match:      ax.QueryMatch{Roles: []string{"AXButton"}},
+		})
+		stillRunning := false
+		for _, b := range btns {
+			if isStopNode(b) || isAllowNode(b) {
+				stillRunning = true
+				break
+			}
+		}
+		res := &ax.Result{
+			OK:        false,
+			Code:      15,
+			Error:     "copy-button not found in Gemini.app",
+			ConvID:    convID,
+			CopyCount: 0,
+			IsRunning: stillRunning,
+		}
 		return res, fmt.Errorf("%s", res.Error)
 	}
 	last := copies[len(copies)-1]
