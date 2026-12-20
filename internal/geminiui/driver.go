@@ -321,37 +321,74 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 		act, err := d.ax.SetBoolAttr(ctx, ref, "AXSelected", true)
 		return err == nil && act.Success
 	}
+	collectAncestors := func(ref string) []*ax.NodeInfo {
+		var out []*ax.NodeInfo
+		cur := ref
+		for depth := 0; depth < 3; depth++ {
+			p, err := d.ax.Parent(ctx, cur)
+			if err != nil || p == nil {
+				break
+			}
+			if p.Role == "AXOutline" || p.Role == "AXScrollArea" || p.Role == "AXWindow" {
+				break
+			}
+			out = append(out, p)
+			cur = p.Ref
+		}
+		return out
+	}
 
 	// Strategy 1: AXPress on the conversation node itself.
 	succeeded := tryAction(row.Ref, "AXPress")
-	if waitSelected(600 * time.Millisecond) {
+	if waitSelected(800 * time.Millisecond) {
 		d.sleep(150 * time.Millisecond)
 		return true, true
 	}
 
-	// Strategy 2: Set AXSelected=true on the node, then AXConfirm.
-	if trySelectAttr(row.Ref) {
-		succeeded = true
-		if waitSelected(500 * time.Millisecond) {
+	// Strategy 2: Scroll the row into view (off-screen/virtualized NSOutlineView rows
+	// silently ignore AXPress until AXScrollToVisible brings them into the viewport),
+	// then re-query a fresh ref and press again.
+	_ = tryAction(row.Ref, "AXScrollToVisible")
+	ancestors := collectAncestors(row.Ref)
+	for _, anc := range ancestors {
+		_ = tryAction(anc.Ref, "AXScrollToVisible")
+	}
+	d.sleep(150 * time.Millisecond)
+
+	if f, sel, _, fresh := d.sidebarSelectionState(ctx, mwRef, target); f {
+		if sel {
 			d.sleep(150 * time.Millisecond)
 			return true, true
 		}
+		if fresh != nil {
+			row = fresh
+			ancestors = collectAncestors(row.Ref)
+		}
 	}
-	if tryAction(row.Ref, "AXConfirm") {
+	if tryAction(row.Ref, "AXPress") {
 		succeeded = true
-		if waitSelected(500 * time.Millisecond) {
+		if waitSelected(800 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
 			return true, true
 		}
 	}
 
-	// Strategy 3: Try enclosing AXRow / AXCell / AXGroup (SwiftUI List / NSOutlineView
-	// often requires selection on the parent row rather than the inner item).
-	if parent, err := d.ax.Parent(ctx, row.Ref); err == nil && parent != nil {
-		if parent.Role == "AXRow" || parent.Role == "AXCell" || parent.Role == "AXGroup" {
-			if trySelectAttr(parent.Ref) || tryAction(parent.Ref, "AXPress") {
+	// Strategy 3: Walk up enclosing AXCell -> AXRow (in Gemini.app the sidebar hierarchy is
+	// AXOutline -> AXRow(AXOutlineRow) -> AXCell -> AXButton). Setting AXSelected=true on
+	// the grandparent AXRow is the native NSOutlineView selection path.
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		anc := ancestors[i]
+		if anc.Role == "AXRow" || anc.Role == "AXCell" || anc.Role == "AXGroup" {
+			if trySelectAttr(anc.Ref) {
 				succeeded = true
-				if waitSelected(500 * time.Millisecond) {
+				if waitSelected(600 * time.Millisecond) {
+					d.sleep(150 * time.Millisecond)
+					return true, true
+				}
+			}
+			if tryAction(anc.Ref, "AXPress") {
+				succeeded = true
+				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
 					return true, true
 				}
@@ -359,12 +396,28 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 		}
 	}
 
-	// Strategy 4: Try AXPress on a direct child AXButton / AXStaticText / AXGroup.
+	// Strategy 4: Set AXSelected=true and AXConfirm on the conversation node itself.
+	if trySelectAttr(row.Ref) {
+		succeeded = true
+		if waitSelected(600 * time.Millisecond) {
+			d.sleep(150 * time.Millisecond)
+			return true, true
+		}
+	}
+	if tryAction(row.Ref, "AXConfirm") {
+		succeeded = true
+		if waitSelected(600 * time.Millisecond) {
+			d.sleep(150 * time.Millisecond)
+			return true, true
+		}
+	}
+
+	// Strategy 5: Try AXPress on a direct child AXButton / AXStaticText / AXGroup.
 	if kids, err := d.ax.Children(ctx, row.Ref, []string{"AXButton", "AXStaticText", "AXGroup"}, false); err == nil {
 		for _, k := range kids {
 			if tryAction(k.Ref, "AXPress") {
 				succeeded = true
-				if waitSelected(500 * time.Millisecond) {
+				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
 					return true, true
 				}

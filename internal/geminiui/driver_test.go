@@ -521,3 +521,35 @@ func TestDispatchDetectsNewConversationBelowPinnedTopConversation(t *testing.T) 
 		t.Fatalf("expected newly created conv below pinned row, got %q", res.ConvID)
 	}
 }
+
+func TestSelectConversationScrollsAndFallsBackToGrandparentAXRow(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "outline", Role: "AXOutline", Enabled: true})
+	m.addNode("outline", ax.NodeInfo{Ref: "row_cur", Role: "AXRow", Enabled: false})
+	m.addNode("row_cur", ax.NodeInfo{Ref: "cell_cur", Role: "AXCell", Enabled: true})
+	m.addNode("cell_cur", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_cur", Selected: true, Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_tgt", Role: "AXRow", Enabled: false})
+	m.addNode("row_tgt", ax.NodeInfo{Ref: "cell_tgt", Role: "AXCell", Enabled: true})
+	m.addNode("cell_tgt", ax.NodeInfo{Ref: "sb_tgt", Role: "AXButton", ID: "sidebar.conversation.c_tgt", Selected: false, Enabled: true})
+
+	// Simulate off-screen AXButton ignoring AXPress, while AXPress on grandparent AXRow selects it.
+	m.onPress = func(ref string) {
+		if ref == "row_tgt" {
+			m.nodes["sb_cur"].info.Selected = false
+			m.nodes["sb_tgt"].info.Selected = true
+		}
+	}
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	found, selected := d.selectConversationStatus(context.Background(), "mw", "sidebar.conversation.c_tgt")
+	if !found || !selected {
+		t.Fatalf("expected grandparent AXRow selection to succeed, got found=%v selected=%v", found, selected)
+	}
+}
