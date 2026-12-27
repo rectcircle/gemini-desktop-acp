@@ -27,6 +27,8 @@ type mockTransport struct {
 	popoverVisible  bool
 	searchFilter    string
 	onPress         func(ref string)
+	onAction        func(ref, action string)
+	onSetBool       func(ref, attr string, val bool)
 }
 
 func newMockTransport() *mockTransport {
@@ -169,6 +171,9 @@ func (m *mockTransport) Tree(ctx context.Context, rootRef string, maxDepth int, 
 	return []string{"AXPopover | en=true"}, nil
 }
 func (m *mockTransport) Action(ctx context.Context, ref string, action string) (ax.ActionResult, error) {
+	if m.onAction != nil {
+		m.onAction(ref, action)
+	}
 	if action == "AXPress" {
 		m.pressed = append(m.pressed, ref)
 		if m.onPress != nil {
@@ -185,6 +190,9 @@ func (m *mockTransport) SetStringAttr(ctx context.Context, ref string, attr stri
 	return ax.ActionResult{Success: true}, nil
 }
 func (m *mockTransport) SetBoolAttr(ctx context.Context, ref string, attr string, val bool) (ax.ActionResult, error) {
+	if m.onSetBool != nil {
+		m.onSetBool(ref, attr, val)
+	}
 	return ax.ActionResult{Success: true}, nil
 }
 func (m *mockTransport) CopyViaAction(ctx context.Context, ref string, action string, timeoutMs int, restore bool) (ax.CopyResult, error) {
@@ -607,5 +615,195 @@ func TestEnsureGeminiRunningNeverLaunchesDuplicateWhenAlreadyRunning(t *testing.
 	}
 	if len(m.launched) != 0 {
 		t.Fatalf("ensureGeminiRunning MUST NOT call Launch when Gemini is already running, got %v", m.launched)
+	}
+}
+
+func TestSelectConversationDetachedOffscreenParentResolvedTopDown(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_pane", Role: "AXGroup", Enabled: false})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "sb_toggle", Role: "AXButton", ID: "sidebar_toggle", Enabled: true})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "scroll_area", Role: "AXScrollArea", Enabled: false})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "outline", Role: "AXOutline", Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_cur", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_cur", ax.NodeInfo{Ref: "cell_cur", Role: "AXCell", Enabled: true})
+	m.addNode("cell_cur", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_cur", Selected: true, Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_old", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_old", ax.NodeInfo{Ref: "cell_old", Role: "AXCell", Enabled: true})
+	m.addNode("cell_old", ax.NodeInfo{Ref: "sb_old", Role: "AXButton", ID: "sidebar.conversation.c_old", Selected: false, Enabled: true})
+	// Simulate Gemini.app's off-screen NSOutlineView virtualization: AXButton.AXParent == nil,
+	// while top-down AXOutline -> AXRow -> AXCell -> AXButton still contains sb_old.
+	m.nodes["sb_old"].parent = ""
+
+	inViewport := false
+	scrolledRow := false
+	m.onAction = func(ref, action string) {
+		if ref == "row_old" && action == "AXScrollToVisible" {
+			scrolledRow = true
+			inViewport = true
+			m.nodes["sb_old"].parent = "cell_old"
+		}
+		if ref == "sb_old" && action == "AXPress" && inViewport {
+			m.nodes["sb_cur"].info.Selected = false
+			m.nodes["sb_old"].info.Selected = true
+		}
+	}
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 28, 0, 30, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	found, selected, diag := d.selectConversationDetailed(context.Background(), "mw", "sidebar.conversation.c_old")
+	if !found || !selected {
+		t.Fatalf("expected top-down AXRow scroll to select detached off-screen conv, got found=%v selected=%v diag=%q", found, selected, diag)
+	}
+	if !scrolledRow {
+		t.Fatalf("expected AXScrollToVisible to be called on top-down resolved row_old")
+	}
+}
+
+func TestSelectConversationProgressiveScrollbarPagingMaterializesOffscreenRow(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_pane", Role: "AXGroup", Enabled: false})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "sb_toggle", Role: "AXButton", ID: "sidebar_toggle", Enabled: true})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "scroll_area", Role: "AXScrollArea", Enabled: false})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "outline", Role: "AXOutline", Enabled: true})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "scrollbar", Role: "AXScrollBar", Enabled: true})
+	m.addNode("scrollbar", ax.NodeInfo{Ref: "page_down", Role: "AXButton", Subrole: "AXIncrementPage", Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_cur", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_cur", ax.NodeInfo{Ref: "cell_cur", Role: "AXCell", Enabled: true})
+	m.addNode("cell_cur", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_cur", Selected: true, Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_old", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_old", ax.NodeInfo{Ref: "cell_old", Role: "AXCell", Enabled: true})
+	m.addNode("cell_old", ax.NodeInfo{Ref: "sb_old", Role: "AXButton", ID: "sidebar.conversation.c_old", Selected: false, Enabled: true})
+	m.nodes["sb_old"].parent = ""
+
+	pagePresses := 0
+	m.onAction = func(ref, action string) {
+		if ref == "page_down" && action == "AXPress" {
+			pagePresses++
+			if pagePresses >= 2 {
+				m.nodes["sb_old"].parent = "cell_old"
+			}
+		}
+		if ref == "sb_old" && action == "AXPress" && m.nodes["sb_old"].parent == "cell_old" {
+			m.nodes["sb_cur"].info.Selected = false
+			m.nodes["sb_old"].info.Selected = true
+		}
+	}
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 28, 0, 30, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	found, selected, diag := d.selectConversationDetailed(context.Background(), "mw", "sidebar.conversation.c_old")
+	if !found || !selected {
+		t.Fatalf("expected scrollbar paging to materialize and select row, got found=%v selected=%v diag=%q", found, selected, diag)
+	}
+	if pagePresses < 2 {
+		t.Fatalf("expected at least 2 AXIncrementPage presses, got %d", pagePresses)
+	}
+}
+
+func TestSelectConversationProgressiveScrollFindsInitiallyVirtualizedConversation(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_pane", Role: "AXGroup", Enabled: false})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "sb_toggle", Role: "AXButton", ID: "sidebar_toggle", Enabled: true})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "scroll_area", Role: "AXScrollArea", Enabled: false})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "outline", Role: "AXOutline", Enabled: true})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "scrollbar", Role: "AXScrollBar", Enabled: true})
+	m.addNode("scrollbar", ax.NodeInfo{Ref: "page_down", Role: "AXButton", Subrole: "AXIncrementPage", Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_cur", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_cur", ax.NodeInfo{Ref: "cell_cur", Role: "AXCell", Enabled: true})
+	m.addNode("cell_cur", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_cur", Selected: true, Enabled: true})
+
+	// Trailing unmaterialized placeholder row (no AXButton child yet).
+	m.addNode("outline", ax.NodeInfo{Ref: "row_deep", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_deep", ax.NodeInfo{Ref: "cell_deep", Role: "AXCell", Enabled: true})
+
+	scrolled := 0
+	m.onAction = func(ref, action string) {
+		if (ref == "page_down" && action == "AXPress") || (ref == "row_deep" && action == "AXScrollToVisible") {
+			scrolled++
+			if _, exists := m.nodes["sb_deep"]; !exists {
+				m.addNode("cell_deep", ax.NodeInfo{Ref: "sb_deep", Role: "AXButton", ID: "sidebar.conversation.c_deep", Selected: false, Enabled: true})
+			}
+		}
+		if ref == "sb_deep" && action == "AXPress" {
+			m.nodes["sb_cur"].info.Selected = false
+			m.nodes["sb_deep"].info.Selected = true
+		}
+	}
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 28, 0, 30, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	found, selected, diag := d.selectConversationDetailed(context.Background(), "mw", "sidebar.conversation.c_deep")
+	if !found || !selected {
+		t.Fatalf("expected progressive scroll to discover and select virtualized conv, got found=%v selected=%v diag=%q", found, selected, diag)
+	}
+	if scrolled == 0 {
+		t.Fatalf("expected progressive scroll action to be invoked")
+	}
+}
+
+func TestSelectConversationFailureReturnsRichDiagnosticsWithoutPromptLeak(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_pane", Role: "AXGroup", Enabled: false})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "sb_toggle", Role: "AXButton", ID: "sidebar_toggle", Enabled: true})
+	m.addNode("sb_pane", ax.NodeInfo{Ref: "scroll_area", Role: "AXScrollArea", Enabled: false})
+	m.addNode("scroll_area", ax.NodeInfo{Ref: "outline", Role: "AXOutline", Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_cur", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_cur", ax.NodeInfo{Ref: "cell_cur", Role: "AXCell", Enabled: true})
+	m.addNode("cell_cur", ax.NodeInfo{Ref: "sb_cur", Role: "AXButton", ID: "sidebar.conversation.c_cur", Selected: true, Enabled: true})
+
+	m.addNode("outline", ax.NodeInfo{Ref: "row_stuck", Role: "AXRow", Subrole: "AXOutlineRow", Enabled: false})
+	m.addNode("row_stuck", ax.NodeInfo{Ref: "cell_stuck", Role: "AXCell", Enabled: true})
+	m.addNode("cell_stuck", ax.NodeInfo{Ref: "sb_stuck", Role: "AXButton", ID: "sidebar.conversation.c_stuck", Selected: false, Enabled: true})
+	m.nodes["sb_stuck"].parent = ""
+
+	// Composer exists, so we can verify no prompt is leaked when switching fails.
+	m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", ID: "prompt_composer", Enabled: true})
+
+	d := NewDriver(m)
+	cur := time.Date(2026, 12, 28, 0, 30, 0, 0, time.UTC)
+	d.now = func() time.Time { return cur }
+	d.sleepFn = func(dur time.Duration) { cur = cur.Add(dur) }
+
+	res, err := d.ContinueConv(context.Background(), "sidebar.conversation.c_stuck", "must not leak")
+	if err == nil || res == nil || res.Code != 14 || !res.ConvFound {
+		t.Fatalf("expected code 14 failure with ConvFound=true, got res=%+v err=%v", res, err)
+	}
+	for _, want := range []string{
+		"failed to switch to target conversation in sidebar",
+		"conv_idx=1/2",
+		"outline_row=1/2",
+		"parent_attached=false",
+		"ancestors=top_down",
+		"tried=[",
+	} {
+		if !strings.Contains(res.Error, want) {
+			t.Fatalf("expected diagnostic %q in error, got: %q", want, res.Error)
+		}
+	}
+	if _, leaked := m.setValues["composer"]; leaked {
+		t.Fatalf("prompt must NOT be written into composer when sidebar switch fails")
 	}
 }

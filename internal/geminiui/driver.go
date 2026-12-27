@@ -325,10 +325,9 @@ func normalizeConvID(raw string) string {
 	return "sidebar.conversation." + raw
 }
 
-func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []ax.NodeInfo {
+func (d *Driver) sidebarRootRef(ctx context.Context, mwRef string) string {
 	// Scope search to the sidebar pane (parent of sidebar_toggle) so we never traverse
 	// the potentially huge 100+ turn chat history AXScrollArea in the right split pane.
-	rootRef := mwRef
 	if toggles, _ := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:    mwRef,
 		MaxDepth:   10,
@@ -337,9 +336,14 @@ func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []a
 		Match:      ax.QueryMatch{IDExact: "sidebar_toggle"},
 	}); len(toggles) > 0 {
 		if parent, err := d.ax.Parent(ctx, toggles[0].Ref); err == nil && parent != nil {
-			rootRef = parent.Ref
+			return parent.Ref
 		}
 	}
+	return mwRef
+}
+
+func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []ax.NodeInfo {
+	rootRef := d.sidebarRootRef(ctx, mwRef)
 	nodes, err := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:  rootRef,
 		MaxDepth: 14,
@@ -386,24 +390,198 @@ func (d *Driver) sidebarSelectionState(ctx context.Context, mwRef, target string
 	return found, targetSelected, anySelected, row
 }
 
+type sidebarRowMatch struct {
+	rowIndex  int
+	totalRows int
+	axRow     *ax.NodeInfo
+	axCell    *ax.NodeInfo
+	button    *ax.NodeInfo
+}
+
+// findSidebarConversationTopDown locates target inside the sidebar AXOutline by walking
+// top-down (AXOutline -> AXRow -> AXCell -> AXButton). In Gemini.app's virtualized
+// NSOutlineView/SwiftUI List, off-screen AXButton nodes return nil for AXParent while
+// their enclosing AXRow and AXCell remain attached to AXOutline top-down.
+func (d *Driver) findSidebarConversationTopDown(ctx context.Context, mwRef, target string) *sidebarRowMatch {
+	sbRoot := d.sidebarRootRef(ctx, mwRef)
+	outlines, err := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:  sbRoot,
+		MaxDepth: 8,
+		Limit:    1,
+		Match:    ax.QueryMatch{Roles: []string{"AXOutline"}},
+	})
+	if err != nil || len(outlines) == 0 {
+		return nil
+	}
+	axRows, err := d.ax.Children(ctx, outlines[0].Ref, []string{"AXRow"}, false)
+	if err != nil || len(axRows) == 0 {
+		return nil
+	}
+	for i := range axRows {
+		btns, qerr := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:  axRows[i].Ref,
+			MaxDepth: 4,
+			Limit:    1,
+			Match:    ax.QueryMatch{IDExact: target},
+		})
+		if qerr != nil || len(btns) == 0 {
+			continue
+		}
+		rowCopy := axRows[i]
+		btnCopy := btns[0]
+		match := &sidebarRowMatch{
+			rowIndex:  i,
+			totalRows: len(axRows),
+			axRow:     &rowCopy,
+			button:    &btnCopy,
+		}
+		if cells, cerr := d.ax.Children(ctx, axRows[i].Ref, []string{"AXCell"}, false); cerr == nil && len(cells) > 0 {
+			cellCopy := cells[0]
+			match.axCell = &cellCopy
+		}
+		return match
+	}
+	return nil
+}
+
+func (d *Driver) scrollSidebarPageDown(ctx context.Context, sbRoot string) bool {
+	sbs, err := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:  sbRoot,
+		MaxDepth: 8,
+		Limit:    1,
+		Match:    ax.QueryMatch{Roles: []string{"AXScrollBar"}},
+	})
+	if err != nil || len(sbs) == 0 {
+		return false
+	}
+	if btns, berr := d.ax.Children(ctx, sbs[0].Ref, []string{"AXButton"}, false); berr == nil {
+		for _, b := range btns {
+			if b.Subrole == "AXIncrementPage" {
+				if act, aerr := d.ax.Action(ctx, b.Ref, "AXPress"); aerr == nil && act.Success {
+					return true
+				}
+			}
+		}
+	}
+	if act, aerr := d.ax.Action(ctx, sbs[0].Ref, "AXIncrement"); aerr == nil && act.Success {
+		return true
+	}
+	return false
+}
+
+func (d *Driver) progressiveScrollSidebarToFind(ctx context.Context, mwRef, target string) (found bool, targetSelected bool, anySelected bool, row *ax.NodeInfo, steps int) {
+	sbRoot := d.sidebarRootRef(ctx, mwRef)
+	prevRows := d.listSidebarConversations(ctx, mwRef)
+	prevCount := len(prevRows)
+	prevLastID := ""
+	if prevCount > 0 {
+		prevLastID = prevRows[prevCount-1].ID
+	}
+
+	const maxScrollSteps = 5
+	for step := 1; step <= maxScrollSteps; step++ {
+		scrolled := false
+		if outlines, err := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:  sbRoot,
+			MaxDepth: 8,
+			Limit:    1,
+			Match:    ax.QueryMatch{Roles: []string{"AXOutline"}},
+		}); err == nil && len(outlines) > 0 {
+			if axRows, rerr := d.ax.Children(ctx, outlines[0].Ref, []string{"AXRow"}, false); rerr == nil && len(axRows) > 0 {
+				if act, aerr := d.ax.Action(ctx, axRows[len(axRows)-1].Ref, "AXScrollToVisible"); aerr == nil && act.Success {
+					scrolled = true
+				}
+			}
+		}
+		if d.scrollSidebarPageDown(ctx, sbRoot) {
+			scrolled = true
+		}
+		if !scrolled {
+			break
+		}
+		steps = step
+		d.sleep(150 * time.Millisecond)
+
+		f, sel, anySel, r := d.sidebarSelectionState(ctx, mwRef, target)
+		if f && r != nil {
+			return true, sel, anySel, r, steps
+		}
+		curRows := d.listSidebarConversations(ctx, mwRef)
+		curLastID := ""
+		if len(curRows) > 0 {
+			curLastID = curRows[len(curRows)-1].ID
+		}
+		if len(curRows) == prevCount && curLastID == prevLastID {
+			break
+		}
+		prevCount = len(curRows)
+		prevLastID = curLastID
+	}
+	return false, false, false, nil, steps
+}
+
 func (d *Driver) selectConversation(ctx context.Context, mwRef string, convID string) bool {
 	_, selected := d.selectConversationStatus(ctx, mwRef, convID)
 	return selected
 }
 
 func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, convID string) (found bool, selected bool) {
+	found, selected, _ = d.selectConversationDetailed(ctx, mwRef, convID)
+	return found, selected
+}
+
+func (d *Driver) selectConversationDetailed(ctx context.Context, mwRef string, convID string) (found bool, selected bool, diag string) {
 	if convID == "" {
-		return true, true
+		return true, true, ""
 	}
 	target := normalizeConvID(convID)
 	d.ensureSidebarOpen(ctx, mwRef)
 
-	found, targetSelected, anySelectedBefore, row := d.sidebarSelectionState(ctx, mwRef, target)
+	convIdx := -1
+	totalConvs := 0
+	outlineRowIdx := -1
+	totalOutlineRows := 0
+	parentAttached := false
+	ancestorsSource := "none"
+	var tried []string
+
+	findConvPosition := func() (bool, bool, bool, *ax.NodeInfo) {
+		rows := d.listSidebarConversations(ctx, mwRef)
+		totalConvs = len(rows)
+		convIdx = -1
+		var f, targetSel, anySel bool
+		var matched *ax.NodeInfo
+		for i := range rows {
+			if rows[i].Selected {
+				anySel = true
+			}
+			if rows[i].ID == target {
+				f = true
+				convIdx = i
+				targetSel = rows[i].Selected
+				cp := rows[i]
+				matched = &cp
+			}
+		}
+		return f, targetSel, anySel, matched
+	}
+
+	found, targetSelected, anySelectedBefore, row := findConvPosition()
 	if !found || row == nil {
-		return false, false
+		var scrollSteps int
+		found, targetSelected, anySelectedBefore, row, scrollSteps = d.progressiveScrollSidebarToFind(ctx, mwRef, target)
+		if scrollSteps > 0 {
+			tried = append(tried, fmt.Sprintf("scroll_find(steps=%d,found=%t)", scrollSteps, found))
+		}
+		if !found || row == nil {
+			diag = fmt.Sprintf("conv_idx=%d/%d, tried=[%s]", convIdx, totalConvs, strings.Join(tried, ", "))
+			return false, false, diag
+		}
+		// Refresh position after progressive scroll discovered the row.
+		_, _, _, _ = findConvPosition()
 	}
 	if targetSelected {
-		return true, true
+		return true, true, ""
 	}
 
 	waitSelected := func(timeout time.Duration) bool {
@@ -436,39 +614,123 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 		}
 		return out
 	}
+	hasRole := func(nodes []*ax.NodeInfo, role string) bool {
+		for _, n := range nodes {
+			if n != nil && n.Role == role {
+				return true
+			}
+		}
+		return false
+	}
+	resolveAncestors := func(ref string) []*ax.NodeInfo {
+		ancs := collectAncestors(ref)
+		if len(ancs) > 0 {
+			parentAttached = true
+			ancestorsSource = "parent"
+		}
+		if !hasRole(ancs, "AXRow") {
+			if top := d.findSidebarConversationTopDown(ctx, mwRef, target); top != nil {
+				outlineRowIdx = top.rowIndex
+				totalOutlineRows = top.totalRows
+				var merged []*ax.NodeInfo
+				if top.axCell != nil {
+					merged = append(merged, top.axCell)
+				}
+				if top.axRow != nil {
+					merged = append(merged, top.axRow)
+				}
+				if len(merged) > 0 {
+					ancs = merged
+					ancestorsSource = "top_down"
+				}
+			}
+		}
+		return ancs
+	}
 
 	// Strategy 1: AXPress on the conversation node itself.
-	succeeded := tryAction(row.Ref, "AXPress")
+	s1OK := tryAction(row.Ref, "AXPress")
+	succeeded := s1OK
+	tried = append(tried, fmt.Sprintf("s1:btn.AXPress=%t", s1OK))
 	if waitSelected(800 * time.Millisecond) {
 		d.sleep(150 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
 
 	// Strategy 2: Scroll the row into view (off-screen/virtualized NSOutlineView rows
-	// silently ignore AXPress until AXScrollToVisible brings them into the viewport),
-	// then re-query a fresh ref and press again.
-	_ = tryAction(row.Ref, "AXScrollToVisible")
-	ancestors := collectAncestors(row.Ref)
+	// silently ignore AXPress AND return nil for AXButton.AXParent until scrolled into
+	// the viewport). Resolve enclosing AXCell/AXRow top-down when Parent() is detached,
+	// scroll all of them into view, then re-query a fresh ref and press again.
+	ancestors := resolveAncestors(row.Ref)
+	s2BtnScroll := tryAction(row.Ref, "AXScrollToVisible")
+	s2AncScroll := false
 	for _, anc := range ancestors {
-		_ = tryAction(anc.Ref, "AXScrollToVisible")
+		if tryAction(anc.Ref, "AXScrollToVisible") {
+			s2AncScroll = true
+		}
 	}
 	d.sleep(150 * time.Millisecond)
 
 	if f, sel, _, fresh := d.sidebarSelectionState(ctx, mwRef, target); f {
 		if sel {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 		if fresh != nil {
 			row = fresh
-			ancestors = collectAncestors(row.Ref)
+			ancestors = resolveAncestors(row.Ref)
 		}
 	}
-	if tryAction(row.Ref, "AXPress") {
+	s2Press := tryAction(row.Ref, "AXPress")
+	tried = append(tried, fmt.Sprintf("s2:scroll(btn=%t,anc=%t)+btn.AXPress=%t", s2BtnScroll, s2AncScroll, s2Press))
+	if s2Press {
 		succeeded = true
 		if waitSelected(800 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
+		}
+	}
+
+	// Strategy 2b: If the row is still detached from the viewport (AXButton.AXParent == nil)
+	// or AXScrollToVisible alone did not bring it into view, progressively page the sidebar
+	// scrollbar and scroll intermediate/target AXRow into view before retrying AXPress.
+	if !parentAttached {
+		sbRoot := d.sidebarRootRef(ctx, mwRef)
+		pageSteps := 0
+		for step := 1; step <= 4; step++ {
+			if !d.scrollSidebarPageDown(ctx, sbRoot) {
+				break
+			}
+			pageSteps = step
+			d.sleep(150 * time.Millisecond)
+			if f, sel, _, fresh := d.sidebarSelectionState(ctx, mwRef, target); f {
+				if sel {
+					d.sleep(150 * time.Millisecond)
+					return true, true, ""
+				}
+				if fresh != nil {
+					row = fresh
+					if p, perr := d.ax.Parent(ctx, row.Ref); perr == nil && p != nil {
+						parentAttached = true
+						ancestors = resolveAncestors(row.Ref)
+						break
+					}
+				}
+			}
+		}
+		if pageSteps > 0 {
+			for _, anc := range ancestors {
+				_ = tryAction(anc.Ref, "AXScrollToVisible")
+			}
+			s2bPress := tryAction(row.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s2b:page_scroll(steps=%d,attached=%t)+btn.AXPress=%t", pageSteps, parentAttached, s2bPress))
+			if s2bPress {
+				succeeded = true
+				if waitSelected(800 * time.Millisecond) {
+					d.sleep(150 * time.Millisecond)
+					return true, true, ""
+				}
+			}
 		}
 	}
 
@@ -478,47 +740,57 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		anc := ancestors[i]
 		if anc.Role == "AXRow" || anc.Role == "AXCell" || anc.Role == "AXGroup" {
-			if trySelectAttr(anc.Ref) {
+			selOK := trySelectAttr(anc.Ref)
+			tried = append(tried, fmt.Sprintf("s3:%s.AXSelected=%t", anc.Role, selOK))
+			if selOK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 			}
-			if tryAction(anc.Ref, "AXPress") {
+			pressOK := tryAction(anc.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s3:%s.AXPress=%t", anc.Role, pressOK))
+			if pressOK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 			}
 		}
 	}
 
 	// Strategy 4: Set AXSelected=true and AXConfirm on the conversation node itself.
-	if trySelectAttr(row.Ref) {
+	s4Sel := trySelectAttr(row.Ref)
+	tried = append(tried, fmt.Sprintf("s4:btn.AXSelected=%t", s4Sel))
+	if s4Sel {
 		succeeded = true
 		if waitSelected(600 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 	}
-	if tryAction(row.Ref, "AXConfirm") {
+	s4Confirm := tryAction(row.Ref, "AXConfirm")
+	tried = append(tried, fmt.Sprintf("s4:btn.AXConfirm=%t", s4Confirm))
+	if s4Confirm {
 		succeeded = true
 		if waitSelected(600 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 	}
 
 	// Strategy 5: Try AXPress on a direct child AXButton / AXStaticText / AXGroup.
 	if kids, err := d.ax.Children(ctx, row.Ref, []string{"AXButton", "AXStaticText", "AXGroup"}, false); err == nil {
 		for _, k := range kids {
-			if tryAction(k.Ref, "AXPress") {
+			s5OK := tryAction(k.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s5:child(%s).AXPress=%t", k.Role, s5OK))
+			if s5OK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 				break
 			}
@@ -531,16 +803,18 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 	_, targetSelectedAfter, anySelectedAfter, _ := d.sidebarSelectionState(ctx, mwRef, target)
 	if targetSelectedAfter {
 		d.sleep(150 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
+	diag = fmt.Sprintf("conv_idx=%d/%d, outline_row=%d/%d, parent_attached=%t, ancestors=%s, any_selected=%t->%t, tried=[%s]",
+		convIdx, totalConvs, outlineRowIdx, totalOutlineRows, parentAttached, ancestorsSource, anySelectedBefore, anySelectedAfter, strings.Join(tried, ", "))
 	if anySelectedBefore || anySelectedAfter {
-		return true, false
+		return true, false, diag
 	}
 	if succeeded {
 		d.sleep(250 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
-	return true, false
+	return true, false, diag
 }
 
 func isSidebarRowBusy(desc string) bool {
@@ -1582,13 +1856,21 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 	}
 
 	if convID != "" {
-		found, selected := d.selectConversationStatus(ctx, mw.Ref, convID)
+		found, selected, diag := d.selectConversationDetailed(ctx, mw.Ref, convID)
 		if !found {
-			res := &ax.Result{OK: false, Code: 13, Error: "conversation not found in sidebar", ConvID: convID, ConvFound: false}
+			errMsg := "conversation not found in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 13, Error: errMsg, ConvID: convID, ConvFound: false}
 			return res, fmt.Errorf("%s", res.Error)
 		}
 		if !selected {
-			res := &ax.Result{OK: false, Code: 14, Error: "failed to switch to target conversation in sidebar", ConvID: convID, ConvFound: true}
+			errMsg := "failed to switch to target conversation in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 14, Error: errMsg, ConvID: convID, ConvFound: true}
 			return res, fmt.Errorf("%s", res.Error)
 		}
 	} else if isDispatch {

@@ -1,6 +1,6 @@
 # Gemini 配置工具 E2E 测试报告（第二轮·全量复测）
 
-> **最新轮次**：第四轮（2026-12-28，夹取修复定向复测）见文末「第四轮 E2E 测试报告」章节；第三轮为三批未提交改动专项；本报告主体为第二轮内容。
+> **最新轮次**：第五轮（2026-12-28，侧边栏老会话切换修复定向复测）见文末「第五轮 E2E 测试报告」章节；第四轮为夹取修复定向复测；第三轮为三批未提交改动专项；本报告主体为第二轮内容。
 
 - **测试日期**：2026-12-27（覆盖第一轮 2026-12-23 之后的全部代码变更）
 - **被测物**：
@@ -293,3 +293,61 @@ stdio 协议脚本 `/tmp/e2e3-workspace/mcp_bg_e2e.py`（14 项断言，修正�
 - GUI 取证实例（fake HOME，pid 11606）经窗口关闭按钮干净退出；Owner 实例（pid 66459）未触碰；无残留测试进程。
 - 全部写操作发生在 `/tmp/e2e4-fakehome*` 沙箱或 `/tmp/e2e4-copy`、`/tmp/e2e4-cui` 模块副本；生产 config.json/mcp_config.json/settings.json/Orca DB 未写。
 - 临时产物：`/tmp/e2e4-gemini-desktop-acp`、`/tmp/e2e4-workspace/`、`/tmp/e2e4-copy/`（e2eh4）、`/tmp/e2e4-cui/config-ui/`（e2eh4c）、`/tmp/e2e4-fakehome*`。均可删除。
+
+---
+
+# 第五轮 E2E 测试报告（2026-12-28·侧边栏老会话切换修复定向复测）
+
+> 被测改动：`internal/geminiui/driver.go` + `internal/geminiui/driver_test.go`（未提交）。根因修复：视口外老会话 AXButton 自底向上 parent 为 null → 新增自顶向下 AXOutline→AXRow→AXCell 解析（`findSidebarConversationTopDown`）、渐进滚动条翻页（`progressiveScrollSidebarToFind`/`scrollSidebarPageDown`）、失败诊断串（`selectConversationDetailed` 的 conv_idx/outline_row/parent_attached/ancestors/tried），code 13/14 错误信息附带诊断。
+
+## 十六、总结论
+
+**3 PASS / 0 FAIL / 2 BLOCKED（均为环境/安全原因，非修复缺陷证据）**。
+
+- 视口内切换（Case 1）与视口外老会话切换（Case 2，idx=20/40）在干净环境下均成功，无回归、无串台。
+- 不存在会话 ID 快速失败（Case 4）正确返回 code 13 + 诊断串，未发送任何 prompt。
+- Case 3（末尾会话切换）与 Case 5（code 14 强制复现）标 BLOCKED：测试期间 Owner 的 Veneer 克隆 Gemini 被外部活动者介入（设置「权限」窗口被打开置顶、侧边栏行数 70→41/126 漂移并出现全新会话 ID、选中态被夺走到非目标行、视口内切换也开始失败），无法在受控环境下有效评估；Case 5 另因「强制切换失败而不发送 prompt」在真实环境不可安全构造。Case 5 的代码路径由本轮新增单测覆盖并通过。
+
+## 十七、结果表
+
+| # | Case | 结果 | 测试截图 / 证据 |
+|---|------|------|----------------|
+| 1 | 视口内常规会话切换无回归（切换成功、prompt 不串台） | PASS | AX 取证：select idx=2 → found=true selected=true（1.1s），list 复核 active=idx2；串台反证：选中 idx=40 后主窗标题变为该会话标题「Gemini - Implementing 2FA Guidance Link」，ReadReply 跟随目标会话返回其回复 |
+| 2 | 视口外老会话（conv_idx>=15）切换成功 | PASS | AX 取证：idx=20 → selected=true（3.9s）、idx=40 → selected=true（4.5s）；滚动再虚拟化后行索引漂移但 ID 匹配 |
+| 3 | 末尾未物化占位行经滚动条翻页物化后能发现并切换 | BLOCKED（环境） | 4 次尝试均 found=true selected=false（diag 全记录）；发现环节正常（scroll_find steps=1..3 found=true / conv_idx=69/126），切换环节全部策略 AXPress=false；环境受外部介入污染见 §十八.3 |
+| 4 | 不存在会话 ID 快速失败（code 13）且带诊断信息 | PASS | `continue` 全路径：code=13、conv_found=false、error 含 `(conv_idx=-1/126, tried=[scroll_find(steps=3,found=false)])`、5.8s 快速失败、未发送 prompt |
+| 5 | 切换失败（code 14）带完整诊断且不泄露 prompt | BLOCKED（安全/环境） | 真实环境无法在不发送 prompt 的风险下强制 code 14；单测 `TestSelectConversationFailureReturnsRichDiagnosticsWithoutPromptLeak` 本轮运行通过（断言 code 14 + ConvFound + conv_idx/outline_row/parent_attached/ancestors/tried 六字段 + composer 无写入）；诊断串格式已在 Case 4 与 shim 运行中live 验证 |
+
+## 十八、详情与证据
+
+### 1. 测试方法
+
+- 环境：Owner 的 Veneer 克隆 Gemini（pid 77467，`/Users/bytedance/Library/Caches/Veneer/clones/gemini-proxy.22552619/`，harness `windows` 子命令确认 bundle_path）；未启动 /Applications 真实 Gemini.app；ZeroActivate 默认开启，全程后台 AX，不抢焦点。
+- Harness：worktree 模块副本 `/tmp/e2e5-src` + 测试专用 shim（`internal/geminiui/e2e5_shim.go`，导出 `E2EListSidebar`/`E2ESelect`，只切换不发 prompt）+ `cmd/e2e5`；AX helper 用生产 `~/.local/share/gemini-desktop-acp/gemini-ax-helper`（只读调用，经 `GEMINI_DESKTOP_AX_HELPER` 指定）。worktree 本身零新增文件。
+- 初始侧边栏：70 条会话、全部物化（无空 ID 占位行）、选中 idx=1（Owner 原会话 `c_262cdd6403b6bcab`）。
+- 单测：本轮新增 4 个 `TestSelectConversation*` 与 `./internal/geminiui/`、`./internal/runner/` 全量套件均 ok。
+
+### 2. PASS 用例证据摘录
+
+- Case 1：`select c_77c530c2fcab981d` → `elapsed=1.1s found=true selected=true`；list 复核 `active:[(2,'fcab981d')]`。
+- Case 2：`select c_97ba2a0d021193ab`(idx20) → selected=true；`select c_b10fb040a4552f70`(idx40) → selected=true，主窗标题同步为该会话标题（串台反证）。
+- Case 4：`continue c_e2e5nonexistent0000 "e2e5-case4-probe-must-not-send"` → `{"ok":false,"code":13,"error":"conversation not found in sidebar (conv_idx=-1/126, tried=[scroll_find(steps=3,found=false)])"}`。
+
+### 3. Case 3 BLOCKED：环境受外部介入（现象记录，不排查）
+
+- 时间线：Case 2b 成功后，Gemini 前置窗口变为设置「权限」窗口（700×600 @677,294，截图见 `docs/e2e-screenshots/r5-settings-window-interference.png`）；侧边栏行数在 70→41→45→126→41 间漂移，且出现不在原 70 条中的全新会话 ID（如 `706f37ad`、`2ec92a7b`、`ccfb9f7b` 等），选中态多次被夺走到非目标行（`c_6ecb5fa27e99798d`）。
+- 介入后所有切换操作（含视口内首行、Owner 原会话、末尾会话）一律 found=true selected=false，diag 形如 `conv_idx=69/126, outline_row=-1/0, parent_attached=false, ancestors=none, tried=[s1:btn.AXPress=false, s2:scroll(btn=false,anc=false)+btn.AXPress=false, s2b:page_scroll(steps=4,attached=false)+btn.AXPress=false, s4:btn.AXSelected=false, s4:btn.AXConfirm=false]`（4 次复现，6.4–10.4s）。
+- 判读边界：发现环节（progressiveScrollSidebarToFind / 自顶向下）在 diag 中工作正常；失败集中在 AXPress/属性设置在受污染窗口态下全部返回 false。因环境不可控且无法区分修复缺陷与窗口态干扰，按规则标 BLOCKED 交 Owner 在干净环境复测 Case 3。
+- 残留状态：Owner 原会话 `c_262cdd6403b6bcab` 的选中态在本轮结束后未能经 driver 恢复（同一失败模式），主窗标题仍显示 Case 2b 选中的 2FA 会话；如需恢复请 Owner 手动点选。
+
+### 4. Case 5 BLOCKED 说明
+
+- 强制 code 14 需「行存在但切换不生效」；真实环境唯一可靠构造手段是 ContinueConv 全路径，但切换一旦成功即向 Owner 真实会话发送 prompt，不可接受；当前污染态下切换虽失败，但无法排除外部夺选干扰，证据不纯。
+- 覆盖替代：新增单测断言 code=14、ConvFound=true、诊断六字段齐备、composer 无 prompt 写入，本轮运行通过；诊断串拼接逻辑（`errMsg += " (" + diag + ")"`）与 code 13 共用，Case 4 已live 验证拼接生效。
+
+## 十九、安全声明
+
+- 未 commit；worktree 仅保留被测的两处未提交改动，无测试新增文件（harness 全在 /tmp）。
+- 未碰生产配置（harness 不读不写 `~/.local/share/gemini-desktop-acp/config.json`）、未 kill/重启任何 daemon、未驱动真实 Gemini.app。
+- 全程后台 AX（ZeroActivate），未抢 GUI 焦点；剪贴板仅经 `CopyViaAction(restore=true)` 使用并自动还原。
+- 测试进程无残留；Owner 实例（pid 77467）未被重启，其设置窗口未被触碰。
