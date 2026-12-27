@@ -188,6 +188,25 @@ func (c *FileConfig) Normalize() {
 	}
 }
 
+func clampInt(v, minV, maxV int) int {
+	if v < minV {
+		return minV
+	}
+	if v > maxV {
+		return maxV
+	}
+	return v
+}
+
+// clampBounds clamps bounded numeric fields into their valid Validate() ranges.
+// It is invoked only on Load (after Normalize), keeping Save's Validate() strict.
+func (c *FileConfig) clampBounds() {
+	c.MaxConcurrency = clampInt(c.MaxConcurrency, 1, 20)
+	c.DispatchCooldownMS = clampInt(c.DispatchCooldownMS, 100, 60000)
+	c.BgInspectSec = clampInt(c.BgInspectSec, 3, 300)
+	c.TurnTimeoutSec = clampInt(c.TurnTimeoutSec, 30, 86400)
+}
+
 // Validate checks bounds and enum constraints on FileConfig.
 func (c FileConfig) Validate() error {
 	if c.Mode != "task" && c.Mode != "ask" {
@@ -233,6 +252,7 @@ func Load(path string) (FileConfig, bool, error) {
 		return DefaultConfig(), true, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	cfg.Normalize()
+	cfg.clampBounds()
 	return cfg, true, nil
 }
 

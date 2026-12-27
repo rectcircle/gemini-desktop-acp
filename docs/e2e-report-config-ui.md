@@ -1,6 +1,6 @@
 # Gemini 配置工具 E2E 测试报告（第二轮·全量复测）
 
-> **最新轮次**：第三轮（2026-12-28，三批未提交改动专项）见文末「第三轮 E2E 测试报告」章节；本报告主体为第二轮内容。
+> **最新轮次**：第四轮（2026-12-28，夹取修复定向复测）见文末「第四轮 E2E 测试报告」章节；第三轮为三批未提交改动专项；本报告主体为第二轮内容。
 
 - **测试日期**：2026-12-27（覆盖第一轮 2026-12-23 之后的全部代码变更）
 - **被测物**：
@@ -241,3 +241,55 @@ stdio 协议脚本 `/tmp/e2e3-workspace/mcp_bg_e2e.py`（14 项断言，修正�
 - GUI 取证实例（fake HOME，pid 91420）经窗口关闭按钮干净退出；Owner 的配置工具实例（pid 66459）未触碰；无残留测试进程（acp/mcp-serve/harness 均已退出）。
 - 全部写操作发生在 `/tmp/e2e3-fakehome*` 沙箱或 `/tmp` 模块副本；生产 `config.json`/`mcp_config.json`/`settings.json`/Orca DB 未写。
 - 临时产物：`/tmp/e2e3-gemini-desktop-acp`、`/tmp/e2e3-workspace/`（mcp_bg_e2e.py、http_mcp_e2e.py）、`/tmp/e2e3-copy/config-ui/`（e2eharness/e2eharness2）、`/tmp/e2e3-root/`（e2eh1）、`/tmp/e2e3-fakehome*`。均可删除。
+---
+
+# 第四轮 E2E 测试报告（2026-12-28·夹取修复定向复测）
+
+- **测试日期**：2026-12-28
+- **被测修复**：① `internal/config` 与 `cfgstore` 新增 `clampBounds()`（仅 Load 路径生效：max_concurrency 1–20、dispatch_cooldown_ms 100–60000、bg_inspect_sec 3–300、turn_timeout_sec 30–86400；非正数仍由 Normalize 回退默认）；② `manage_shell_task` 工具描述与 `send_input` 返回文案追加 IPC 延迟提示，wait 动作可读尾日志
+- **被测物**：`go build ./cmd/gemini-desktop-acp` → `/tmp/e2e4-gemini-desktop-acp`；配置工具按任务要求**先重编** `mygo build`（产物 mtime 2026-12-28 00:17:18，晚于全部源码改动）
+- **测试方法**：fake HOME 沙箱 harness（`/tmp/e2e4-copy`、`/tmp/e2e4-cui`）+ stdio MCP 协议脚本 + `orca computer` 后台 GUI 取证（fake HOME 实例 pid 11606，用完即关）。未触碰生产配置/真实 daemon；无 commit。
+
+## 十二（四轮）、总结论
+
+**全绿：0 失败 / 0 阻塞**。编码 Agent 交付的 6 项 case 照单执行全部通过；探索性补充（int64 上限、夹取后 Load 结果可再 Save 往返、双模块行为一致性）亦通过。第三轮观察 O-1（Load 不校验手改越界值）已由本修复闭环；O-2（send_input 后即时 status 时序差）已通过文案提示闭环。
+
+## 十三（四轮）、结果总表
+
+| Case | 验证点 | 结果 | 测试截图 / 证据 |
+| :--- | :--- | :--- | :--- |
+| 1 | 手改低于下限（mc=0、tt=1、cooldown=5、bg=0）→ Load 夹取/回退且其余字段保留 | **PASS** | —（双模块 harness C1.x/S1.x） |
+| 2 | 手改高于上限/超大值（tt=999999999、int64 max）→ 夹取且无 Duration 溢出 | **PASS** | —（C2.x：86400、Duration=24h） |
+| 3 | 配置 UI 打开手改越界 config.json → 回显夹取后合法值 | **PASS** | ![GUI 回显 10/30/100/18](e2e-screenshots/r4-gui-clamped-echo.png) |
+| 4 | 配置 UI/Save 保存越界值 → 严格拒绝且不落盘（夹取仅 Load） | **PASS** | —（C4.x/S4.x + UI toast 取证） |
+| 5 | 合法值与边界值（30/86400/1/20/100/60000/3/300）原样保留；非正数回退默认 | **PASS** | —（C5.x/S5.x） |
+| 6 | manage_shell_task 描述与 send_input 文案含 IPC 延迟提示；wait 可读尾日志 | **PASS** | —（stdio 取证见详情） |
+
+## 十四（四轮）、详情
+
+### Case 1/2/5：Load 夹取与回退 — PASS（双模块一致）
+- 手改 `{"max_concurrency":0,"turn_timeout_sec":1,"dispatch_cooldown_ms":5,"bg_inspect_sec":0}` + 其他字段（mode/model/preferred_tool）：Load 后 mc=10（非正数回退默认）、tt=30、cooldown=100、bg=18，**其余字段原样保留**，且 Load 结果自身 `Validate()` 通过（C1.1–C1.7 / S1.1–S1.5）。
+- 超大值：tt=999999999 → 86400、mc=999999 → 20、cooldown=99999999 → 60000、bg=99999 → 300；`time.Duration(86400)*time.Second == 24h` 无溢出；**int64 上限 9223372036854775807 亦夹取到 86400**（探索性补充 C2.7）（C2.1–C2.7 / S2.1）。
+- 边界与合法值：下界 1/30/100/3、上界 20/86400/60000/300 原样保留；中间值 7/5000/2500/18 不被改动（C5.1–C5.3 / S5.1–S5.2）。
+- 行为说明：`max_concurrency=0`、`bg_inspect_sec=0` 走 Normalize 非正数回退默认（10/18），而非夹到 1/3；`turn_timeout_sec=1`、`cooldown=5` 走 clampBounds 夹到 30/100。与修复设计（夹取只作用于越界正数、非正数回退默认）一致。
+
+### Case 3：GUI 回显 — PASS
+- 重编产物启动（fake HOME，预置越界 config.json：mc=0/tt=1/cooldown=5/bg=0），偏好设置 → 高级设置（4 项）回显 **10 / 30 / 100 / 18**（截图 r4-gui-clamped-echo.png），即夹取/回退后的合法值，未显示原始越界值。
+
+### Case 4：Save 严格拒绝 — PASS
+- 双模块 harness：Save tt=10、tt=999999999 均报 `out of range [30, 86400]` 且不落盘（C4.1/C4.2、S4.1/S4.2）；边界 30 可保存（C4.4）。
+- GUI：回显 30 的输入框手改为 10 → 「保存更改」→ toast「保存失败：CallError：turn_timeout_sec 10 out of range [30, 86400]」，**磁盘 config.json 保持手改原值（tt=1/mc=0）未被部分写入**。
+- 探索性补充：夹取后的 Load 结果可再次通过 Save 校验（C4.5 往返成功），夹取路径与严格路径不冲突。
+- 按任务「已知不覆盖项」排除：Save 传非正数回退默认（C4.3 实测为 Normalize 回退后保存成功，属设计行为，不计失败）。
+
+### Case 6：IPC 延迟提示与 wait 尾日志 — PASS
+- `tools/list` 中 manage_shell_task 描述含「send_input delivers bytes asynchronously over stdin; due to child scheduling and pipe IPC delay…use wait (e.g. wait_ms=1000) or re-check status briefly」。
+- `send_input` 返回文案追加「Note: input is delivered asynchronously over stdin; child output has a brief IPC delay…」。
+- `wait`（wait_ms=1500）对 running 任务返回含 `--- output (tail) ---` 的尾日志（boot 行在列）；kill 后唯一性 pgrep 无孤儿。
+- 第三轮观察 O-2 闭环方式确认为「文案提示 + wait 兜底」，非行为变更。
+
+## 十五（四轮）、过程说明与安全声明
+
+- GUI 取证实例（fake HOME，pid 11606）经窗口关闭按钮干净退出；Owner 实例（pid 66459）未触碰；无残留测试进程。
+- 全部写操作发生在 `/tmp/e2e4-fakehome*` 沙箱或 `/tmp/e2e4-copy`、`/tmp/e2e4-cui` 模块副本；生产 config.json/mcp_config.json/settings.json/Orca DB 未写。
+- 临时产物：`/tmp/e2e4-gemini-desktop-acp`、`/tmp/e2e4-workspace/`、`/tmp/e2e4-copy/`（e2eh4）、`/tmp/e2e4-cui/config-ui/`（e2eh4c）、`/tmp/e2e4-fakehome*`。均可删除。

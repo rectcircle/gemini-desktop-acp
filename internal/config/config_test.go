@@ -111,3 +111,93 @@ func TestApplyFileDefaultsEnvPrecedence(t *testing.T) {
 		t.Fatalf("preferred_tool not applied: got %q", got)
 	}
 }
+
+func TestLoadClampsOutOfBoundsHandEditedConfig(t *testing.T) {
+	t.Run("below min clamped", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "config.json")
+		raw := `{"max_concurrency":1,"dispatch_cooldown_ms":10,"bg_inspect_sec":1,"turn_timeout_sec":5}`
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, exists, err := Load(p)
+		if err != nil || !exists {
+			t.Fatalf("Load failed: exists=%v err=%v", exists, err)
+		}
+		if got.MaxConcurrency != 1 || got.DispatchCooldownMS != 100 || got.BgInspectSec != 3 || got.TurnTimeoutSec != 30 {
+			t.Fatalf("expected lower bounds clamped, got: %+v", got)
+		}
+	})
+
+	t.Run("above max clamped", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "config.json")
+		raw := `{"max_concurrency":999,"dispatch_cooldown_ms":999999,"bg_inspect_sec":9999,"turn_timeout_sec":999999999}`
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, exists, err := Load(p)
+		if err != nil || !exists {
+			t.Fatalf("Load failed: exists=%v err=%v", exists, err)
+		}
+		if got.MaxConcurrency != 20 || got.DispatchCooldownMS != 60000 || got.BgInspectSec != 300 || got.TurnTimeoutSec != 86400 {
+			t.Fatalf("expected upper bounds clamped, got: %+v", got)
+		}
+	})
+
+	t.Run("valid and boundary values preserved", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "config.json")
+		raw := `{"max_concurrency":20,"dispatch_cooldown_ms":100,"bg_inspect_sec":300,"turn_timeout_sec":30}`
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, exists, err := Load(p)
+		if err != nil || !exists {
+			t.Fatalf("Load failed: exists=%v err=%v", exists, err)
+		}
+		if got.MaxConcurrency != 20 || got.DispatchCooldownMS != 100 || got.BgInspectSec != 300 || got.TurnTimeoutSec != 30 {
+			t.Fatalf("expected boundary values preserved, got: %+v", got)
+		}
+	})
+
+	t.Run("non-positive still falls back to default", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "config.json")
+		raw := `{"max_concurrency":-3,"dispatch_cooldown_ms":0,"bg_inspect_sec":-1,"turn_timeout_sec":-5}`
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, exists, err := Load(p)
+		if err != nil || !exists {
+			t.Fatalf("Load failed: exists=%v err=%v", exists, err)
+		}
+		if got.MaxConcurrency != DefaultMaxConcurrency || got.DispatchCooldownMS != DefaultDispatchCooldownMS || got.BgInspectSec != DefaultBgInspectSec || got.TurnTimeoutSec != DefaultTurnTimeoutSec {
+			t.Fatalf("expected defaults for non-positive values, got: %+v", got)
+		}
+	})
+}
+
+func TestSaveStillRejectsOutOfBounds(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*FileConfig)
+	}{
+		{"turn_timeout_sec below min", func(c *FileConfig) { c.TurnTimeoutSec = 10 }},
+		{"turn_timeout_sec above max", func(c *FileConfig) { c.TurnTimeoutSec = 86401 }},
+		{"max_concurrency above max", func(c *FileConfig) { c.MaxConcurrency = 21 }},
+		{"dispatch_cooldown_ms below min", func(c *FileConfig) { c.DispatchCooldownMS = 50 }},
+		{"dispatch_cooldown_ms above max", func(c *FileConfig) { c.DispatchCooldownMS = 60001 }},
+		{"bg_inspect_sec below min", func(c *FileConfig) { c.BgInspectSec = 2 }},
+		{"bg_inspect_sec above max", func(c *FileConfig) { c.BgInspectSec = 301 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "config.json")
+			cfg := DefaultConfig()
+			tc.mutate(&cfg)
+			if err := Save(p, cfg); err == nil {
+				t.Fatalf("expected Save to reject %s, got nil error", tc.name)
+			}
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("expected config file not written on Save rejection")
+			}
+		})
+	}
+}

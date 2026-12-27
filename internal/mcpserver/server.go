@@ -186,8 +186,9 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "manage_shell_task",
-		Description: "Manage background shell tasks started by run_shell_command: list active/recent tasks, inspect status and tail logs, wait up to wait_ms for completion, send_input to stdin, or kill the process group.",
+		Name: "manage_shell_task",
+		Description: "Manage background shell tasks started by run_shell_command: list active/recent tasks, inspect status and tail logs, wait up to wait_ms for completion, send_input to stdin, or kill the process group. " +
+			"Note: send_input delivers bytes asynchronously over stdin; due to child scheduling and pipe IPC delay, calling status immediately afterward may not yet show the latest output—use wait (e.g. wait_ms=1000) or re-check status briefly.",
 		Annotations: readOnlyAnn("Manage Shell Task"),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ManageShellTaskInput) (*mcp.CallToolResult, any, error) {
 		return handleManageShellTask(ctx, tm, in)
@@ -621,7 +622,7 @@ func handleManageShellTask(ctx context.Context, tm *TaskManager, in ManageShellT
 		if err != nil {
 			return errResult(err.Error()), nil, nil
 		}
-		return textResult(out), nil, nil
+		return textResult(out + "\nNote: input is delivered asynchronously over stdin; child output has a brief IPC delay and may not appear in an immediate status tail. Use wait (e.g. wait_ms=1000) or check status again shortly."), nil, nil
 	case "kill":
 		out, err := tm.Kill(in.TaskID)
 		if err != nil {
