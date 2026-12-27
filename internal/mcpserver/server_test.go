@@ -57,6 +57,7 @@ func TestServerRegistersSevenGeminiCLITools(t *testing.T) {
 		"grep_search",
 		"glob",
 		"run_shell_command",
+		"manage_shell_task",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("expected %d tools, got %d (%v)", len(want), len(got), got)

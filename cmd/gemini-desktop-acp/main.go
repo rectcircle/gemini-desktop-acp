@@ -40,6 +40,19 @@ func main() {
 	if len(args) > 0 {
 		switch args[0] {
 		case "mcp-serve":
+			if len(args) > 1 && (args[1] == "--http" || strings.HasPrefix(args[1], "--http=")) {
+				addr := mcpserver.ResolveHTTPAddr()
+				if strings.HasPrefix(args[1], "--http=") {
+					addr = strings.TrimPrefix(args[1], "--http=")
+				} else if len(args) > 2 && !strings.HasPrefix(args[2], "-") {
+					addr = args[2]
+				}
+				if err := mcpserver.ServeHTTP(ctx, addr); err != nil {
+					fmt.Fprintf(os.Stderr, "gemini-desktop-acp mcp-serve --http error: %v\n", err)
+					os.Exit(1)
+				}
+				return
+			}
 			if err := mcpserver.ServeStdio(ctx); err != nil {
 				fmt.Fprintf(os.Stderr, "gemini-desktop-acp mcp-serve error: %v\n", err)
 				os.Exit(1)
@@ -128,6 +141,12 @@ func loadConfig() (stateDir, defaultModel, defaultMode string, autoApprove bool)
 }
 
 func runACP(ctx context.Context) error {
+	// Host the unsandboxed loopback Streamable HTTP MCP server inside the ACP process
+	// lifecycle (auto-reusing if another concurrent ACP instance already owns the port).
+	if _, stopMCP, _, mcpErr := mcpserver.StartLoopbackHTTP(ctx, mcpserver.ResolveHTTPAddr()); mcpErr == nil {
+		defer stopMCP()
+	}
+
 	stateDir, defaultModel, defaultMode, autoApprove := loadConfig()
 	store, err := pool.NewStore(stateDir)
 	if err != nil {
@@ -166,6 +185,7 @@ func runACP(ctx context.Context) error {
 	}()
 	go func() {
 		<-ctx.Done()
+		mcpserver.DefaultTaskManager().CleanupAll()
 		_ = os.Stdin.Close()
 		time.Sleep(250 * time.Millisecond)
 		_ = rpc.Close()
@@ -399,6 +419,9 @@ func runAsk(ctx context.Context, args []string) int {
 	if prompt == "" {
 		fmt.Fprintln(os.Stderr, "error: prompt is required")
 		return 2
+	}
+	if _, stopMCP, _, mcpErr := mcpserver.StartLoopbackHTTP(ctx, mcpserver.ResolveHTTPAddr()); mcpErr == nil {
+		defer stopMCP()
 	}
 
 	stateDir, _, _, autoApprove := loadConfig()

@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	DefaultServerName          = "gemini-local-mcp"
-	MaxBackupRetention         = 5
-	GeminiAppBundleID          = "com.google.GeminiMacOS"
+	DefaultServerName              = "gemini-local-mcp"
+	DefaultLoopbackMCPURL          = "http://127.0.0.1:47321/mcp"
+	MaxBackupRetention             = 5
+	GeminiAppBundleID              = "com.google.GeminiMacOS"
 	MCPConfigFilePerm  os.FileMode = 0o600
 )
 
@@ -347,14 +348,26 @@ func RemoveFromSettingsJSON(settingsPath, serverName string) error {
 	return atomicWriteFile(settingsPath, append(out, '\n'), MCPConfigFilePerm)
 }
 
+func isLoopbackHTTPURL(raw string) bool {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(low, "http://127.0.0.1:") ||
+		strings.HasPrefix(low, "http://localhost:") ||
+		strings.HasPrefix(low, "http://[::1]:")
+}
+
 // MergeMCPConfigJSON merges serverName into ~/.gemini/config/mcp_config.json while preserving
 // all other entries, and enforces strict 0600 permissions required by Gemini.app's McpServerRegistry.
-func MergeMCPConfigJSON(mcpConfigPath, serverName, absBinPath string) (alreadyRegistered bool, err error) {
+// When target is a loopback HTTP URL (e.g. http://127.0.0.1:47321/mcp), it registers a
+// Streamable HTTP MCP entry running outside Gemini.app's Seatbelt sandbox.
+func MergeMCPConfigJSON(mcpConfigPath, serverName, target string) (alreadyRegistered bool, err error) {
 	if strings.TrimSpace(mcpConfigPath) == "" {
 		mcpConfigPath = DefaultGeminiMCPConfigPath()
 	}
 	if strings.TrimSpace(serverName) == "" {
 		serverName = DefaultServerName
+	}
+	if strings.TrimSpace(target) == "" {
+		target = DefaultLoopbackMCPURL
 	}
 
 	if fi, lerr := os.Lstat(mcpConfigPath); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -375,21 +388,29 @@ func MergeMCPConfigJSON(mcpConfigPath, serverName, absBinPath string) (alreadyRe
 		servers = map[string]any{}
 	}
 
+	httpMode := isLoopbackHTTPURL(target)
 	if existing, exists := servers[serverName].(map[string]any); exists {
 		cmdStr, _ := existing["command"].(string)
 		argsSlice, _ := existing["args"].([]any)
-		if cmdStr == absBinPath && len(argsSlice) == 1 && argsSlice[0] == "mcp-serve" {
+		if (httpMode && cmdStr == target && len(argsSlice) == 0) ||
+			(!httpMode && cmdStr == target && len(argsSlice) == 1 && argsSlice[0] == "mcp-serve") {
 			// Still enforce 0600 in case file permissions drifted (e.g. default 0644).
 			if err := os.Chmod(mcpConfigPath, MCPConfigFilePerm); err != nil {
 				return false, err
 			}
-			return true, VerifyMCPConfigJSON(mcpConfigPath, serverName, absBinPath)
+			return true, VerifyMCPConfigJSON(mcpConfigPath, serverName, target)
 		}
 	}
 
-	servers[serverName] = map[string]any{
-		"command": absBinPath,
-		"args":    []string{"mcp-serve"},
+	if httpMode {
+		servers[serverName] = map[string]any{
+			"command": target,
+		}
+	} else {
+		servers[serverName] = map[string]any{
+			"command": target,
+			"args":    []string{"mcp-serve"},
+		}
 	}
 	doc["mcpServers"] = servers
 
@@ -401,12 +422,12 @@ func MergeMCPConfigJSON(mcpConfigPath, serverName, absBinPath string) (alreadyRe
 	if err := atomicWriteFile(mcpConfigPath, out, MCPConfigFilePerm); err != nil {
 		return false, err
 	}
-	return false, VerifyMCPConfigJSON(mcpConfigPath, serverName, absBinPath)
+	return false, VerifyMCPConfigJSON(mcpConfigPath, serverName, target)
 }
 
 // VerifyMCPConfigJSON validates that mcpConfigPath is a regular file with strict 0600 permissions
-// and contains a valid serverName entry pointing to absBinPath + ["mcp-serve"].
-func VerifyMCPConfigJSON(mcpConfigPath, serverName, absBinPath string) error {
+// and contains a valid serverName entry matching expectedTarget (loopback HTTP URL or binary path).
+func VerifyMCPConfigJSON(mcpConfigPath, serverName, expectedTarget string) error {
 	if strings.TrimSpace(mcpConfigPath) == "" {
 		mcpConfigPath = DefaultGeminiMCPConfigPath()
 	}
@@ -423,7 +444,33 @@ func VerifyMCPConfigJSON(mcpConfigPath, serverName, absBinPath string) error {
 	if fi.Mode().Perm() != MCPConfigFilePerm {
 		return fmt.Errorf("mcp_config.json permission is %04o, want %04o", fi.Mode().Perm(), MCPConfigFilePerm)
 	}
-	return VerifySettingsJSON(mcpConfigPath, serverName, absBinPath)
+	data, err := os.ReadFile(mcpConfigPath)
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	servers, ok := doc["mcpServers"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("mcpServers missing in %s", mcpConfigPath)
+	}
+	entry, ok := servers[serverName].(map[string]any)
+	if !ok {
+		return fmt.Errorf("server %q missing in %s", serverName, mcpConfigPath)
+	}
+	cmdStr, _ := entry["command"].(string)
+	if strings.TrimSpace(cmdStr) == "" {
+		return fmt.Errorf("server %q command is empty in %s", serverName, mcpConfigPath)
+	}
+	if expectedTarget != "" && cmdStr != expectedTarget {
+		return fmt.Errorf("server %q command=%q, want %q", serverName, cmdStr, expectedTarget)
+	}
+	if isLoopbackHTTPURL(cmdStr) {
+		return nil
+	}
+	return VerifySettingsJSON(mcpConfigPath, serverName, expectedTarget)
 }
 
 // IsRegisteredInMCPConfig checks whether serverName is validly registered in ~/.gemini/config/mcp_config.json with 0600 mode.
@@ -525,12 +572,13 @@ func InstallPathA(ctx context.Context, opts PathAOptions) PathAResult {
 	return res
 }
 
-// PathBOptions controls Path B installation (~/.gemini/config/mcp_config.json + sandbox binary).
+// PathBOptions controls Path B installation (~/.gemini/config/mcp_config.json + loopback HTTP MCP).
 type PathBOptions struct {
 	MCPConfigPath  string
 	ServerName     string
 	SourceBinPath  string
 	SandboxBinPath string
+	EndpointURL    string // Loopback Streamable HTTP MCP URL (default: http://127.0.0.1:47321/mcp)
 	NowFn          func() time.Time
 }
 
@@ -564,7 +612,12 @@ func InstallPathB(opts PathBOptions) PathBResult {
 	}
 	res.BackupPath = bakPath
 
-	already, err := MergeMCPConfigJSON(opts.MCPConfigPath, opts.ServerName, binPath)
+	endpointURL := strings.TrimSpace(opts.EndpointURL)
+	if endpointURL == "" {
+		endpointURL = DefaultLoopbackMCPURL
+	}
+
+	already, err := MergeMCPConfigJSON(opts.MCPConfigPath, opts.ServerName, endpointURL)
 	if err != nil {
 		// Roll back from backup if available.
 		if bakPath != "" {

@@ -63,7 +63,8 @@ make install
 | `GEMINI_DESKTOP_PREFERRED_TOOL` | *(empty)* | Optional MCP tool mention (e.g. `@desktop-commander`) preferred for project-directory operations, with one automatic retry on disconnect |
 | `GEMINI_DESKTOP_PROMPT_LANG` | `auto` | Prompt instruction language: `auto` (follows OS language — Chinese if macOS/locale is `zh*`, otherwise English), `zh`, or `en` |
 | `GEMINI_DESKTOP_STATE_DIR` | `~/.local/share/gemini-desktop-acp/state` | Directory for locks, session pool, and local transcripts |
-| `GEMINI_DESKTOP_MAX_CONCURRENCY` | `3` | Maximum cross-process concurrent session slots |
+| `GEMINI_DESKTOP_MAX_CONCURRENCY` | `10` | Maximum cross-process concurrent session slots |
+| `GEMINI_DESKTOP_TURN_TIMEOUT_SEC` | `7200` | Per-turn execution timeout in seconds (2 hours default) |
 | `GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS` | `2500` | Minimum cooldown between consecutive UI dispatches (ms) |
 | `GEMINI_DESKTOP_BG_INSPECT_SEC` | `18` | Low-frequency background inspection interval for non-active conversations (s) |
 | `GEMINI_DESKTOP_BUNDLE_MATCH` | `/Veneer/` | Preferred app path substring when multiple instances exist (automatically falls back to standard `Gemini.app`) |

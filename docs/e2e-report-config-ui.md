@@ -1,5 +1,7 @@
 # Gemini 配置工具 E2E 测试报告（第二轮·全量复测）
 
+> **最新轮次**：第三轮（2026-12-28，三批未提交改动专项）见文末「第三轮 E2E 测试报告」章节；本报告主体为第二轮内容。
+
 - **测试日期**：2026-12-27（覆盖第一轮 2026-12-23 之后的全部代码变更）
 - **被测物**：
   - 主程序：`go build ./cmd/gemini-desktop-acp` → `/tmp/e2e2-gemini-desktop-acp`（与 worktree 同源）
@@ -168,3 +170,74 @@ GUI 实测（fake HOME，启用→停用全回路）+ 沙箱 harness（T1 组，
 - `/tmp/e2e2-copy/config-ui/`：config-ui 模块副本（含 e2eharness 写流程 harness）
 - `/tmp/e2e2-fakehome/`、`/tmp/e2e2-fakehome2/`：写流程与 GUI 门禁测试沙箱 HOME
 - `/tmp/e2e2-fakebin`：假二进制（Path B 同步源）
+
+---
+
+# 第三轮 E2E 测试报告（2026-12-28·三批未提交改动专项）
+
+- **测试日期**：2026-12-27 夜 ~ 12-28 凌晨
+- **被测改动**（worktree 未提交，三批）：① 配置项（默认最大并发 3→10；单轮超时默认 7200s 可配置，范围 30–86400；ResetConfig 与已安装 MCP 对齐）② loopback HTTP MCP 沙盒方案（127.0.0.1:47321/mcp Streamable HTTP + /healthz，mcp_config.json 注册 URL 条目）③ 后台任务（run_shell_command wait_ms/background/timeout_sec + 第 8 工具 manage_shell_task）
+- **被测物**：`go build ./cmd/gemini-desktop-acp` → `/tmp/e2e3-gemini-desktop-acp`；配置工具 `tools/config-ui/dist/darwin-arm64/GeminiACPConfig.app`（23:33 构建，晚于全部源码改动）
+- **测试方法**：stdio/HTTP 协议脚本 + fake HOME 沙箱 harness（`/tmp/e2e3-copy`、`/tmp/e2e3-root`）+ `orca computer` 后台 GUI 取证（fake HOME 实例 pid 91420，用完即关）。**未触碰生产配置/Orca DB；Gemini 相关未驱动任何真实实例**；未触发系统弹窗；无 commit。
+
+## 八（三轮）、总结论
+
+**全绿：0 失败 / 1 阻塞 / 2 项现象级观察**。三批改动的全部可自动化验证点均通过；唯一 BLOCKED 为「真实 Gemini 内经 HTTP MCP 读业务目录不再 EPERM」的 live 验证（需改写生产 mcp_config.json 并驱动真实 Gemini 交互，按约束留给 Owner）。
+
+## 九（三轮）、结果总表
+
+| 批次 | 验证点 | 结果 | 测试截图 / 证据 |
+| :--- | :--- | :--- | :--- |
+| 1 | 默认最大并发 3→10（代码默认 + UI 显示 + 落盘） | **PASS** | ![高级设置4项-并发10/超时7200](e2e-screenshots/r3-advanced-4items.png) |
+| 1 | 单轮超时默认 7200 + UI 输入框显示 | **PASS** | 同上 |
+| 1 | 单轮超时保存生效（5000 → config.json） | **PASS** | —（文件取证见详情） |
+| 1 | 非法值被拒（UI 保存 + 后端 Validate 边界） | **PASS** | ![保存被拒 toast](e2e-screenshots/r3-save-rejected.png) |
+| 1 | env GEMINI_DESKTOP_TURN_TIMEOUT_SEC 优先级链 | **PASS** | —（harness H1.8/H1.9） |
+| 1 | 恢复默认与已安装 MCP 对齐（Scheme A 双向） | **PASS** | —（GUI 双向实测） |
+| 2 | HTTP MCP 随 ACP 进程起停 + healthz 可达 | **PASS** | —（协议取证见详情） |
+| 2 | 端口冲突复用不报错 | **PASS** | —（双进程实测） |
+| 2 | mcp_config.json 写 URL 条目且 0600 | **PASS** | —（harness + GUI 实测） |
+| 2 | Streamable HTTP 上 8 工具全只读标注 | **PASS** | —（HTTP tools/list 取证） |
+| 2 | 真实 Gemini 内读业务目录不再 EPERM | **BLOCKED** | —（见详情） |
+| 3 | 短命令同步返回 / wait_ms 自定义 | **PASS** | —（协议取证见详情） |
+| 3 | 长命令 15s 自动转后台（task_id+log_path） | **PASS** | —（协议取证见详情） |
+| 3 | background=true 立即返回 | **PASS** | —（0.5s 返回取证） |
+| 3 | manage_shell_task 五 action（list/status/wait/send_input/kill） | **PASS** | —（含唯一标记孤儿复核） |
+| 3 | timeout_sec 总寿命 + 日志落盘 tail 可读 | **PASS** | —（timed_out 状态 + read_file 取证） |
+
+## 十（三轮）、批次详情
+
+### 批次 1：配置项改动 — PASS
+- 默认值：`internal/config.DefaultMaxConcurrency=10`、`DefaultTurnTimeoutSec=7200`（harness H1.1/H1.2、H2.1/H2.2）；GUI 高级设置现为 **4 项**：最大并发数=10、单轮超时 (秒)=7200、操作间隔=2500、状态检查间隔=18（截图 r3-advanced-4items.png）。
+- 保存生效：UI 输入 5000 → 「保存更改」→ `config.json` 落盘 `turn_timeout_sec: 5000`（fake HOME 实测）。
+- 非法值被拒：UI 输入 10 → 保存弹出 toast「保存失败：CallError: turn_timeout_sec 10 out of range [30, 86400]」且 **config.json 未被写入**（截图 r3-save-rejected.png）；后端 harness：30/86400 接受、10/86401/90000 拒绝（internal/config 与 cfgstore 双模块一致）。
+- env 优先级：config.json 写 4321 → 未设 env 时 `ApplyFileDefaults` 填充 `GEMINI_DESKTOP_TURN_TIMEOUT_SEC=4321`；显式设 99 时 env 优先不被覆盖（H1.8/H1.9）。
+- 恢复默认 Scheme A 双向：MCP 已注册时 ResetConfig 保留 `preferred_tool=@gemini-local-mcp` 且免责声明/连接时间戳元数据保留（其余字段回默认 7200/10）；先「停用」MCP 再 ResetConfig 时 `preferred_tool` 清为 `''`（GUI 双向实测）。
+- **现象级观察 O-1**（不判 FAIL）：主程序 `internal/config.Load` 对 config.json 中的 `turn_timeout_sec` 不做范围校验（仅 `Save` 校验）——手工把文件写成 5 时 Load 成功返回。拒绝路径覆盖「UI 保存 / Save API」，不覆盖「手改文件后 Load」。复现：`{"turn_timeout_sec":5}` 写入 config.json 后 `Load` 返回 err=nil。证据：harness H1.10。
+
+### 批次 2：loopback HTTP MCP 沙盒方案 — PASS（1 BLOCKED）
+- 起停与 healthz：启动 `gemini-desktop-acp acp` 2s 后 `GET /healthz` → 200 `gemini-local-mcp`；进程全部退出后 → connection refused（服务生命周期严格绑定进程）。启动前基线亦为 refused。
+- Streamable HTTP 协议：`POST /mcp` initialize → 200 SSE（serverInfo `gemini-local-mcp 0.2.0`、下发 `Mcp-Session-Id`）；notifications/initialized + tools/list → **精确 8 工具**（含 manage_shell_task），全部 `readOnlyHint=true`。
+- 端口冲突复用：第二个 acp 进程同时启动 → 存活、stderr 无错误、healthz 仍 200、原 session 继续可服务（复用不报错）。
+- 地址覆盖：`GEMINI_DESKTOP_MCP_HTTP_ADDR=127.0.0.1:47399` → healthz 在新地址 200。
+- mcp_config.json URL 条目：installer harness（fake HOME）——旧 stdio 条目（command+args）被 **替换为 URL 条目** `{"command":"http://127.0.0.1:47321/mcp"}`（无 args）、其他条目保留、0600 强制、`IsRegisteredInMCPConfig`/`VerifyMCPConfigJSON` 对 URL 形态通过、重复安装 `already_registered` 幂等、损坏 JSON 失败并从备份回滚；GUI 实测（fake HOME 一键启用）落盘同样为 URL 条目 0600。生产 `~/.gemini/config/mcp_config.json` 只读核对：已是 URL 条目形态 0600（Owner 侧写入，本测试未写）。
+- **BLOCKED-B1**：「在 Gemini 里通过该 MCP 读业务目录不再 EPERM」的 live 验证。阻塞原因：需改写生产 mcp_config.json（禁止）并驱动真实/Veneer Gemini 完成带工具授权的完整回合（钥匙串/沙盒弹窗风险高）。按任务约束标 BLOCKED 交 Owner。Owner 复核方式：确认 ACP 进程在跑时，在 Gemini 对话 @gemini-local-mcp 执行读业务目录操作，观察无 EPERM 且无 Seatbelt 拒绝日志。
+
+### 批次 3：后台任务与 manage_shell_task — PASS
+stdio 协议脚本 `/tmp/e2e3-workspace/mcp_bg_e2e.py`（14 项断言，修正测试次序后全过）：
+- 工具清单：精确 8 工具；`manage_shell_task` 标注 `readOnlyHint=true`。
+- 短命令 `echo sync-ok` 同步返回、无 task_id；`sleep 1 + wait_ms=5000` 同步返回。
+- 自动转后台：`sleep 25` 默认 wait → **15.0s** 返回 `status: running / task_id / pid / log_path / note: Command is running in background…`（不再 CLIENT_TIMEOUT）。
+- `background=true`：0.5s 立即返回 task_id+log_path。
+- manage_shell_task 五 action：`list`（列出 running 任务含 elapsed/cmd/log）✓；`status`（含输出 tail）✓；`wait`（未完成任务 wait_ms=1000 后如实返回 running 不阻塞）✓；`send_input`（输入 `hello-xyz`/`ping-42` 后日志出现 `got:hello-xyz`/`got:ping-42`，交互投递成功）✓；`kill`（status=killed、exit_code=143/-1、日志记录 `Terminated: 15`；用唯一标记 sleep 9371/9372 复核 **pgrep 无孤儿**）✓。
+- `timeout_sec=2` 的后台 `sleep 120` → 约 2s 后 status=`timed_out`、无孤儿进程。
+- 日志落盘：`~/.local/share/gemini-desktop-acp/state/tasks/<task_id>.log` 可用 `read_file` 工具与直接读取 tail。
+- 错误处理：未知 action 报 `unknown action "frobnicate" (want: list, status, wait, send_input, kill)`；未知 task_id 报 `task "no-such-task" not found`。
+- **现象级观察 O-2**（不判 FAIL）：`send_input` 成功后立即（<1s）调 `status`，其输出 tail 可能尚未包含新到达的行（日志文件本身已写入）。属状态快照与日志刷新的时序差，功能不受影响。复现：background 读 stdin 任务 → send_input → 立即 status（tail 旧）→ 1~2s 后 status 或 read_file log（新行在）。
+- 澄清：首轮脚本曾报「kill 后孤儿 sleep 60」，复核确认该 pid 属 Parallels Desktop 周期性 `sleep 60`（父进程 prl_naptd watchdog），与本测试无关；唯一标记复核干净。
+
+## 十一（三轮）、过程说明与安全声明
+
+- GUI 取证实例（fake HOME，pid 91420）经窗口关闭按钮干净退出；Owner 的配置工具实例（pid 66459）未触碰；无残留测试进程（acp/mcp-serve/harness 均已退出）。
+- 全部写操作发生在 `/tmp/e2e3-fakehome*` 沙箱或 `/tmp` 模块副本；生产 `config.json`/`mcp_config.json`/`settings.json`/Orca DB 未写。
+- 临时产物：`/tmp/e2e3-gemini-desktop-acp`、`/tmp/e2e3-workspace/`（mcp_bg_e2e.py、http_mcp_e2e.py）、`/tmp/e2e3-copy/config-ui/`（e2eharness/e2eharness2）、`/tmp/e2e3-root/`（e2eh1）、`/tmp/e2e3-fakehome*`。均可删除。

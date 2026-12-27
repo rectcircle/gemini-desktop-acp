@@ -17,9 +17,10 @@ const (
 	DefaultAutoPauseOnActivity = true
 	DefaultAutoPauseResumeSec  = 5
 	DefaultPromptLang          = "auto"
-	DefaultMaxConcurrency      = 3
+	DefaultMaxConcurrency      = 10
 	DefaultDispatchCooldownMS  = 2500
 	DefaultBgInspectSec        = 18
+	DefaultTurnTimeoutSec      = 7200
 	DefaultBundleMatch         = "/Veneer/"
 	DefaultPreferredToolName   = "@gemini-local-mcp"
 )
@@ -38,6 +39,7 @@ type Config struct {
 	MaxConcurrency      int    `json:"max_concurrency"`
 	DispatchCooldownMS  int    `json:"dispatch_cooldown_ms"`
 	BgInspectSec        int    `json:"bg_inspect_sec"`
+	TurnTimeoutSec      int    `json:"turn_timeout_sec"`
 	LaunchApp           string `json:"launch_app"`
 	BundleMatch         string `json:"bundle_match"`
 	AxHelper            string `json:"ax_helper"`
@@ -110,6 +112,7 @@ func DefaultConfig() Config {
 		MaxConcurrency:      DefaultMaxConcurrency,
 		DispatchCooldownMS:  DefaultDispatchCooldownMS,
 		BgInspectSec:        DefaultBgInspectSec,
+		TurnTimeoutSec:      DefaultTurnTimeoutSec,
 		LaunchApp:           launchApp,
 		BundleMatch:         DefaultBundleMatch,
 		AxHelper:            axHelper,
@@ -170,6 +173,9 @@ func (c *Config) Normalize() {
 	if c.BgInspectSec <= 0 {
 		c.BgInspectSec = def.BgInspectSec
 	}
+	if c.TurnTimeoutSec <= 0 {
+		c.TurnTimeoutSec = def.TurnTimeoutSec
+	}
 	if strings.TrimSpace(c.LaunchApp) == "" {
 		c.LaunchApp = def.LaunchApp
 	}
@@ -199,6 +205,9 @@ func (c Config) Validate() error {
 	}
 	if c.BgInspectSec < 3 || c.BgInspectSec > 300 {
 		return fmt.Errorf("bg_inspect_sec %d out of range [3, 300]", c.BgInspectSec)
+	}
+	if c.TurnTimeoutSec < 30 || c.TurnTimeoutSec > 86400 {
+		return fmt.Errorf("turn_timeout_sec %d out of range [30, 86400]", c.TurnTimeoutSec)
 	}
 	return nil
 }

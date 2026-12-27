@@ -1625,7 +1625,7 @@
             <div class="chat-composer">
               <div class="chat-composer-box">
                 <div class="chat-paste-strip" id="chatPasteStrip"></div>
-                <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="输入消息，或直接粘贴图片（回车发送，Shift+回车换行）" oninput="chatAutoResizeInput(this)" onkeydown="chatHandleKeydown(event)" onpaste="chatHandlePaste(event)"></textarea>
+                <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="输入消息，或直接粘贴图片（回车发送，Shift+回车换行）" oninput="chatAutoResizeInput(this)" onkeydown="chatHandleKeydown(event)" oncompositionstart="chatHandleCompStart()" oncompositionend="chatHandleCompEnd()" onpaste="chatHandlePaste(event)"></textarea>
                 <div class="chat-composer-bar">
                   <div class="chat-composer-tools">
                     <input type="file" id="chatImgInput" accept="image/*" style="display:none;" onchange="chatHandleFileInput(this)" />
@@ -1716,7 +1716,7 @@
         </div>
 
         <button class="group-toggle" id="advToggleBtn" onclick="toggleAdv()" aria-expanded="false">
-          <span class="group-label">高级设置（3 项）</span>
+          <span class="group-label">高级设置（4 项）</span>
           <span class="group-toggle-action">
             <span id="advLabel">展开</span>
             <svg class="chev" id="advChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
@@ -1726,7 +1726,11 @@
         <div class="card" id="advCard" style="display:none;">
           <div class="row">
             <div class="row-main"><div class="row-title">最大并发数</div></div>
-            <input type="number" class="cfg-num" id="cfgMaxConc" value="3" min="1" max="20" oninput="markDirty()" />
+            <input type="number" class="cfg-num" id="cfgMaxConc" value="10" min="1" max="20" oninput="markDirty()" />
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">单轮超时 (秒)</div></div>
+            <input type="number" class="cfg-num" id="cfgTurnTimeoutSec" value="7200" step="60" min="30" max="86400" oninput="markDirty()" />
           </div>
           <div class="row">
             <div class="row-main"><div class="row-title">操作间隔 (ms)</div></div>
@@ -2263,7 +2267,9 @@
     const hubInput = document.getElementById('cfgHubDir');
     if (hubInput) hubInput.value = cfg.hub_dir || '';
     const maxConcInput = document.getElementById('cfgMaxConc');
-    if (maxConcInput) maxConcInput.value = cfg.max_concurrency || 3;
+    if (maxConcInput) maxConcInput.value = cfg.max_concurrency || 10;
+    const timeoutInput = document.getElementById('cfgTurnTimeoutSec');
+    if (timeoutInput) timeoutInput.value = cfg.turn_timeout_sec || 7200;
     const cooldownInput = document.getElementById('cfgCooldown');
     if (cooldownInput) cooldownInput.value = cfg.dispatch_cooldown_ms || 2500;
     const bgSecInput = document.getElementById('cfgBgSec');
@@ -2296,7 +2302,8 @@
       prompt_lang: langBtn ? langBtn.getAttribute('data-val') : 'auto',
       hub_dir: base.hub_dir || '',
       state_dir: base.state_dir || '',
-      max_concurrency: parseInt(document.getElementById('cfgMaxConc').value, 10) || 3,
+      max_concurrency: parseInt(document.getElementById('cfgMaxConc').value, 10) || 10,
+      turn_timeout_sec: parseInt(document.getElementById('cfgTurnTimeoutSec').value, 10) || 7200,
       dispatch_cooldown_ms: parseInt(document.getElementById('cfgCooldown').value, 10) || 2500,
       bg_inspect_sec: parseInt(document.getElementById('cfgBgSec').value, 10) || 18,
       launch_app: base.launch_app || '',
@@ -3009,7 +3016,26 @@
     showToast('已请求停止当前回复');
   }
 
+  let chatImeComposing = false;
+  let chatImeJustEndedAt = 0;
+
+  function chatHandleCompStart() {
+    chatImeComposing = true;
+  }
+
+  function chatHandleCompEnd() {
+    chatImeComposing = false;
+    chatImeJustEndedAt = Date.now();
+  }
+
   function chatHandleKeydown(ev) {
+    // Prevent macOS WKWebView Chinese/CJK IME Enter commit from accidentally sending.
+    if (ev.isComposing || ev.keyCode === 229 || ev.key === 'Process' || chatImeComposing) {
+      return;
+    }
+    if (ev.key === 'Enter' && Date.now() - chatImeJustEndedAt < 80) {
+      return;
+    }
     if (ev.key === 'Enter' && !ev.shiftKey) {
       ev.preventDefault();
       chatSendOrCancel();

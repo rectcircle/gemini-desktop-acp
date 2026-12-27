@@ -136,7 +136,7 @@ func TestInstallPathB_MCPConfigMergeStrict0600AndRollback(t *testing.T) {
 		t.Fatal("IsRegisteredInMCPConfig returned false after InstallPathB")
 	}
 
-	// Verify existing other server preserved.
+	// Verify existing other server preserved and gemini-local-mcp uses loopback HTTP URL.
 	raw, _ := os.ReadFile(mcpCfg)
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -145,6 +145,13 @@ func TestInstallPathB_MCPConfigMergeStrict0600AndRollback(t *testing.T) {
 	servers := doc["mcpServers"].(map[string]any)
 	if _, ok := servers["keep-me"]; !ok {
 		t.Fatal("existing keep-me entry was overwritten")
+	}
+	localEntry, ok := servers[DefaultServerName].(map[string]any)
+	if !ok {
+		t.Fatal("gemini-local-mcp entry missing")
+	}
+	if cmd, _ := localEntry["command"].(string); cmd != DefaultLoopbackMCPURL {
+		t.Fatalf("expected loopback HTTP command %q, got %q", DefaultLoopbackMCPURL, cmd)
 	}
 
 	// Verify 0644 fails verification.

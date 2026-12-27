@@ -69,7 +69,8 @@
 | 基础 | `GEMINI_DESKTOP_PROMPT_LANG` | 注入给 Gemini.app 的提示词语言 | `auto`（跟随系统） | 枚举：`auto` / `zh` / `en` | 环境变量 | **高**（分段控件） |
 | 基础 | `GEMINI_DESKTOP_HUB_DIR` | Task 模式专属交换目录（存放 `result.md`、附件、`prior_context.md`） | `~/.local/share/gemini-desktop-acp/workspace` | 本地目录路径 | 环境变量 | **高**（目录选择器 + 一键创建） |
 | 高级 | `GEMINI_DESKTOP_STATE_DIR` | 状态目录（锁、会话池、模型缓存、本地 transcripts） | `~/.local/share/gemini-desktop-acp/state` | 本地目录路径 | 环境变量 | **高**（目录选择器） |
-| 高级 | `GEMINI_DESKTOP_MAX_CONCURRENCY` | 跨进程最大并发会话槽位数 | `3` | 正整数（建议 1–10） | 环境变量 | **高**（步进器） |
+| 高级 | `GEMINI_DESKTOP_MAX_CONCURRENCY` | 跨进程最大并发会话槽位数 | `10` | 正整数（建议 1–20） | 环境变量 / `config.json` | **高**（步进器） |
+| 高级 | `GEMINI_DESKTOP_TURN_TIMEOUT_SEC` | 单轮对话最长等待超时（秒） | `7200`（2 小时） | 正整数（30–86400 秒） | 环境变量 / `config.json` | **高**（数字输入） |
 | 高级 | `GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS` | 两次 UI 投递之间的最小冷却间隔（毫秒） | `2500` | 整数 ms（建议 500–10000） | 环境变量 | **高**（数字输入） |
 | 高级 | `GEMINI_DESKTOP_BG_INSPECT_SEC` | 后台非当前对话的低频巡检间隔（秒） | `18` | 整数 s（建议 5–120） | 环境变量 | **高**（数字输入） |
 | 高级 | `GEMINI_DESKTOP_LAUNCH_APP` | 未运行时自动拉起的 App 路径 | 自动探测（优先 `/Applications/Gemini-Proxy.app`，否则 `/Applications/Gemini.app`） | `.app` 路径 | 环境变量 | **高**（自动扫描 `/Applications` 下候选） |

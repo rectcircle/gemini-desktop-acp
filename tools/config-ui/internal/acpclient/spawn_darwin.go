@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -145,6 +146,18 @@ func (p *disclaimedProc) Kill() error {
 	if p.exited.Load() {
 		return nil
 	}
+	// Send SIGTERM first so gemini-desktop-acp can cleanly terminate background MCP shell tasks.
+	_ = syscall.Kill(p.pid, syscall.SIGTERM)
+	deadline := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if p.exited.Load() || syscall.Kill(p.pid, 0) != nil {
+			return nil
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if p.exited.Load() {
+		return nil
+	}
 	return syscall.Kill(p.pid, syscall.SIGKILL)
 }
 
@@ -159,6 +172,14 @@ func (p *execProc) Stdout() io.ReadCloser { return p.stdout }
 func (p *execProc) Wait() error           { return p.cmd.Wait() }
 func (p *execProc) Kill() error {
 	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Signal(syscall.SIGTERM)
+		deadline := time.Now().Add(600 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if p.cmd.Process.Signal(syscall.Signal(0)) != nil {
+				return nil
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
 		return p.cmd.Process.Kill()
 	}
 	return nil

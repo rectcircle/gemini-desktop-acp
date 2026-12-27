@@ -179,8 +179,9 @@ func isNativeGeminiUserDir(dir string) bool {
 // DefaultConfig returns sensible production defaults with optional env overrides.
 func DefaultConfig() Config {
 	cooldownMs := envInt("GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS", 2500)
-	maxConc := envInt("GEMINI_DESKTOP_MAX_CONCURRENCY", 3)
+	maxConc := envInt("GEMINI_DESKTOP_MAX_CONCURRENCY", 10)
 	bgInspectSec := envInt("GEMINI_DESKTOP_BG_INSPECT_SEC", 18)
+	turnTimeoutSec := envInt("GEMINI_DESKTOP_TURN_TIMEOUT_SEC", config.DefaultTurnTimeoutSec)
 	preferredTool := envString("GEMINI_DESKTOP_PREFERRED_TOOL", "")
 	promptLang := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_PROMPT_LANG"))
 	return Config{
@@ -189,7 +190,7 @@ func DefaultConfig() Config {
 		DispatchCooldown:  time.Duration(cooldownMs) * time.Millisecond,
 		MaxConcurrency:    maxConc,
 		BgInspectInterval: time.Duration(bgInspectSec) * time.Second,
-		TurnTimeout:       10 * time.Minute,
+		TurnTimeout:       time.Duration(turnTimeoutSec) * time.Second,
 		PollInterval:      1500 * time.Millisecond,
 		AutoApprove:       true,
 		TaskDirName:       ".gemini-task",
@@ -269,7 +270,7 @@ func New(driver ax.Driver, store *pool.Store, cfg Config) *Runner {
 		cfg.DispatchLock = 60 * time.Second
 	}
 	if cfg.TurnTimeout <= 0 {
-		cfg.TurnTimeout = 10 * time.Minute
+		cfg.TurnTimeout = time.Duration(config.DefaultTurnTimeoutSec) * time.Second
 	}
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 1500 * time.Millisecond
@@ -627,6 +628,9 @@ func (r *Runner) reloadLiveConfig() Config {
 	}
 	if fc.BgInspectSec > 0 {
 		cfg.BgInspectInterval = time.Duration(fc.BgInspectSec) * time.Second
+	}
+	if fc.TurnTimeoutSec > 0 {
+		cfg.TurnTimeout = time.Duration(fc.TurnTimeoutSec) * time.Second
 	}
 	return cfg
 }

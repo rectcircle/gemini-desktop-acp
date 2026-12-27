@@ -262,6 +262,17 @@ func (s *ConfigService) SaveConfig(cfg cfgstore.Config) (cfgstore.Config, error)
 
 func (s *ConfigService) ResetConfig() (cfgstore.Config, error) {
 	def := cfgstore.DefaultConfig()
+	// Scheme A: align default preferred_tool with locally installed built-in MCP
+	// so resetting preferences never silently disables an already-registered gemini-local-mcp.
+	mcpRegistered := installer.IsRegisteredInMCPConfig(s.resolvedMCPConfigPath(), installer.DefaultServerName) ||
+		installer.IsRegisteredInSettings(s.resolvedSettingsPath(), installer.DefaultServerName)
+	if mcpRegistered {
+		def.PreferredTool = cfgstore.DefaultPreferredToolName
+		if existing, exists, _ := cfgstore.Load(s.configPath); exists {
+			def.MCPDisclaimerAcceptedAt = existing.MCPDisclaimerAcceptedAt
+			def.MCPAppConnectedAt = existing.MCPAppConnectedAt
+		}
+	}
 	if err := cfgstore.Save(s.configPath, def); err != nil {
 		return def, err
 	}

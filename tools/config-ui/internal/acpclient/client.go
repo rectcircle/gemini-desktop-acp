@@ -822,7 +822,8 @@ func stringOrFallback(primary, fallback any) string {
 	return ""
 }
 
-// Close terminates the child ACP server process cleanly.
+// Close terminates the child ACP server process cleanly (Kill performs graceful
+// SIGTERM with SIGKILL fallback so background MCP shell tasks are cleaned up).
 func (c *Client) Close() {
 	c.mu.Lock()
 	stdin := c.stdin

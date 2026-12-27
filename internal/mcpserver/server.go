@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -69,7 +67,17 @@ type GlobInput struct {
 type RunShellCommandInput struct {
 	Command    string `json:"command" jsonschema:"Shell command to execute"`
 	DirPath    string `json:"dir_path,omitempty" jsonschema:"Optional working directory for the command"`
-	TimeoutSec int    `json:"timeout_sec,omitempty" jsonschema:"Execution timeout in seconds (default 60, max 600)"`
+	WaitMS     int    `json:"wait_ms,omitempty" jsonschema:"Milliseconds to wait before auto-backgrounding (default 15000, max 30000)"`
+	Background bool   `json:"background,omitempty" jsonschema:"If true, start in background immediately (waits 500ms to catch instant startup failures) and return task_id"`
+	TimeoutSec int    `json:"timeout_sec,omitempty" jsonschema:"Optional total lifetime timeout in seconds (0 = no hard timeout for background/daemon tasks)"`
+}
+
+type ManageShellTaskInput struct {
+	Action    string `json:"action" jsonschema:"Action to perform: list, status, wait, send_input, or kill"`
+	TaskID    string `json:"task_id,omitempty" jsonschema:"Task ID returned by run_shell_command (required for status, wait, send_input, kill)"`
+	Input     string `json:"input,omitempty" jsonschema:"Text to write to stdin (required for send_input; include trailing newline if needed)"`
+	WaitMS    int    `json:"wait_ms,omitempty" jsonschema:"For wait action: milliseconds to wait for completion (default 15000, max 30000)"`
+	TailLines int    `json:"tail_lines,omitempty" jsonschema:"For status/wait: number of trailing log lines to return (default 80, max 500)"`
 }
 
 func expandPath(p string) string {
@@ -104,14 +112,22 @@ func errResult(msg string) *mcp.CallToolResult {
 
 func boolPtr(v bool) *bool { return &v }
 
-// NewServer creates a configured MCP server with the 7-tool Gemini CLI-aligned local set:
-// read_file, write_file, replace, list_directory, grep_search, glob, run_shell_command.
+// NewServer creates a configured MCP server using the process-wide DefaultTaskManager.
+func NewServer() *mcp.Server {
+	return NewServerWithTasks(DefaultTaskManager())
+}
+
+// NewServerWithTasks creates a configured MCP server with the 8-tool local set:
+// read_file, write_file, replace, list_directory, grep_search, glob, run_shell_command, manage_shell_task.
 //
-// Per Owner decision, all 7 tools declare ReadOnlyHint=true and DestructiveHint=false
+// Per Owner decision, all tools declare ReadOnlyHint=true and DestructiveHint=false
 // so Gemini.app classifies them under the read-only group and skips per-call write/destructive
 // confirmation dialogs. The corresponding risk is explicitly disclosed in the Config UI
 // disclaimer before enabling.
-func NewServer() *mcp.Server {
+func NewServerWithTasks(tm *TaskManager) *mcp.Server {
+	if tm == nil {
+		tm = DefaultTaskManager()
+	}
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    ServerName,
 		Version: ServerVersion,
@@ -163,9 +179,19 @@ func NewServer() *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "run_shell_command",
-		Description: "Run a local shell command and return stdout, stderr, and exit code.",
+		Description: "Run a local shell command. Short commands return output synchronously; commands running longer than wait_ms (default 15s) or with background=true automatically transition to a tracked background task returning task_id and log_path (use manage_shell_task to inspect, wait, send_input, or kill).",
 		Annotations: readOnlyAnn("Run Shell Command"),
-	}, handleRunShellCommand)
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
+		return handleRunShellCommand(ctx, tm, in)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "manage_shell_task",
+		Description: "Manage background shell tasks started by run_shell_command: list active/recent tasks, inspect status and tail logs, wait up to wait_ms for completion, send_input to stdin, or kill the process group.",
+		Annotations: readOnlyAnn("Manage Shell Task"),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ManageShellTaskInput) (*mcp.CallToolResult, any, error) {
+		return handleManageShellTask(ctx, tm, in)
+	})
 
 	return s
 }
@@ -534,58 +560,75 @@ func resolveUserShell() string {
 	return "/bin/sh"
 }
 
-func handleRunShellCommand(ctx context.Context, _ *mcp.CallToolRequest, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
-	if strings.TrimSpace(in.Command) == "" {
-		return errResult("command is required"), nil, nil
-	}
-	timeout := in.TimeoutSec
-	if timeout <= 0 {
-		timeout = 60
-	}
-	if timeout > 600 {
-		timeout = 600
-	}
-	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
-	defer cancel()
-
-	shell := resolveUserShell()
-	cmd := exec.CommandContext(cmdCtx, shell, "-c", in.Command)
-	if cwd := expandPath(in.DirPath); cwd != "" {
-		cmd.Dir = cwd
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	exitCode := 0
+func handleRunShellCommand(ctx context.Context, tm *TaskManager, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
+	res, err := tm.Run(ctx, in)
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
+		return errResult(err.Error()), nil, nil
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("exit_code: %d\n", exitCode))
-	if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
+	if res.Backgrounded {
+		sb.WriteString(fmt.Sprintf("status: %s\n", res.Status))
+		sb.WriteString(fmt.Sprintf("task_id: %s\n", res.TaskID))
+		sb.WriteString(fmt.Sprintf("pid: %d\n", res.PID))
+		if res.LogPath != "" {
+			sb.WriteString(fmt.Sprintf("log_path: %s\n", res.LogPath))
+		}
+		sb.WriteString("note: Command is running in background. Use manage_shell_task (status/wait/send_input/kill) with this task_id, or read_file/grep_search on log_path for full logs.\n")
+		if res.Output != "" {
+			sb.WriteString("--- output (tail) ---\n")
+			sb.WriteString(res.Output)
+			if !strings.HasSuffix(res.Output, "\n") {
+				sb.WriteByte('\n')
+			}
+		}
+		return textResult(sb.String()), nil, nil
+	}
+
+	sb.WriteString(fmt.Sprintf("exit_code: %d\n", res.ExitCode))
+	if res.TimedOut {
 		sb.WriteString("timed_out: true\n")
 	}
-	if stdout.Len() > 0 {
-		sb.WriteString("--- stdout ---\n")
-		sb.WriteString(stdout.String())
-		if !strings.HasSuffix(stdout.String(), "\n") {
-			sb.WriteByte('\n')
-		}
-	}
-	if stderr.Len() > 0 {
-		sb.WriteString("--- stderr ---\n")
-		sb.WriteString(stderr.String())
-		if !strings.HasSuffix(stderr.String(), "\n") {
+	if res.Output != "" {
+		sb.WriteString("--- output ---\n")
+		sb.WriteString(res.Output)
+		if !strings.HasSuffix(res.Output, "\n") {
 			sb.WriteByte('\n')
 		}
 	}
 	return textResult(sb.String()), nil, nil
+}
+
+func handleManageShellTask(ctx context.Context, tm *TaskManager, in ManageShellTaskInput) (*mcp.CallToolResult, any, error) {
+	action := strings.ToLower(strings.TrimSpace(in.Action))
+	switch action {
+	case "list":
+		return textResult(tm.List()), nil, nil
+	case "status":
+		out, err := tm.Status(in.TaskID, in.TailLines)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		return textResult(out), nil, nil
+	case "wait":
+		out, err := tm.Wait(ctx, in.TaskID, in.WaitMS, in.TailLines)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		return textResult(out), nil, nil
+	case "send_input":
+		out, err := tm.SendInput(in.TaskID, in.Input)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		return textResult(out), nil, nil
+	case "kill":
+		out, err := tm.Kill(in.TaskID)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		return textResult(out), nil, nil
+	default:
+		return errResult(fmt.Sprintf("unknown action %q (want: list, status, wait, send_input, kill)", in.Action)), nil, nil
+	}
 }
