@@ -53,6 +53,7 @@ type FileConfig struct {
 
 	// Metadata
 	MCPDisclaimerAcceptedAt string `json:"mcp_disclaimer_accepted_at,omitempty"`
+	MCPAppConnectedAt       string `json:"mcp_app_connected_at,omitempty"`
 }
 
 func boolPtr(v bool) *bool { return &v }

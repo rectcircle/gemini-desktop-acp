@@ -77,10 +77,10 @@
 | # | 测试路径 | 展开路径 | 实测结果 | 精确返回 / 原因 |
 | --- | --- | --- | --- | --- |
 | 1 | `/private/tmp` | `/private/tmp` | **✅ 允许** | 正常列出顶层目录（命中系统临时目录白名单，亦为 MCP 默认 `cwd`） |
-| 2 | `~/.local/share/gemini-desktop-acp` | `/Users/bytedance/.local/share/gemini-desktop-acp` | **✅ 允许** | 正常列出 7 个文件（命中 `~/.local` 包管理器缓存白名单） |
-| 3 | `~/.gemini` | `/Users/bytedance/.gemini` | **❌ EPERM** | `stat /Users/bytedance/.gemini: operation not permitted`（未在白名单且受保护） |
-| 4 | `~/Desktop` | `/Users/bytedance/Desktop` | **❌ EPERM** | `stat /Users/bytedance/Desktop: operation not permitted`（受 Seatbelt `(deny default)` 拦截） |
-| 5 | `~/orca/workspaces/gemini-desktop-acp/gemini-acp-config-ui` | `/Users/bytedance/orca/workspaces/...` | **❌ EPERM** | `stat ...: operation not permitted`（**所有业务代码目录如 `~/Workspace`、`~/orca`、`~/Documents` 均不可访问**） |
+| 2 | `~/.local/share/gemini-desktop-acp` | `/Users/<user>/.local/share/gemini-desktop-acp` | **✅ 允许** | 正常列出 7 个文件（命中 `~/.local` 包管理器缓存白名单） |
+| 3 | `~/.gemini` | `/Users/<user>/.gemini` | **❌ EPERM** | `stat /Users/<user>/.gemini: operation not permitted`（未在白名单且受保护） |
+| 4 | `~/Desktop` | `/Users/<user>/Desktop` | **❌ EPERM** | `stat /Users/<user>/Desktop: operation not permitted`（受 Seatbelt `(deny default)` 拦截） |
+| 5 | `~/orca/workspaces/gemini-desktop-acp/gemini-acp-config-ui` | `/Users/<user>/orca/workspaces/...` | **❌ EPERM** | `stat ...: operation not permitted`（**所有业务代码目录如 `~/Workspace`、`~/orca`、`~/Documents` 均不可访问**） |
 
 补充：Owner 实测 `dir_path` 切目录报 `exit_code -1`、`ps` 报 `EPERM`，均与上述 `(deny default)` + `(allow process-info* (target self))` 完全吻合。
 

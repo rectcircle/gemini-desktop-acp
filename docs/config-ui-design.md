@@ -364,7 +364,7 @@
 3. **免授权 MCP 安全责任边界**：启用内置 Go MCP 并开启完整文件访问权限等效于全权本机访问，必须通过强阻断免责声明明确风险边界。
 4. **主程序尚无配置文件读取逻辑**：当前主程序只认环境变量，需补充 `config.json` 或 `config.env` 加载逻辑。
 5. **文档与代码默认值偏差**：`GEMINI_DESKTOP_MODEL` 在 README 中为 `gemini-auto`，在 `main.go` 中为 `gemini-4-neon`。
-6. **参考项目说明**：本机 `/Users/bytedance/orca/workspaces/fn-connect-private-network` 目录为空，无现成 `fncpn` MyGo UI 源码可对照，Demo 按标准 macOS Sequoia/Tahoe 原生工具窗规范设计。
+6. **参考项目说明**：本机 `~/orca/workspaces/fn-connect-private-network` 目录为空，无现成 `fncpn` MyGo UI 源码可对照，Demo 按标准 macOS Sequoia/Tahoe 原生工具窗规范设计。
 
 ### 9.2 待 Owner 决策项清单
 

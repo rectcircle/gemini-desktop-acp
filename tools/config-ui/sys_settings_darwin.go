@@ -128,9 +128,9 @@ func loadDarwinWindowAPIs() *darwinWindowAPIs {
 		if err1 != nil || err2 != nil || err3 != nil {
 			return
 		}
-		darwinAPIs.kCGWindowLayer = *(*uintptr)(unsafe.Pointer(symLayer))
-		darwinAPIs.kCGWindowOwnerPID = *(*uintptr)(unsafe.Pointer(symPID))
-		darwinAPIs.kCGWindowBounds = *(*uintptr)(unsafe.Pointer(symBounds))
+		darwinAPIs.kCGWindowLayer = readSymUintptr(symLayer)
+		darwinAPIs.kCGWindowOwnerPID = readSymUintptr(symPID)
+		darwinAPIs.kCGWindowBounds = readSymUintptr(symBounds)
 
 		darwinAPIs.kAXWindowsAttribute = darwinAPIs.cfStringCreateWithCString(0, "AXWindows", cfStringEncodingUTF8)
 		darwinAPIs.kAXFocusedWindowAttribute = darwinAPIs.cfStringCreateWithCString(0, "AXFocusedWindow", cfStringEncodingUTF8)
@@ -141,6 +141,10 @@ func loadDarwinWindowAPIs() *darwinWindowAPIs {
 		darwinAPIs.ready = true
 	})
 	return &darwinAPIs
+}
+
+func readSymUintptr(addr uintptr) uintptr {
+	return *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&addr)))
 }
 
 func (a *darwinWindowAPIs) isSystemSettingsPID(pid int32) bool {

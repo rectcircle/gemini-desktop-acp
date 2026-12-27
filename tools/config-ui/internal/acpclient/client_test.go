@@ -132,7 +132,7 @@ func TestACPClientPropagatesHelperEnv(t *testing.T) {
 }
 
 func TestHumanizeError(t *testing.T) {
-	msg, code := HumanizeError(errors.New("submit to Gemini.app: macOS Accessibility permission not granted to /Users/bytedance/.local/share/gemini-desktop-acp/gemini-ax-helper"))
+	msg, code := HumanizeError(errors.New("submit to Gemini.app: macOS Accessibility permission not granted to /Users/test/.local/share/gemini-desktop-acp/gemini-ax-helper"))
 	if code != "accessibility_denied" {
 		t.Fatalf("expected accessibility_denied, got %q", code)
 	}

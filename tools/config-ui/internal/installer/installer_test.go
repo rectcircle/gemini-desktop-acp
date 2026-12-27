@@ -230,7 +230,7 @@ func TestParseRunningGeminiPIDPrefersVeneerAndIgnoresHelpers(t *testing.T) {
 		" 1254 /Applications/Gemini.app/Contents/PlugIns/GeminiWidgetExtension.appex/Contents/MacOS/GeminiWidgetExtension",
 		"53619 /Applications/Gemini.app/Contents/Helpers/GeminiAppLauncher.app/Contents/MacOS/GeminiAppLauncher",
 		"20001 /Applications/Gemini.app/Contents/MacOS/Gemini",
-		"13097 /Users/bytedance/Library/Caches/Veneer/clones/gemini-proxy.22552619/Gemini.app/Contents/MacOS/Gemini",
+		"13097 /Users/test/Library/Caches/Veneer/clones/gemini-proxy.22552619/Gemini.app/Contents/MacOS/Gemini",
 	}, "\n")
 	pid, path, ok := ParseRunningGeminiPID(psOut)
 	if !ok || pid != 13097 || !strings.Contains(path, "/Veneer/") {

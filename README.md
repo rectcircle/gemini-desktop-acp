@@ -12,6 +12,8 @@ A lightweight **ACP v1 (JSON-RPC over stdio)** bridge for the native macOS `Gemi
   - **Ask Mode**: Lightweight Q&A mode that reads full Markdown replies via `copy-button` and automatically restores the system clipboard.
   - **Instant Dispatch Lock + Concurrency Slots**: Uses `dispatch.lock` (`flock(2)`) strictly during UI dispatch and releases it immediately after sending, enabling multiple concurrent sessions across processes.
 - **Gemini.app UI Driver (`internal/geminiui`)**: All `Gemini.app` UI logic (starting Task conversations, auto-attaching the Hub folder, model selection with locked-model fallback, focus restoration, progress scraping) lives in Go, so iterating on UI behavior requires no Swift rebuilds.
+- **Built-in Local MCP (`internal/mcpserver`)**: 8 Gemini CLI / Antigravity-aligned local tools (`read_file`, `write_file`, `replace`, `list_directory`, `grep_search`, `glob`, `run_shell_command`, `manage_shell_task`) served over a stateless loopback Streamable HTTP endpoint (`127.0.0.1:47321/mcp` + `/healthz`, auto-started with `acp`/`ask` to bypass Gemini.app's Seatbelt sandbox; also available via `mcp-serve` stdio). Long shell commands automatically transition to background tasks with file-backed logs and process-group kill.
+- **Desktop Config UI (`tools/config-ui`)**: Native macOS MyGo configuration & diagnostics app (`GeminiACPConfig.app`) providing 4-step Quick Setup, one-click `~/.gemini/config/mcp_config.json` registration (`0600`), built-in Chat Test, human takeover pause/resume overlay, and Orca slot registration.
 - **Generic macOS AX Executor (`native/ax_helper.swift`)**: Business-agnostic low-level `AXUIElement` primitive executor (`serve` NDJSON RPC + CLI `check`/`frontmost`/`tree`). Compile and grant macOS Accessibility permission once.
 
 ## Build & Install
@@ -24,9 +26,8 @@ make install
 ```
 
 `make install` (invoking `./scripts/install.sh`) builds and installs:
-- `~/.local/bin/gemini-desktop-acp`
+- `~/.local/bin/gemini-desktop-acp` (natively handles `--version` probes and arbitrary Orca slot flags; also persisted at `~/.local/share/gemini-desktop-acp/gemini-desktop-acp`)
 - `~/.local/share/gemini-desktop-acp/gemini-ax-helper` (automatically skips Swift rebuild when unchanged to preserve macOS Accessibility grant)
-- `~/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh`
 
 ## One-Time Permission & Verification
 
@@ -41,14 +42,14 @@ make install
 
 ## Connecting an ACP Client (Orca Example)
 
-1. Open Orca: `Settings → Agents`, and choose a custom ACP slot.
-2. Set `Command` to (`orca-slot-wrapper.sh` handles `--version` probing and forwards stdio):
+1. Open Orca: `Settings → Agents`, and choose a custom ACP slot (or use **Config UI → Clients** for one-click setup).
+2. Set `Command` directly to `gemini-desktop-acp` (it natively handles `--version` probing and forwards ACP stdio):
    ```text
-   /Users/<your-username>/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh
+   /Users/<your-username>/.local/bin/gemini-desktop-acp
    ```
-3. *(Optional)* If you have `@desktop-commander` MCP enabled in `Gemini.app` and want project-directory file edits and shell commands to prefer it (avoiding repeated native folder permission prompts), set `GEMINI_DESKTOP_PREFERRED_TOOL=@desktop-commander` in the slot's environment variables, or wrap `Command` directly:
+3. *(Optional)* Enable the built-in `@gemini-local-mcp` via Config UI (writes `~/.gemini/config/mcp_config.json` with `0600` permissions pointing to `http://127.0.0.1:47321/mcp`), or set `GEMINI_DESKTOP_PREFERRED_TOOL=@gemini-local-mcp` (or `@desktop-commander`) in `~/.local/share/gemini-desktop-acp/config.json` / slot environment variables:
    ```text
-   /usr/bin/env GEMINI_DESKTOP_PREFERRED_TOOL=@desktop-commander /Users/<your-username>/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh
+   /usr/bin/env GEMINI_DESKTOP_PREFERRED_TOOL=@gemini-local-mcp /Users/<your-username>/.local/bin/gemini-desktop-acp
    ```
 4. Click `Refresh` and open a new Chat tab.
 
@@ -64,7 +65,10 @@ make install
 | `GEMINI_DESKTOP_PROMPT_LANG` | `auto` | Prompt instruction language: `auto` (follows OS language — Chinese if macOS/locale is `zh*`, otherwise English), `zh`, or `en` |
 | `GEMINI_DESKTOP_STATE_DIR` | `~/.local/share/gemini-desktop-acp/state` | Directory for locks, session pool, and local transcripts |
 | `GEMINI_DESKTOP_MAX_CONCURRENCY` | `10` | Maximum cross-process concurrent session slots |
-| `GEMINI_DESKTOP_TURN_TIMEOUT_SEC` | `7200` | Per-turn execution timeout in seconds (2 hours default) |
+| `GEMINI_DESKTOP_TURN_TIMEOUT_SEC` | `7200` | Per-turn execution timeout in seconds (valid range `[30, 86400]`, 2 hours default) |
+| `GEMINI_DESKTOP_MCP_HTTP_ADDR` | `127.0.0.1:47321` | Loopback address for the built-in Streamable HTTP MCP server (`/mcp` + `/healthz`) |
+| `GEMINI_DESKTOP_AUTO_PAUSE` | `1` | `1` to auto-pause automation when manual mouse/keyboard activity is detected on `Gemini.app` |
+| `GEMINI_DESKTOP_AUTO_PAUSE_RESUME_S` | `5` | Idle seconds before automatically resuming after manual activity pause |
 | `GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS` | `2500` | Minimum cooldown between consecutive UI dispatches (ms) |
 | `GEMINI_DESKTOP_BG_INSPECT_SEC` | `18` | Low-frequency background inspection interval for non-active conversations (s) |
 | `GEMINI_DESKTOP_BUNDLE_MATCH` | `/Veneer/` | Preferred app path substring when multiple instances exist (automatically falls back to standard `Gemini.app`) |

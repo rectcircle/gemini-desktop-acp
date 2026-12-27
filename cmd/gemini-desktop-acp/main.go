@@ -34,7 +34,9 @@ func main() {
 	defer stop()
 
 	// Load ~/.local/share/gemini-desktop-acp/config.json as defaults for unset env vars.
-	_ = config.ApplyFileDefaults("")
+	if err := config.ApplyFileDefaults(""); err != nil {
+		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: failed to load config.json defaults: %v\n", err)
+	}
 
 	args := os.Args[1:]
 	if len(args) > 0 {
@@ -145,6 +147,8 @@ func runACP(ctx context.Context) error {
 	// lifecycle (auto-reusing if another concurrent ACP instance already owns the port).
 	if _, stopMCP, _, mcpErr := mcpserver.StartLoopbackHTTP(ctx, mcpserver.ResolveHTTPAddr()); mcpErr == nil {
 		defer stopMCP()
+	} else {
+		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: loopback MCP HTTP server unavailable: %v\n", mcpErr)
 	}
 
 	stateDir, defaultModel, defaultMode, autoApprove := loadConfig()
@@ -422,6 +426,8 @@ func runAsk(ctx context.Context, args []string) int {
 	}
 	if _, stopMCP, _, mcpErr := mcpserver.StartLoopbackHTTP(ctx, mcpserver.ResolveHTTPAddr()); mcpErr == nil {
 		defer stopMCP()
+	} else {
+		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: loopback MCP HTTP server unavailable: %v\n", mcpErr)
 	}
 
 	stateDir, _, _, autoApprove := loadConfig()
