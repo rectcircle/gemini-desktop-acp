@@ -1,0 +1,3217 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="aqua-light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gemini 配置</title>
+<style>
+  :root {
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --fs-2xs: 10px;
+    --fs-xs: 11px;
+    --fs-sm: 12px;
+    --fs-base: 13px;
+    --fs-md: 14px;
+    --fs-lg: 15px;
+
+    --radius-card: 10px;
+    --radius-sub: 8px;
+    --radius-nav: 8px;
+    --radius-btn: 7px;
+    --radius-input: 6px;
+    --radius-pill: 999px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --dur-fast: 140ms;
+    --dur-med: 220ms;
+
+    --sidebar-w: 212px;
+    --topbar-h: 48px;
+    --ctrl-h: 28px;
+  }
+
+  /* THEME 1: Aqua Light */
+  [data-theme="aqua-light"] {
+    --win-bg: #f5f5f7;
+    --sidebar-bg: rgba(235, 237, 242, 0.92);
+    --sidebar-blur: 24px;
+    --main-bg: #f5f5f7;
+    --toolbar-bg: rgba(245, 245, 247, 0.90);
+    --card-bg: #ffffff;
+    --card-subtle: #f2f3f7;
+    --card-hover: #f8f9fb;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --border: rgba(0, 0, 0, 0.075);
+    --border-strong: rgba(0, 0, 0, 0.14);
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
+
+    --text-primary: #1d1d1f;
+    --text-secondary: #636366;
+    --text-tertiary: #8e8e93;
+
+    --accent: #007aff;
+    --accent-hover: #0066d6;
+    --accent-active: #0055b8;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --accent-ring: rgba(0, 122, 255, 0.28);
+    --brand-grad: linear-gradient(145deg, #2563eb 0%, #0ea5e9 100%);
+
+    --nav-hover: rgba(0, 0, 0, 0.055);
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #ffffff;
+
+    --ok: #248a3d;
+    --ok-dot: #28cd41;
+    --ok-soft: rgba(40, 205, 65, 0.13);
+    --ok-border: rgba(36, 138, 61, 0.24);
+    --warn: #b25000;
+    --warn-dot: #ff9500;
+    --warn-soft: rgba(255, 149, 0, 0.14);
+    --warn-border: rgba(178, 80, 0, 0.25);
+    --err: #c92a2a;
+    --err-dot: #ff3b30;
+    --err-soft: rgba(255, 59, 48, 0.12);
+    --err-border: rgba(201, 42, 42, 0.24);
+
+    --code-bg: #f1f3f8;
+    --input-bg: #ffffff;
+    --switch-off: rgba(120, 120, 128, 0.28);
+    --toast-bg: rgba(29, 29, 31, 0.94);
+    --toast-fg: #ffffff;
+    --modal-mask: rgba(15, 23, 42, 0.34);
+    --svg-surface: #ffffff;
+    --svg-surface-2: #eef1f6;
+  }
+
+  /* THEME 2: Obsidian Dark */
+  [data-theme="obsidian-dark"] {
+    --win-bg: #1c1c1e;
+    --sidebar-bg: rgba(32, 33, 38, 0.94);
+    --sidebar-blur: 24px;
+    --main-bg: #1c1c1e;
+    --toolbar-bg: rgba(28, 28, 30, 0.92);
+    --card-bg: #262629;
+    --card-subtle: #202023;
+    --card-hover: #2d2d31;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.24);
+
+    --text-primary: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #787880;
+
+    --accent: #0a84ff;
+    --accent-hover: #3399ff;
+    --accent-active: #006ce0;
+    --accent-soft: rgba(10, 132, 255, 0.20);
+    --accent-ring: rgba(10, 132, 255, 0.36);
+    --brand-grad: linear-gradient(145deg, #2563eb 0%, #38bdf8 100%);
+
+    --nav-hover: rgba(255, 255, 255, 0.075);
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #ffffff;
+
+    --ok: #30d158;
+    --ok-dot: #30d158;
+    --ok-soft: rgba(48, 209, 88, 0.16);
+    --ok-border: rgba(48, 209, 88, 0.28);
+    --warn: #ffb340;
+    --warn-dot: #ff9f0a;
+    --warn-soft: rgba(255, 159, 10, 0.16);
+    --warn-border: rgba(255, 159, 10, 0.30);
+    --err: #ff6961;
+    --err-dot: #ff453a;
+    --err-soft: rgba(255, 69, 58, 0.16);
+    --err-border: rgba(255, 69, 58, 0.30);
+
+    --code-bg: #161618;
+    --input-bg: #1c1c1f;
+    --switch-off: rgba(120, 120, 128, 0.36);
+    --toast-bg: rgba(52, 52, 58, 0.96);
+    --toast-fg: #f5f5f7;
+    --modal-mask: rgba(0, 0, 0, 0.56);
+    --svg-surface: #2c2c30;
+    --svg-surface-2: #1f1f22;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) {
+      color-scheme: dark;
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; width: 100%; overflow: hidden; }
+  svg { display: block; flex-shrink: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--win-bg);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background var(--dur-med) var(--ease), color var(--dur-med) var(--ease);
+  }
+
+  .mac-window {
+    width: 100vw;
+    height: 100vh;
+    background: var(--win-bg);
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .sidebar {
+    background: var(--sidebar-bg);
+    backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
+    -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    min-height: 0;
+  }
+  .sb-titlebar {
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 12px 0 76px;
+    flex-shrink: 0;
+    --app-region: drag;
+  }
+  .sb-titlebar button { --app-region: no-drag; }
+
+  .sb-brand {
+    padding: 2px 14px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--brand-grad);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .brand-name {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .nav-list {
+    padding: 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-y: auto;
+  }
+  .nav-item {
+    position: relative;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    border-radius: var(--radius-nav);
+    border: none;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    font-family: inherit;
+    font-size: var(--fs-base);
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .nav-item:hover { background: var(--nav-hover); }
+  .nav-item:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+  .nav-item.active {
+    background: var(--nav-active-bg);
+    color: var(--nav-active-fg);
+    font-weight: 600;
+  }
+  .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .nav-icon {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.78;
+    flex-shrink: 0;
+  }
+  .nav-item.active .nav-icon { opacity: 1; }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: background var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease);
+  }
+  .dot-ok { background: var(--ok-dot); box-shadow: 0 0 0 2px var(--ok-soft); }
+  .dot-warn { background: var(--warn-dot); box-shadow: 0 0 0 2px var(--warn-soft); }
+  .dot-err { background: var(--err-dot); box-shadow: 0 0 0 2px var(--err-soft); }
+  .nav-item.active .dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.88); }
+
+  .sb-footer {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .sb-disposable-note { font-size: var(--fs-2xs); color: var(--text-tertiary); white-space: nowrap; }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--main-bg);
+  }
+  .toolbar {
+    height: var(--topbar-h);
+    background: var(--toolbar-bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    flex-shrink: 0;
+    gap: 12px;
+    --app-region: drag;
+  }
+  .toolbar-actions { display: flex; align-items: center; gap: 8px; --app-region: no-drag; }
+  .toolbar-title { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.02em; color: var(--text-primary); }
+
+  .pane-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 20px; min-height: 0; }
+  .pane-scroll::-webkit-scrollbar { width: 7px; }
+  .pane-scroll::-webkit-scrollbar-track { background: transparent; }
+  .pane-scroll::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.24);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .pane-scroll::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.42); background-clip: padding-box; }
+
+  .pane { display: none; }
+  .pane.active { display: block; animation: paneFade 160ms var(--ease); }
+  @keyframes paneFade {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-secondary); }
+  .kpi-val {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    line-height: 1.25;
+  }
+
+  .health-strip {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .health-info { flex: 1; min-width: 0; }
+  .health-top { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); font-weight: 500; margin-bottom: 7px; }
+  .health-count { font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .health-bar-track { height: 6px; border-radius: 999px; background: var(--card-subtle); overflow: hidden; }
+  .health-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 300ms var(--ease), background 220ms var(--ease); }
+  .health-bar-fill.all-ok { background: var(--ok-dot); }
+
+  .group-header { display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 6px; }
+  .group-header:first-child { margin-top: 0; }
+  .group-label { font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); letter-spacing: 0.01em; }
+  .group-toggle {
+    width: 100%;
+    height: 32px;
+    border: none;
+    background: transparent;
+    padding: 0 2px;
+    margin: 6px 0 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-family: inherit;
+    color: var(--text-secondary);
+    border-radius: 6px;
+  }
+  .group-toggle:hover { color: var(--text-primary); }
+  .group-toggle-action { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); }
+  .chev { transition: transform var(--dur-med) var(--ease); }
+  .chev.open { transform: rotate(180deg); }
+
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .row {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .row:last-child { border-bottom: none; }
+  .row-interactive:hover { background: var(--card-hover); }
+  .row-subtle { background: var(--card-subtle); }
+  .row-main { min-width: 0; flex: 1; }
+  .row-head { display: flex; align-items: center; gap: 8px; }
+  .row-title { font-size: var(--fs-base); font-weight: 500; color: var(--text-primary); line-height: 1.35; }
+  .row-sub {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    margin-top: 2px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .mono { font-family: var(--font-mono); }
+
+  .badge {
+    height: 22px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .badge-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok-border); }
+  .badge-warn { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-border); }
+  .badge-err { background: var(--err-soft); color: var(--err); border: 1px solid var(--err-border); }
+  .badge-neutral { background: var(--card-subtle); color: var(--text-secondary); border: 1px solid var(--border); font-weight: 500; }
+
+  .dot-neutral { background: var(--text-tertiary); opacity: 0.65; }
+  .dot-hidden { opacity: 0; }
+
+  .spin { animation: spin360 1s linear infinite; }
+  @keyframes spin360 { to { transform: rotate(360deg); } }
+
+  .btn {
+    height: var(--ctrl-h);
+    border: 1px solid var(--border-strong);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    border-radius: var(--radius-btn);
+    padding: 0 11px;
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+    transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform 80ms ease;
+  }
+  .btn:hover:not(:disabled) { background: var(--card-subtle); }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: transparent;
+    font-weight: 600;
+    box-shadow: 0 1px 3px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-primary:active:not(:disabled) { background: var(--accent-active); }
+
+  .btn-danger { background: var(--err-soft); color: var(--err); border-color: var(--err-border); }
+  .btn-danger:hover:not(:disabled) { background: var(--err); color: #ffffff; border-color: transparent; }
+
+  .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-secondary); padding: 0 8px; }
+  .btn-ghost:hover:not(:disabled) { background: var(--nav-hover); color: var(--text-primary); }
+  .btn-xs { height: 24px; padding: 0 7px; font-size: var(--fs-2xs); }
+
+  .switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    border: none;
+    background: var(--switch-off);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 180ms var(--ease);
+  }
+  .switch:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+  .switch.on { background: var(--ok-dot); }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+    transition: transform 180ms var(--ease);
+  }
+  .switch.on::after { transform: translateX(16px); }
+
+  .seg {
+    height: var(--ctrl-h);
+    display: inline-flex;
+    align-items: center;
+    background: var(--card-subtle);
+    padding: 2px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--border);
+    gap: 2px;
+  }
+  .seg button {
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    padding: 0 11px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .seg button:hover { color: var(--text-primary); }
+  .seg button.active { background: var(--card-bg); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09); }
+
+  select, input[type="text"], input[type="number"] {
+    height: var(--ctrl-h);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-input);
+    padding: 0 9px;
+    font-family: inherit;
+    font-size: var(--fs-sm);
+    outline: none;
+    transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  }
+  .cfg-text { width: 236px; font-family: var(--font-mono); font-size: var(--fs-xs); }
+  .cfg-num { width: 84px; font-family: var(--font-mono); font-size: var(--fs-xs); text-align: right; }
+  .cfg-sel { width: 176px; }
+  select:hover, input[type="text"]:hover, input[type="number"]:hover { border-color: var(--text-tertiary); }
+  select:focus, input[type="text"]:focus, input[type="number"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2.5px var(--accent-ring); }
+
+  .drag-schematic { padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--card-subtle); }
+  .drag-svg-wrap { width: 100%; border-radius: var(--radius-sub); border: 1px solid var(--border); background: var(--card-bg); padding: 8px 10px; overflow: hidden; }
+  .guide-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .guide-step {
+    background: var(--card-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sub);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+  }
+  .guide-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .guide-line { font-size: var(--fs-xs); font-weight: 500; color: var(--text-primary); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .poll-strip {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--warn-soft);
+    border-bottom: 1px solid var(--warn-border);
+    font-size: var(--fs-xs);
+    color: var(--warn);
+  }
+  .poll-strip.show { display: flex; }
+
+  .mcp-flow { display: none; padding: 12px 14px; border-top: 1px solid var(--border); background: var(--card-bg); }
+  .mcp-flow.show { display: block; }
+  .mcp-step-list { display: flex; flex-direction: column; gap: 5px; }
+  .mcp-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+  }
+  .mcp-step.done { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-border); }
+  .mcp-step.running { color: var(--accent); background: var(--accent-soft); border-color: var(--border-strong); font-weight: 500; }
+  .mcp-step.failed { color: var(--err); background: var(--err-soft); border-color: var(--err-border); font-weight: 500; }
+  .mcp-step.pending { color: var(--text-tertiary); background: var(--card-subtle); }
+
+  .fallback-box { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sub); background: var(--warn-soft); border: 1px solid var(--warn-border); }
+  .fallback-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--warn); margin-bottom: 4px; }
+  .fallback-desc { font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: 8px; }
+
+  .status-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sub);
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+  }
+  .status-banner.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .status-banner.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .status-banner.err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+
+  .hint-note { font-size: var(--fs-xs); color: var(--text-tertiary); padding: 2px 4px; line-height: 1.45; }
+
+  .code-block {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sub);
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    color: var(--text-primary);
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  .toast {
+    position: absolute;
+    bottom: 16px;
+    right: 18px;
+    background: var(--toast-bg);
+    color: var(--toast-fg);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    padding: 8px 13px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    z-index: 40;
+    max-width: 440px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  .modal-mask {
+    position: absolute;
+    inset: 0;
+    background: var(--modal-mask);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal-mask.open { display: flex; animation: maskIn 150ms var(--ease); }
+  @keyframes maskIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .modal-box {
+    width: 480px;
+    max-width: 100%;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
+    overflow: hidden;
+    animation: modalPop 170ms var(--ease);
+  }
+  @keyframes modalPop { from { opacity: 0; transform: scale(0.96) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .modal-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-md);
+    font-weight: 600;
+  }
+  .modal-body { padding: 14px 16px; font-size: var(--fs-sm); line-height: 1.52; color: var(--text-primary); }
+  .risk-list { margin: 8px 0 12px 17px; color: var(--text-secondary); }
+  .risk-list li { margin-bottom: 5px; }
+  .risk-list strong { color: var(--text-primary); }
+  .consent-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sub);
+    background: var(--err-soft);
+    border: 1px solid var(--err-border);
+    cursor: pointer;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.45;
+  }
+  .consent-label input { accent-color: var(--err); width: 14px; height: 14px; margin-top: 2px; flex-shrink: 0; }
+  .modal-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    background: var(--card-subtle);
+  }
+
+  .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: #ffffff; display: none; }
+  .btn-primary.dirty .dirty-dot { display: inline-block; }
+
+  /* Quick Setup: Prototype 1 — progress merged into vertical timeline, single white focal card */
+  .setup-timeline {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    padding: 4px 2px 6px;
+  }
+
+  .step-card {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    gap: 14px;
+    position: relative;
+    margin-bottom: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+    transition: opacity var(--dur-med) var(--ease);
+  }
+
+  .step-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+  }
+
+  .step-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-tertiary);
+    border: 1.5px solid var(--border-strong);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    z-index: 2;
+    margin-top: 6px;
+    transition: background var(--dur-med) var(--ease), color var(--dur-med) var(--ease),
+                border-color var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease),
+                margin-top var(--dur-med) var(--ease), transform var(--dur-med) var(--ease);
+  }
+
+  .step-line {
+    width: 2px;
+    flex: 1;
+    min-height: 20px;
+    margin: 4px 0;
+    border-radius: 2px;
+    background: var(--border);
+    transition: background var(--dur-med) var(--ease);
+  }
+  .step-card:last-child .step-line { display: none; }
+
+  .step-col {
+    padding-bottom: 16px;
+    min-width: 0;
+  }
+  .step-card:last-child .step-col { padding-bottom: 0; }
+
+  .step-box {
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    transition: background var(--dur-med) var(--ease), border-color var(--dur-med) var(--ease),
+                box-shadow var(--dur-med) var(--ease), padding var(--dur-med) var(--ease),
+                opacity var(--dur-med) var(--ease), transform var(--dur-med) var(--ease);
+  }
+
+  .step-header {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    gap: 12px;
+    border-radius: 8px;
+    transition: background var(--dur-fast) var(--ease);
+  }
+
+  .step-body {
+    border-top: none;
+  }
+
+  .step-chevron {
+    display: none;
+    color: var(--text-tertiary);
+    transition: transform var(--dur-med) var(--ease);
+    flex-shrink: 0;
+  }
+
+  @keyframes stepCardFocusIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Current active step: sole white focal card on canvas */
+  .step-card.step-current .step-num {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 0 0 4px var(--accent-soft);
+    margin-top: 16px;
+    transform: scale(1.04);
+  }
+  .step-card.step-current .step-box {
+    background: var(--card-bg);
+    border: 1px solid var(--accent-ring);
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.03), var(--card-highlight);
+    overflow: hidden;
+    animation: stepCardFocusIn var(--dur-med) var(--ease);
+  }
+  .step-card.step-current .step-header {
+    padding: 16px 18px 12px;
+    align-items: flex-start;
+  }
+  .step-card.step-current .row-title {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .step-card.step-current .step-sub {
+    display: block;
+    margin-top: 4px;
+    line-height: 1.5;
+  }
+  .step-card.step-current .step-body {
+    display: block;
+    border-top: 1px solid var(--border);
+    animation: stepCardFocusIn var(--dur-med) var(--ease);
+  }
+  .step-card.step-current .step-body .row {
+    padding: 12px 18px;
+  }
+
+  /* Completed step: sits directly on canvas as calm single-line summary, click to expand */
+  .step-card.step-done .step-num {
+    background: var(--ok-soft);
+    border-color: transparent;
+    color: var(--ok);
+  }
+  .step-card.step-done .step-line {
+    background: rgba(36, 138, 61, 0.34);
+  }
+  .step-card.step-done .step-header {
+    cursor: pointer;
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+  .step-card.step-done .step-header:hover { background: var(--nav-hover); }
+  .step-card.step-done .row-title {
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+  .step-card.step-done .step-sub { display: none; }
+  .step-card.step-done .step-body { display: none; }
+  .step-card.step-done .step-chevron { display: inline-flex; }
+  .step-card.step-done.step-expanded .step-box {
+    background: var(--card-bg);
+    border-color: var(--border);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .step-card.step-done.step-expanded .step-header {
+    padding: 12px 14px 10px;
+  }
+  .step-card.step-done.step-expanded .step-header:hover { background: transparent; }
+  .step-card.step-done.step-expanded .step-sub { display: block; margin-top: 3px; }
+  .step-card.step-done.step-expanded .step-body {
+    display: block;
+    border-top: 1px solid var(--border);
+    animation: stepCardFocusIn var(--dur-fast) var(--ease);
+  }
+  .step-card.step-done.step-expanded .step-chevron { transform: rotate(180deg); }
+
+  /* Upcoming step: bare muted row on canvas, non-interactive */
+  .step-card.step-upcoming {
+    pointer-events: none;
+    user-select: none;
+  }
+  .step-card.step-upcoming .step-box {
+    opacity: 0.56;
+  }
+  .step-card.step-upcoming .step-header {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+  .step-card.step-upcoming .step-num {
+    background: transparent;
+    border-color: var(--border-strong);
+    color: var(--text-tertiary);
+    font-weight: 500;
+  }
+  .step-card.step-upcoming .row-title { color: var(--text-secondary); font-weight: 500; }
+  .step-card.step-upcoming .step-sub { display: none; }
+  .step-card.step-upcoming .step-body { display: none; }
+  .step-card.step-upcoming .step-badge { display: none; }
+  .step-upcoming-hint {
+    display: none;
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+  .step-card.step-upcoming .step-upcoming-hint { display: inline; }
+
+  .setup-done-banner {
+    display: none;
+    margin-top: 16px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: var(--fs-base);
+    font-weight: 500;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .setup-done-banner.show {
+    display: flex;
+    animation: stepCardFocusIn var(--dur-med) var(--ease);
+  }
+
+  /* Chat Test tab (minimal 2-column layout, zero clutter) */
+  #pane-chat.active {
+    display: flex;
+    height: 100%;
+    min-height: 460px;
+  }
+  .chat-shell {
+    display: grid;
+    grid-template-columns: 184px 1fr;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+    min-height: 460px;
+  }
+  .chat-sidebar {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chat-sb-head {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .chat-sb-head .btn { width: 100%; justify-content: center; }
+  .chat-session-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .chat-sess-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: var(--fs-sm);
+    color: var(--text-primary);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .chat-sess-item:hover { background: var(--nav-hover); }
+  .chat-sess-item.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-ring);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .chat-sess-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .chat-sess-del {
+    opacity: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    padding: 2px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .chat-sess-item:hover .chat-sess-del,
+  .chat-sess-item.active .chat-sess-del { opacity: 0.75; }
+  .chat-sess-del:hover { opacity: 1; color: var(--err); background: var(--err-soft); }
+
+  .chat-main {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .chat-empty {
+    margin: auto;
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
+  }
+  .chat-msg {
+    max-width: 86%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: var(--fs-base);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .chat-msg.user {
+    align-self: flex-end;
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .chat-msg.assistant {
+    align-self: flex-start;
+    background: var(--card-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+  }
+  .chat-msg-imgs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .chat-msg-imgs img {
+    max-width: 140px;
+    max-height: 100px;
+    border-radius: 6px;
+    object-fit: cover;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  .chat-tool-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .chat-tool-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .chat-steps {
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .chat-steps summary {
+    cursor: pointer;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    user-select: none;
+  }
+  .chat-steps summary::-webkit-details-marker { display: none; }
+  .chat-steps-list {
+    margin-top: 6px;
+    margin-left: 5px;
+    padding-left: 11px;
+    border-left: 1.5px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .chat-step-line {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+  .chat-step-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+  }
+  .chat-sess-busy {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    margin-right: 4px;
+  }
+  .chat-err {
+    font-size: var(--fs-xs);
+    color: var(--err);
+    margin-top: 4px;
+  }
+  .chat-composer {
+    border-top: 1px solid var(--border);
+    padding: 10px 14px 12px;
+    background: var(--card-bg);
+  }
+  .chat-composer-box {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--input-bg);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    overflow: hidden;
+  }
+  .chat-composer-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2.5px var(--accent-ring);
+  }
+  .chat-paste-strip {
+    display: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+  .chat-paste-strip.show { display: flex; }
+  .chat-paste-thumb {
+    position: relative;
+    width: 52px;
+    height: 52px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+  }
+  .chat-paste-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .chat-paste-rm {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-size: 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .chat-textarea {
+    width: 100%;
+    min-height: 54px;
+    max-height: 160px;
+    overflow-y: hidden;
+    resize: none;
+    padding: 10px 12px 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: var(--fs-base);
+    line-height: 1.45;
+  }
+  .chat-textarea:focus {
+    outline: none;
+  }
+  .chat-composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px 8px;
+  }
+  .chat-composer-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .chat-icon-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .chat-icon-btn:hover {
+    background: var(--hover-bg, rgba(128, 128, 128, 0.12));
+    color: var(--text-primary);
+  }
+  .chat-model-sel {
+    height: 28px;
+    max-width: 210px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .chat-model-sel:hover {
+    background: var(--hover-bg, rgba(128, 128, 128, 0.1));
+    color: var(--text-primary);
+  }
+  .chat-model-sel:focus {
+    outline: none;
+    border-color: var(--border-strong);
+  }
+  .seg.disabled {
+    opacity: 0.56;
+    pointer-events: none;
+  }
+  .cfg-text:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+  .tool-subpanel {
+    margin: 0 14px 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bg-subtle, rgba(128, 128, 128, 0.05));
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .tool-subpanel-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .tool-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-tertiary);
+  }
+  .tool-status-dot.ok { background: var(--ok-dot, #22c55e); }
+  .tool-status-dot.warn { background: var(--warn-dot, #f59e0b); }
+  .tool-subpanel-text {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+  .tool-subpanel-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .btn-subtle-danger {
+    color: var(--text-secondary);
+  }
+  .btn-subtle-danger:hover {
+    color: var(--err, #dc2626);
+  }
+  .row-no-border {
+    border-bottom: none !important;
+    padding-bottom: 8px;
+  }
+  .mcp-guide-box {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+</style>
+</head>
+<body>
+<div class="mac-window" id="macWindow" role="application" aria-label="Gemini 配置">
+  <aside class="sidebar">
+    <div class="sb-titlebar">
+      <button class="btn btn-ghost btn-xs" title="切换浅色或深色外观" onclick="toggleTheme()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <span id="sbThemeName">浅色</span>
+      </button>
+    </div>
+
+    <div class="sb-brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.9 9.1L22 12L14.9 14.9L12 22L9.1 14.9L2 12L9.1 9.1L12 2Z"/></svg>
+      </div>
+      <div class="brand-name">Gemini 配置</div>
+    </div>
+
+    <nav class="nav-list" aria-label="主导航">
+      <button class="nav-item active" data-pane="setup" onclick="switchPane('setup', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
+          快速设置
+        </span>
+        <span class="dot dot-neutral" id="dot-setup"></span>
+      </button>
+
+      <button class="nav-item" data-pane="chat" onclick="switchPane('chat', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+          聊天测试
+        </span>
+        <span class="dot dot-hidden" id="dot-chat"></span>
+      </button>
+
+      <button class="nav-item" data-pane="clients" onclick="switchPane('clients', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+          客户端接入
+        </span>
+        <span class="dot dot-hidden" id="dot-clients"></span>
+      </button>
+
+      <button class="nav-item" data-pane="config" onclick="switchPane('config', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+          偏好设置
+        </span>
+        <span class="dot dot-hidden" id="dot-config"></span>
+      </button>
+    </nav>
+
+    <div class="sb-footer">
+      <span class="sb-disposable-note">关闭即退出 · 不驻留</span>
+      <button class="btn btn-ghost btn-xs" onclick="triggerExit()">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        退出
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <h1 class="toolbar-title" id="toolbarTitle">快速设置</h1>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" id="toolbarReset" style="display:none;" onclick="resetConfig()">恢复默认</button>
+        <button class="btn" id="toolbarRecheck" onclick="runRecheck()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          重新检查
+        </button>
+        <button class="btn btn-primary" id="toolbarSave" style="display:none;" onclick="saveConfig()">
+          <span class="dirty-dot"></span>
+          保存更改
+        </button>
+      </div>
+    </header>
+
+    <div id="globalTakeoverBanner" style="display:none; align-items:center; justify-content:space-between; gap:12px; padding:8px 18px; background:var(--warn-bg, rgba(245,158,11,0.12)); border-bottom:1px solid var(--border); font-size:12px; color:var(--text-primary); flex-shrink:0;">
+      <span style="display:inline-flex; align-items:center; gap:8px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
+        <span id="globalTakeoverBannerText">自动接管已暂停，所有客户端请求将被拦截</span>
+      </span>
+      <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()">恢复接管</button>
+    </div>
+
+    <div class="pane-scroll">
+      <!-- PANE 1: 快速设置（原型 1：进度并入纵轴步骤流，单焦点白卡） -->
+      <section class="pane active" id="pane-setup">
+        <div class="setup-timeline" id="setupTimeline">
+          <!-- 步骤 1：辅助功能权限（真·浮窗拖拽助手） -->
+          <div class="step-card step-current" id="stepCard1">
+            <div class="step-rail">
+              <span class="step-num" id="stepNum1">1</span>
+              <div class="step-line"></div>
+            </div>
+            <div class="step-col">
+              <div class="step-box">
+                <div class="step-header" onclick="toggleDoneStep(1)">
+                  <div class="row-main">
+                    <div class="row-title">授予辅助功能权限</div>
+                    <div class="row-sub step-sub">打开系统设置与置顶拖拽浮窗，将组件图标拖入列表即可完成授权</div>
+                  </div>
+                  <div class="row-right">
+                    <span id="axStatePill" class="badge badge-neutral step-badge">检测中</span>
+                    <span class="step-upcoming-hint">下一步</span>
+                    <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </div>
+                </div>
+                <div class="step-body">
+                  <div class="poll-strip" id="axPollStrip">
+                    <span style="display:inline-flex; align-items:center; gap:7px;">
+                      <svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                      <span>拖拽浮窗已置顶，授权成功后将自动返回本窗口...</span>
+                    </span>
+                    <button class="btn btn-ghost btn-xs" onclick="stopAxGuide()">关闭浮窗</button>
+                  </div>
+                  <div class="row row-subtle">
+                    <div class="row-right">
+                      <button class="btn btn-primary" id="btnStartAxGuide" onclick="startAxGuide()">去授权</button>
+                      <button class="btn" id="btnRecheckAx" onclick="checkAxOnce(true)">立即复查</button>
+                      <button class="btn btn-ghost" onclick="revealHelper()">在访达中显示</button>
+                    </div>
+                    <span class="hint-note" style="padding:0;" id="axHelperPathDisplay"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 步骤 2：确认 Gemini 应用已打开 -->
+          <div class="step-card step-upcoming" id="stepCard2">
+            <div class="step-rail">
+              <span class="step-num" id="stepNum2">2</span>
+              <div class="step-line"></div>
+            </div>
+            <div class="step-col">
+              <div class="step-box">
+                <div class="step-header" onclick="toggleDoneStep(2)">
+                  <div class="row-main">
+                    <div class="row-title">确认 Gemini 应用已打开</div>
+                    <div class="row-sub step-sub" id="step2Sub">仅检测桌面端 Gemini 应用是否已在运行（本地工具关联在下一步配置）</div>
+                  </div>
+                  <div class="row-right">
+                    <span id="step2Badge" class="badge badge-neutral step-badge">待检查</span>
+                    <span class="step-upcoming-hint">下一步</span>
+                    <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </div>
+                </div>
+                <div class="step-body">
+                  <div class="row row-subtle">
+                    <div class="row-right">
+                      <button class="btn btn-primary" id="btnLaunchGemini" onclick="launchGeminiAndCheck()">打开 Gemini</button>
+                      <button class="btn" onclick="runRecheck()">刷新状态</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 步骤 3：启用完全访问 MCP 工具 -->
+          <div class="step-card step-upcoming" id="stepCard3">
+            <div class="step-rail">
+              <span class="step-num" id="stepNum3">3</span>
+              <div class="step-line"></div>
+            </div>
+            <div class="step-col">
+              <div class="step-box">
+                <div class="step-header" onclick="toggleDoneStep(3)">
+                  <div class="row-main">
+                    <div class="row-title">启用完全访问 MCP 工具</div>
+                    <div class="row-sub step-sub">注入免授权的完全访问的文件读写命令执行工具，绕过 Gemini 关联文件夹权限机制</div>
+                  </div>
+                  <div class="row-right">
+                    <span id="mcpBadge" class="badge badge-neutral step-badge">未启用</span>
+                    <span class="step-upcoming-hint">下一步</span>
+                    <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </div>
+                </div>
+                <div class="step-body">
+                  <div class="row row-subtle">
+                    <span class="hint-note" style="padding:0;" id="mcpHintText">写入本机配置文件并校验权限（无需切换窗口）</span>
+                    <div class="row-right">
+                      <button class="btn btn-danger" id="btnDisableMcp" style="display:none;" onclick="disableLocalTool()">停用工具</button>
+                      <button class="btn btn-primary" id="btnMcp" onclick="openMcpModal()">一键启用</button>
+                    </div>
+                  </div>
+                  <div class="mcp-flow" id="mcpFlow"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 步骤 4：配置 Orca 接入 -->
+          <div class="step-card step-upcoming" id="stepCard4">
+            <div class="step-rail">
+              <span class="step-num" id="stepNum4">4</span>
+              <div class="step-line"></div>
+            </div>
+            <div class="step-col">
+              <div class="step-box">
+                <div class="step-header" onclick="toggleDoneStep(4)">
+                  <div class="row-main">
+                    <div class="row-title">配置 Orca 接入</div>
+                    <div class="row-sub step-sub" id="step4Sub">将当前环境一键接入 Orca 目标位置</div>
+                  </div>
+                  <div class="row-right">
+                    <span id="step4Badge" class="badge badge-neutral step-badge">未配置</span>
+                    <span class="step-upcoming-hint">下一步</span>
+                    <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
+                  </div>
+                </div>
+                <div class="step-body">
+                  <div class="row row-subtle">
+                    <div class="row-right">
+                      <select class="cfg-sel" style="width:120px;" id="setupOrcaSlot" onchange="syncOrcaSlot(this.value)">
+                        <option value="gemini" selected>gemini</option>
+                        <option value="grok">grok</option>
+                        <option value="kiro">kiro</option>
+                      </select>
+                      <button class="btn" onclick="copyOrcaCmd()">复制命令</button>
+                      <button class="btn btn-primary" id="btnSetupApplyOrca" onclick="applyOrca()">一键配置 Orca</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-done-banner" id="setupDoneBanner">
+          <span>全部 4 步已完成，当前环境已就绪。</span>
+          <button class="btn btn-primary btn-xs" onclick="switchPane('chat')">前往聊天测试体验</button>
+        </div>
+      </section>
+
+      <!-- PANE 2: 聊天测试（最小化本地对话验证） -->
+      <section class="pane" id="pane-chat">
+        <div class="chat-shell">
+          <div class="chat-sidebar">
+            <div class="chat-sb-head">
+              <button class="btn btn-primary btn-xs" id="btnChatNew" onclick="chatNewSession()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                新建对话
+              </button>
+            </div>
+            <div class="chat-session-list" id="chatSessionList"></div>
+          </div>
+
+          <div class="chat-main">
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-empty">发送消息或粘贴图片，测试本地对话链路</div>
+            </div>
+            <div id="chatPausedBanner" style="display:none; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin:0 12px 8px; border-radius:8px; background:var(--warn-bg, rgba(245,158,11,0.12)); border:1px solid var(--border); font-size:12px; color:var(--text-primary);">
+              <span>当前已暂停接管，发送消息会被拦截</span>
+              <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()">恢复接管</button>
+            </div>
+            <div class="chat-composer">
+              <div class="chat-composer-box">
+                <div class="chat-paste-strip" id="chatPasteStrip"></div>
+                <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="输入消息，或直接粘贴图片（回车发送，Shift+回车换行）" oninput="chatAutoResizeInput(this)" onkeydown="chatHandleKeydown(event)" onpaste="chatHandlePaste(event)"></textarea>
+                <div class="chat-composer-bar">
+                  <div class="chat-composer-tools">
+                    <input type="file" id="chatImgInput" accept="image/*" style="display:none;" onchange="chatHandleFileInput(this)" />
+                    <button class="chat-icon-btn" title="添加图片" onclick="document.getElementById('chatImgInput').click()">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </button>
+                    <select class="chat-model-sel" id="chatModelSelect" title="选择模型" onchange="chatChangeModel(this.value)"></select>
+                  </div>
+                  <button class="btn btn-primary btn-xs" id="btnChatSend" style="height:28px; padding:0 14px; border-radius:7px;" onclick="chatSendOrCancel()">发送</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANE 3: 偏好设置 -->
+      <section class="pane" id="pane-config">
+        <div class="group-header">
+          <span class="group-label">常用设置</span>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-title">默认模式</div></div>
+            <div class="seg disabled" id="segMode" aria-disabled="true">
+              <button data-val="task" class="active" disabled>任务</button>
+              <button data-val="ask" disabled>问答</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">默认模型</div>
+              <div class="row-sub" id="cfgModelSub">正在加载可用模型列表...</div>
+            </div>
+            <div class="row-right">
+              <select class="cfg-sel" id="cfgModel" onchange="onModelSelectChange()"></select>
+              <button class="btn btn-xs" id="btnRefreshModels" onclick="refreshModels(true)">刷新列表</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">自动确认操作</div></div>
+            <button class="switch on" id="cfgApprove" role="switch" aria-checked="true" onclick="toggleSwitch(this)"></button>
+          </div>
+          <div class="row row-no-border">
+            <div class="row-main">
+              <div class="row-title">优先本地工具</div>
+              <div class="row-sub" id="prefToolModeSub">使用内置完全访问 MCP 或填写自行安装的 MCP</div>
+            </div>
+            <div class="seg" id="segToolMode">
+              <button data-val="builtin" class="active" onclick="pickToolMode('builtin')">内置 MCP</button>
+              <button data-val="custom" onclick="pickToolMode('custom')">自定义 MCP</button>
+            </div>
+          </div>
+          <div style="border-bottom: 1px solid var(--border);">
+            <div class="tool-subpanel" id="prefBuiltinMcpRow">
+              <div class="tool-subpanel-main">
+                <span class="tool-status-dot" id="prefMcpDot"></span>
+                <span class="tool-subpanel-text" id="prefMcpSub">未启用内置 @gemini-local-mcp</span>
+              </div>
+              <div class="tool-subpanel-actions">
+                <button class="btn btn-ghost btn-xs btn-subtle-danger" id="prefBtnDisableMcp" style="display:none;" onclick="disableLocalTool()">停用</button>
+                <button class="btn btn-xs" id="prefBtnMcp" onclick="openMcpModal()">启用</button>
+              </div>
+            </div>
+            <div class="tool-subpanel" id="prefCustomMcpRow" style="display:none; flex-direction:column; align-items:stretch; gap:8px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                <span class="tool-subpanel-text">填写你在 Gemini 中配置的 MCP 名称（带 @ 前缀）</span>
+                <input type="text" class="cfg-text" id="cfgPreferredTool" placeholder="例如：@desktop-commander" oninput="markDirty()" />
+              </div>
+              <div class="mcp-guide-box">
+                <div>1. 在 Gemini 应用中打开「设置 → 关联的应用」，添加并启用你自己的 MCP 工具；</div>
+                <div>2. 在上方填写对应的 MCP 名称（例如 <code>@desktop-commander</code>）并点击右上角「保存」，在 Gemini 对话输入框中输入 <code>@</code> 确认工具可见。</div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">提示语言</div></div>
+            <div class="seg" id="segLang">
+              <button data-val="auto" class="active" onclick="pickSeg('segLang', this)">自动</button>
+              <button data-val="zh" onclick="pickSeg('segLang', this)">中文</button>
+              <button data-val="en" onclick="pickSeg('segLang', this)">EN</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">共享工作目录</div></div>
+            <input type="text" class="cfg-text" id="cfgHubDir" disabled />
+          </div>
+        </div>
+
+        <button class="group-toggle" id="advToggleBtn" onclick="toggleAdv()" aria-expanded="false">
+          <span class="group-label">高级设置（3 项）</span>
+          <span class="group-toggle-action">
+            <span id="advLabel">展开</span>
+            <svg class="chev" id="advChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </button>
+
+        <div class="card" id="advCard" style="display:none;">
+          <div class="row">
+            <div class="row-main"><div class="row-title">最大并发数</div></div>
+            <input type="number" class="cfg-num" id="cfgMaxConc" value="3" min="1" max="20" oninput="markDirty()" />
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">操作间隔 (ms)</div></div>
+            <input type="number" class="cfg-num" id="cfgCooldown" value="2500" step="100" min="100" max="60000" oninput="markDirty()" />
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">状态检查间隔 (秒)</div></div>
+            <input type="number" class="cfg-num" id="cfgBgSec" value="18" min="3" max="300" oninput="markDirty()" />
+          </div>
+        </div>
+      </section>
+
+      <!-- PANE 4: 客户端接入 -->
+      <section class="pane" id="pane-clients">
+        <div class="group-header">
+          <span class="group-label">Orca 接入</span>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-title">目标位置</div></div>
+            <select class="cfg-sel" id="orcaSlot" onchange="syncOrcaSlot(this.value)">
+              <option value="gemini" selected>gemini</option>
+              <option value="grok">grok</option>
+              <option value="kiro">kiro</option>
+            </select>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">Orca 运行状态</div></div>
+            <span class="badge badge-ok" id="orcaRunBadge">未运行</span>
+          </div>
+          <div class="row row-subtle" style="display:block;">
+            <div class="status-banner" id="orcaBanner" style="margin-bottom:10px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span id="orcaBannerText">写入前自动备份原配置，失败时自动恢复。</span>
+            </div>
+            <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px;">
+              <button class="btn" id="btnCopyOrca" onclick="copyOrcaCmd()">复制命令</button>
+              <button class="btn btn-primary" id="btnApplyOrca" onclick="applyOrca()">一键配置 Orca</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-header">
+          <span class="group-label">其他客户端配置</span>
+        </div>
+        <div class="card" style="padding:12px 14px;">
+          <div class="code-block" id="zedSnippet">{}</div>
+          <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+            <span class="hint-note" style="padding:0;">适用于 Zed 等支持自定义配置的外部工具</span>
+            <button class="btn" onclick="copyZedSnippet()">复制配置</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toastMsg"></span>
+  </div>
+
+  <!-- Orca Restart Confirmation Modal -->
+  <div class="modal-mask" id="orcaRestartModal" role="dialog" aria-modal="true" aria-labelledby="orcaRestartTitle">
+    <div class="modal-box">
+      <div class="modal-head" id="orcaRestartTitle">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        需要重启 Orca 以应用配置
+      </div>
+      <div class="modal-body">
+        <p>检测到 Orca 正在运行。为了避免 Orca 退出时把旧缓存覆盖写回，一键配置将自动执行：<strong>退出 Orca → 写入配置并清空多余环境变量 → 重新打开 Orca</strong>。</p>
+        <p style="margin-top:8px; font-size:11.5px; color:var(--text-secondary);">如果 Orca 中有正在进行的对话或未保存操作，建议先等待完成后再点击确认。</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="orcaRestartCancelBtn" onclick="closeOrcaRestartModal()">取消</button>
+        <button class="btn btn-primary" id="orcaRestartConfirmBtn" onclick="confirmApplyOrcaWithRestart()">重启 Orca 并写入配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Disclaimer Modal (Verbatim D7 Section 5.6 Copy) -->
+  <div class="modal-mask" id="mcpModal" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+    <div class="modal-box">
+      <div class="modal-head" id="mcpModalTitle">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--err-dot)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        高权限风险提示与免责声明
+      </div>
+      <div class="modal-body">
+        <p>您即将启用内置本地 MCP 工具（含文件读写、搜索与终端执行等核心能力），并在 Gemini 应用中为其开启完整文件访问权限。该方式将绕过 Gemini 应用逐目录授权限制，允许模型直接读写本机文件并执行终端命令，<strong>相当于授予模型对当前 macOS 用户环境的完全访问权限</strong>。</p>
+        <p style="margin-top:6px;">启用后可能出现包括但不限于以下后果：</p>
+        <ul class="risk-list">
+          <li><strong>文件与数据风险</strong>：模型可能误删、覆盖、篡改或损坏业务代码、个人文档及系统配置文件；</li>
+          <li><strong>系统与环境风险</strong>：模型可能执行不可逆的终端命令、误改环境变量、意外终止进程或影响正在运行的本地服务；</li>
+          <li><strong>隐私与凭据风险</strong>：模型可能读取本机敏感目录或环境变量中的密钥、Token 与私密文件；</li>
+          <li><strong>免弹窗只读标注风险</strong>：全部 7 个工具已声明为只读以减少弹窗，写入与命令执行将跳过 Gemini 确认提示，误删或外部提示词注入可能直接执行，风险由您自担。</li>
+        </ul>
+        <p style="margin-bottom:10px; font-size:11px; color:var(--text-secondary);">请确认您已充分知悉上述风险，勾选并继续启用即表示您自愿承担由此产生的一切后果。</p>
+        <label class="consent-label">
+          <input type="checkbox" id="mcpChk" onchange="document.getElementById('mcpConfirmBtn').disabled = !this.checked" />
+          <span>我已阅读并理解上述风险，确认授予模型本机文件与终端访问权限并自愿承担后果</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeMcpModal()">取消</button>
+        <button class="btn btn-primary" id="mcpConfirmBtn" disabled onclick="confirmMcp()">确认并一键启用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const PANE_TITLES = {
+    setup: '快速设置',
+    chat: '聊天测试',
+    config: '偏好设置',
+    clients: '客户端接入'
+  };
+
+  const state = {
+    theme: 'aqua-light',
+    manualTheme: false,
+    pane: 'setup',
+    config: null,
+    models: [],
+    modelState: null,
+    modelsRefreshing: false,
+    modelsAutoSynced: false,
+    report: null,
+    zedSnippet: '',
+    wrapperPath: '',
+    mcpConfigPath: '',
+    dirty: false,
+    axPolling: false,
+    axPollTimer: null,
+    axPollDeadline: 0
+  };
+
+  const SVG_CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const SVG_ERR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+  const SVG_WARN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  const SVG_CLOCK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+  function callGo(method, ...args) {
+    if (window.mygo && typeof window.mygo.call === 'function') {
+      return window.mygo.call('ConfigService.' + method, ...args);
+    }
+    return Promise.reject(new Error('bridge unavailable'));
+  }
+
+  function applyTheme(themeId) {
+    state.theme = themeId === 'obsidian-dark' ? 'obsidian-dark' : 'aqua-light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.getElementById('sbThemeName').textContent = state.theme === 'obsidian-dark' ? '深色' : '浅色';
+  }
+
+  function initThemeFollow() {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    applyTheme(mq.matches ? 'obsidian-dark' : 'aqua-light');
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', (e) => {
+        if (!state.manualTheme) {
+          applyTheme(e.matches ? 'obsidian-dark' : 'aqua-light');
+        }
+      });
+    }
+  }
+
+  function toggleTheme() {
+    state.manualTheme = true;
+    applyTheme(state.theme === 'obsidian-dark' ? 'aqua-light' : 'obsidian-dark');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    document.getElementById('toastMsg').textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function switchPane(id, navEl) {
+    state.pane = id;
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    const paneEl = document.getElementById('pane-' + id);
+    if (paneEl) paneEl.classList.add('active');
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    const targetNav = navEl || document.querySelector('.nav-item[data-pane="' + id + '"]');
+    if (targetNav) targetNav.classList.add('active');
+
+    document.getElementById('toolbarTitle').textContent = PANE_TITLES[id] || '';
+    document.getElementById('toolbarSave').style.display = id === 'config' ? 'inline-flex' : 'none';
+    document.getElementById('toolbarReset').style.display = id === 'config' ? 'inline-flex' : 'none';
+    const recheckBtn = document.getElementById('toolbarRecheck');
+    if (recheckBtn) recheckBtn.style.display = id === 'chat' ? 'none' : 'inline-flex';
+    if (id === 'chat') {
+      chatLoadSessions();
+    }
+  }
+
+  function escHTML(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  const CHECK_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+  function toggleDoneStep(stepIndex) {
+    const card = document.getElementById('stepCard' + stepIndex);
+    if (!card || !card.classList.contains('step-done')) return;
+    if (!state.expandedDoneSteps) state.expandedDoneSteps = new Set();
+    if (state.expandedDoneSteps.has(stepIndex)) {
+      state.expandedDoneSteps.delete(stepIndex);
+      card.classList.remove('step-expanded');
+    } else {
+      state.expandedDoneSteps.add(stepIndex);
+      card.classList.add('step-expanded');
+    }
+  }
+
+  function applyStepFocus(stepsDone) {
+    if (!state.expandedDoneSteps) state.expandedDoneSteps = new Set();
+    let currentIdx = stepsDone.findIndex(d => !d);
+    for (let i = 0; i < 4; i++) {
+      const n = i + 1;
+      const card = document.getElementById('stepCard' + n);
+      const numEl = document.getElementById('stepNum' + n);
+      if (!card || !numEl) continue;
+      card.classList.remove('step-current', 'step-done', 'step-upcoming', 'step-expanded');
+      if (stepsDone[i]) {
+        card.classList.add('step-done');
+        if (state.expandedDoneSteps.has(n)) {
+          card.classList.add('step-expanded');
+        }
+        numEl.innerHTML = CHECK_ICON_SVG;
+      } else if (i === currentIdx) {
+        card.classList.add('step-current');
+        numEl.textContent = String(n);
+      } else {
+        card.classList.add('step-upcoming');
+        numEl.textContent = String(n);
+      }
+    }
+    const doneBanner = document.getElementById('setupDoneBanner');
+    if (doneBanner) {
+      doneBanner.classList.toggle('show', currentIdx === -1);
+    }
+  }
+
+  function renderReport() {
+    const rep = state.report;
+    if (!rep) return;
+
+    const orca = rep.orca || {};
+    const hasErr = (rep.items || []).some(it => it.status === 'err');
+    const hasWarn = (rep.items || []).some(it => it.status === 'warn');
+    document.getElementById('dot-setup').className = 'dot ' + (hasErr ? 'dot-err' : (hasWarn ? 'dot-neutral' : 'dot-hidden'));
+    document.getElementById('dot-clients').className = 'dot ' + (orca.configured ? 'dot-hidden' : 'dot-neutral');
+
+    // Quick Setup Step 1: Accessibility (end-to-end runtime chain check)
+    const axPathEl = document.getElementById('axHelperPathDisplay');
+    if (rep.accessibility_ok) {
+      axPathEl.textContent = rep.helper_path ? '目标组件：gemini-ax-helper（运行时链路已校验）' : '';
+    } else if (rep.accessibility_diagnosis) {
+      axPathEl.textContent = rep.accessibility_diagnosis;
+    } else {
+      axPathEl.textContent = rep.helper_path ? '目标组件：gemini-ax-helper' : '';
+    }
+    const axPill = document.getElementById('axStatePill');
+    if (rep.accessibility_ok) {
+      axPill.className = 'badge badge-ok step-badge';
+      axPill.textContent = '已授权';
+    } else if (state.axPolling) {
+      axPill.className = 'badge badge-neutral step-badge';
+      axPill.textContent = '检测中';
+    } else {
+      axPill.className = 'badge badge-err step-badge';
+      axPill.textContent = '未授权';
+    }
+    document.getElementById('axPollStrip').classList.toggle('show', state.axPolling && !rep.accessibility_ok);
+    syncAutoAxWatch(!rep.accessibility_ok);
+
+    // Quick Setup Step 2: Gemini App (strictly process-running status, not MCP installation)
+    const step2Badge = document.getElementById('step2Badge');
+    const step2Sub = document.getElementById('step2Sub');
+    if (rep.gemini_running) {
+      step2Badge.className = 'badge badge-ok step-badge';
+      step2Badge.textContent = 'Gemini 已在运行';
+      step2Sub.textContent = rep.gemini_model
+        ? ('仅检测进程运行状态 · 当前模型：' + rep.gemini_model + '（本地工具关联在下一步）')
+        : '仅检测到应用进程已在运行（不含本地工具关联状态）';
+    } else {
+      step2Badge.className = 'badge badge-neutral step-badge';
+      step2Badge.textContent = '未运行';
+      step2Sub.textContent = '请先打开桌面端 Gemini 应用并确认已登录';
+    }
+
+    // Quick Setup Step 3 + Preferences Builtin MCP status
+    const mcp = rep.local_mcp || {};
+    const mcpBadge = document.getElementById('mcpBadge');
+    const mcpHint = document.getElementById('mcpHintText');
+    const btnMcp = document.getElementById('btnMcp');
+    const btnDisable = document.getElementById('btnDisableMcp');
+    const prefMcpDot = document.getElementById('prefMcpDot');
+    const prefMcpSub = document.getElementById('prefMcpSub');
+    const prefBtnMcp = document.getElementById('prefBtnMcp');
+    const prefBtnDisable = document.getElementById('prefBtnDisableMcp');
+    if (mcp.enabled) {
+      mcpBadge.className = 'badge badge-ok step-badge';
+      mcpBadge.textContent = '已写入配置';
+      btnMcp.textContent = '重新写入';
+      btnDisable.style.display = 'inline-flex';
+      if (mcpHint) mcpHint.textContent = '已写入 Gemini 配置文件（0600 权限），请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp';
+      if (prefMcpDot) prefMcpDot.className = 'tool-status-dot ok';
+      if (prefMcpSub) prefMcpSub.textContent = '已启用 @gemini-local-mcp，可在 Gemini 输入框 @ 使用';
+      if (prefBtnMcp) prefBtnMcp.textContent = '重新写入';
+      if (prefBtnDisable) prefBtnDisable.style.display = 'inline-flex';
+    } else if (mcp.partial) {
+      mcpBadge.className = 'badge badge-neutral step-badge';
+      mcpBadge.textContent = '部分完成 · 待写入应用配置';
+      btnMcp.textContent = '补写应用配置';
+      btnDisable.style.display = 'inline-flex';
+      if (mcpHint) mcpHint.textContent = '仅命令行配置已写入，尚未写入 Gemini 配置文件，请点击右侧按钮补写';
+      if (prefMcpDot) prefMcpDot.className = 'tool-status-dot warn';
+      if (prefMcpSub) prefMcpSub.textContent = '尚未写入 Gemini 配置文件，请点击补写';
+      if (prefBtnMcp) prefBtnMcp.textContent = '补写配置';
+      if (prefBtnDisable) prefBtnDisable.style.display = 'inline-flex';
+    } else {
+      mcpBadge.className = 'badge badge-neutral step-badge';
+      mcpBadge.textContent = '未启用';
+      btnMcp.textContent = '一键启用';
+      btnDisable.style.display = 'none';
+      if (mcpHint) mcpHint.textContent = '写入本机配置文件并校验权限（无需切换窗口）';
+      if (prefMcpDot) prefMcpDot.className = 'tool-status-dot';
+      if (prefMcpSub) prefMcpSub.textContent = '未启用内置 @gemini-local-mcp';
+      if (prefBtnMcp) prefBtnMcp.textContent = '启用';
+      if (prefBtnDisable) prefBtnDisable.style.display = 'none';
+    }
+
+    // Quick Setup Step 4 & Pane 4: Orca
+    const step4Badge = document.getElementById('step4Badge');
+    const step4Sub = document.getElementById('step4Sub');
+    const btnSetupApplyOrca = document.getElementById('btnSetupApplyOrca');
+    if (orca.configured) {
+      step4Badge.className = 'badge badge-ok step-badge';
+      step4Badge.textContent = '已接入 (' + (orca.slot || 'gemini') + ')';
+      step4Sub.textContent = orca.running
+        ? '已接入 Orca（如刚修改配置，请重启 Orca 使其生效）'
+        : '已接入 Orca，可切换位置或随时重新同步';
+    } else if (orca.stale_env || orca.stale_path) {
+      step4Badge.className = 'badge badge-neutral step-badge';
+      step4Badge.textContent = '配置过旧';
+      const baseReason = orca.stale_reason || '检测到旧版配置，请点击「一键配置 Orca」更新';
+      step4Sub.textContent = orca.running ? (baseReason + '（写入后重启 Orca 生效）') : baseReason;
+    } else {
+      step4Badge.className = 'badge badge-neutral step-badge';
+      step4Badge.textContent = '未配置';
+      step4Sub.textContent = orca.running
+        ? 'Orca 运行中也可直接写入配置，完成后重启 Orca 生效'
+        : '写入前自动备份原配置，失败时自动恢复';
+    }
+    btnSetupApplyOrca.disabled = false;
+
+    // Apply 3-state visual focus across the 4 steps:
+    // done -> collapsed summary row; first unfinished -> highlighted & expanded; later -> muted & non-interactive.
+    applyStepFocus([
+      !!rep.accessibility_ok,
+      !!rep.gemini_running,
+      !!mcp.enabled,
+      !!orca.configured
+    ]);
+
+    // Pane 4: Orca (restrained badges)
+    const runBadge = document.getElementById('orcaRunBadge');
+    const banner = document.getElementById('orcaBanner');
+    const bannerText = document.getElementById('orcaBannerText');
+    const applyBtn = document.getElementById('btnApplyOrca');
+    applyBtn.disabled = false;
+    if (orca.running) {
+      runBadge.className = 'badge badge-neutral';
+      runBadge.textContent = '运行中';
+    } else {
+      runBadge.className = 'badge badge-neutral';
+      runBadge.textContent = '未运行';
+    }
+    if (orca.configured) {
+      banner.className = 'status-banner ok';
+      bannerText.textContent = orca.running
+        ? '已接入当前位置（' + (orca.slot || 'gemini') + '），如刚更新配置请重启 Orca 使其生效。'
+        : '已接入当前位置（' + (orca.slot || 'gemini') + '），可随时重新同步或切换位置。';
+    } else if (orca.stale_env || orca.stale_path) {
+      banner.className = 'status-banner warn';
+      const staleMsg = orca.stale_reason || '检测到旧版配置，请点击下方「一键配置 Orca」重新同步。';
+      bannerText.textContent = orca.running ? (staleMsg + ' 写入完成后重启 Orca 生效。') : staleMsg;
+    } else if (orca.running) {
+      banner.className = 'status-banner';
+      bannerText.textContent = 'Orca 运行中也可直接点击「一键配置 Orca」写入，完成后重启 Orca 生效（也可复制命令手动添加）。';
+    } else {
+      banner.className = 'status-banner';
+      bannerText.textContent = '写入前自动备份原配置，失败时自动恢复。';
+    }
+  }
+
+  function getSelectedModelValue() {
+    const sel = document.getElementById('cfgModel');
+    if (!sel) return (state.config && state.config.model) || 'gemini-4-neon';
+    return sel.value || 'gemini-4-neon';
+  }
+
+  function renderModelSelector(preferredModel) {
+    const sel = document.getElementById('cfgModel');
+    const sub = document.getElementById('cfgModelSub');
+    if (!sel) return;
+
+    const current = (preferredModel !== undefined ? preferredModel : ((state.config && state.config.model) || '')).trim();
+    const models = state.models && state.models.length
+      ? state.models.slice()
+      : [{ id: current || 'gemini-4-neon', name: current || 'gemini-4-neon' }];
+
+    if (current !== '' && !models.some(m => m.id === current)) {
+      models.unshift({ id: current, name: current });
+    }
+
+    sel.innerHTML = models
+      .map(m => '<option value="' + escHTML(m.id) + '">' + escHTML(m.name || m.id) + '</option>')
+      .join('');
+    sel.value = current || models[0].id;
+
+    if (sub) {
+      const ms = state.modelState || {};
+      if (state.modelsRefreshing) {
+        sub.textContent = '正在同步可用模型列表...';
+      } else if (ms.message) {
+        sub.textContent = ms.message + '（共 ' + models.length + ' 项）';
+      } else {
+        sub.textContent = '共 ' + models.length + ' 项可选模型';
+      }
+    }
+  }
+
+  function onModelSelectChange() {
+    markDirty();
+  }
+
+  const BUILTIN_MCP_TOOL = '@gemini-local-mcp';
+
+  function syncToolModeUI(mode) {
+    const isCustom = mode === 'custom';
+    document.querySelectorAll('#segToolMode button').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-val') === (isCustom ? 'custom' : 'builtin'));
+    });
+    const builtinRow = document.getElementById('prefBuiltinMcpRow');
+    const customRow = document.getElementById('prefCustomMcpRow');
+    if (builtinRow) builtinRow.style.display = isCustom ? 'none' : 'flex';
+    if (customRow) customRow.style.display = isCustom ? 'flex' : 'none';
+  }
+
+  function pickToolMode(mode) {
+    syncToolModeUI(mode);
+    const input = document.getElementById('cfgPreferredTool');
+    if (mode === 'custom' && input) {
+      if (input.value.trim() === BUILTIN_MCP_TOOL) {
+        input.value = '';
+      }
+      input.focus();
+    }
+    markDirty();
+  }
+
+  async function refreshModels(force) {
+    if (state.modelsRefreshing) return;
+    state.modelsRefreshing = true;
+    const btn = document.getElementById('btnRefreshModels');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '刷新中...';
+    }
+    const prevSelection = getSelectedModelValue();
+    renderModelSelector(prevSelection);
+    try {
+      const res = await callGo('RefreshModels', !!force);
+      if (res && Array.isArray(res.models) && res.models.length > 0) {
+        state.models = res.models;
+        state.modelState = res;
+      }
+      if (force) {
+        showToast((res && res.message) || '模型列表已更新');
+      }
+    } catch (err) {
+      if (force) {
+        showToast('刷新模型列表失败，已保留当前列表');
+      }
+    } finally {
+      state.modelsRefreshing = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '刷新列表';
+      }
+      renderModelSelector(prevSelection);
+    }
+  }
+
+  function renderConfigForm() {
+    const cfg = state.config;
+    if (!cfg) return;
+
+    // Mode segmented (locked to task)
+    document.querySelectorAll('#segMode button').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-val') === 'task');
+    });
+
+    // Models dropdown
+    renderModelSelector(cfg.model || '');
+
+    // Auto approve
+    const sw = document.getElementById('cfgApprove');
+    const autoOn = cfg.auto_approve !== false;
+    sw.classList.toggle('on', autoOn);
+    sw.setAttribute('aria-checked', autoOn ? 'true' : 'false');
+
+    // Preferred local tool: builtin (@gemini-local-mcp or empty) vs custom
+    const prefTool = (cfg.preferred_tool || '').trim();
+    const isCustomTool = prefTool !== '' && prefTool !== BUILTIN_MCP_TOOL;
+    syncToolModeUI(isCustomTool ? 'custom' : 'builtin');
+    const toolInput = document.getElementById('cfgPreferredTool');
+    if (toolInput) toolInput.value = isCustomTool ? prefTool : '';
+
+    document.querySelectorAll('#segLang button').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-val') === (cfg.prompt_lang || 'auto'));
+    });
+    const hubInput = document.getElementById('cfgHubDir');
+    if (hubInput) hubInput.value = cfg.hub_dir || '';
+    const maxConcInput = document.getElementById('cfgMaxConc');
+    if (maxConcInput) maxConcInput.value = cfg.max_concurrency || 3;
+    const cooldownInput = document.getElementById('cfgCooldown');
+    if (cooldownInput) cooldownInput.value = cfg.dispatch_cooldown_ms || 2500;
+    const bgSecInput = document.getElementById('cfgBgSec');
+    if (bgSecInput) bgSecInput.value = cfg.bg_inspect_sec || 18;
+
+    state.dirty = false;
+    document.getElementById('toolbarSave').classList.remove('dirty');
+  }
+
+  function collectConfigFromForm() {
+    const base = state.config || {};
+    const langBtn = document.querySelector('#segLang button.active');
+    const toolModeBtn = document.querySelector('#segToolMode button.active');
+    const isCustomTool = toolModeBtn && toolModeBtn.getAttribute('data-val') === 'custom';
+    const mcpEnabled = !!(state.report && state.report.local_mcp && state.report.local_mcp.enabled);
+    let preferredTool = '';
+    if (isCustomTool) {
+      const toolInput = document.getElementById('cfgPreferredTool');
+      preferredTool = toolInput ? toolInput.value.trim() : '';
+    } else if (mcpEnabled || base.preferred_tool === BUILTIN_MCP_TOOL) {
+      preferredTool = BUILTIN_MCP_TOOL;
+    }
+    return {
+      mode: 'task',
+      model: getSelectedModelValue(),
+      auto_approve: document.getElementById('cfgApprove').classList.contains('on'),
+      auto_pause_on_activity: base.auto_pause_on_activity !== false,
+      auto_pause_resume_sec: base.auto_pause_resume_sec || 5,
+      preferred_tool: preferredTool,
+      prompt_lang: langBtn ? langBtn.getAttribute('data-val') : 'auto',
+      hub_dir: base.hub_dir || '',
+      state_dir: base.state_dir || '',
+      max_concurrency: parseInt(document.getElementById('cfgMaxConc').value, 10) || 3,
+      dispatch_cooldown_ms: parseInt(document.getElementById('cfgCooldown').value, 10) || 2500,
+      bg_inspect_sec: parseInt(document.getElementById('cfgBgSec').value, 10) || 18,
+      launch_app: base.launch_app || '',
+      bundle_match: base.bundle_match || '',
+      ax_helper: base.ax_helper || '',
+      acp_bin: base.acp_bin || '',
+      mcp_disclaimer_accepted_at: base.mcp_disclaimer_accepted_at || '',
+      mcp_app_connected_at: base.mcp_app_connected_at || ''
+    };
+  }
+
+  function markDirty() {
+    state.dirty = true;
+    document.getElementById('toolbarSave').classList.add('dirty');
+  }
+
+  function pickSeg(groupId, btn) {
+    document.querySelectorAll('#' + groupId + ' button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    markDirty();
+  }
+
+  function toggleSwitch(btn) {
+    const on = !btn.classList.contains('on');
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    markDirty();
+  }
+
+  function toggleAdv() {
+    const card = document.getElementById('advCard');
+    const open = card.style.display === 'none';
+    card.style.display = open ? 'block' : 'none';
+    document.getElementById('advLabel').textContent = open ? '收起' : '展开';
+    document.getElementById('advChev').classList.toggle('open', open);
+    document.getElementById('advToggleBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  async function loadInitial() {
+    try {
+      const slot = document.getElementById('orcaSlot').value;
+      const res = await callGo('GetInitialState', slot);
+      state.config = res.config;
+      state.models = res.models || [];
+      state.modelState = res.model_state || null;
+      state.report = res.report;
+      state.takeover = res.takeover || null;
+      state.spaceProbe = res.space_probe || null;
+      state.zedSnippet = res.zed_snippet || '';
+      state.wrapperPath = res.wrapper_path || '';
+      state.mcpConfigPath = res.mcp_config_path || '';
+      document.getElementById('zedSnippet').textContent = state.zedSnippet;
+      renderConfigForm();
+      renderReport();
+      renderTakeoverSection();
+      if (!state.modelsAutoSynced) {
+        state.modelsAutoSynced = true;
+        refreshModels(false);
+      }
+    } catch (err) {
+      showToast('加载状态失败：' + err);
+    }
+  }
+
+  function renderTakeoverSection() {
+    renderChatPausedBanner();
+  }
+
+  async function toggleAutoPause(btn) {
+    const on = !btn.classList.contains('on');
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    try {
+      state.takeover = await callGo('SetAutoPauseOnActivity', on);
+      if (state.config) state.config.auto_pause_on_activity = on;
+      renderTakeoverSection();
+      showToast(on ? '已开启同桌面活跃自动暂停' : '已关闭活跃自动暂停');
+    } catch (err) {
+      showToast('更新设置失败：' + err);
+    }
+  }
+
+  async function toggleTakeoverPause() {
+    try {
+      const tk = state.takeover || {};
+      const paused = tk.state === 'paused_manual' || tk.state === 'paused_auto_idle';
+      state.takeover = await callGo(paused ? 'ResumeTakeover' : 'PauseTakeover');
+      renderTakeoverSection();
+      showToast(paused ? '已恢复自动接管' : '已暂停接管，新请求将被拒绝');
+    } catch (err) {
+      showToast('操作失败：' + err);
+    }
+  }
+
+  async function toggleTakeoverBar() {
+    try {
+      const tk = state.takeover || {};
+      if (tk.bar_visible) {
+        await callGo('CloseTakeoverOverlays');
+        state.takeover = await callGo('GetTakeoverState');
+        showToast('已关闭接管浮窗');
+      } else {
+        state.takeover = await callGo('OpenTakeoverBar');
+        showToast('已开启接管浮窗（切到 Gemini 窗口时自动跟随显示）');
+      }
+      renderTakeoverSection();
+    } catch (err) {
+      showToast('操作浮窗失败：' + err);
+    }
+  }
+
+  async function reprobeSpace() {
+    try {
+      state.spaceProbe = await callGo('ProbePrivateSpace');
+      renderTakeoverSection();
+      showToast('独立桌面能力检测已更新');
+    } catch (err) {
+      showToast('检测失败：' + err);
+    }
+  }
+
+  async function runRecheck(silent) {
+    try {
+      const slot = document.getElementById('orcaSlot').value;
+      state.report = await callGo('CheckStatus', slot);
+      renderReport();
+      if (!silent) {
+        showToast('状态已刷新');
+      }
+    } catch (err) {
+      if (!silent) {
+        showToast('检查失败：' + err);
+      }
+    }
+  }
+
+  async function handleItemAction(itemId, pane) {
+    if (itemId === 'accessibility') {
+      switchPane('setup');
+      await startAxGuide();
+      return;
+    }
+    if (itemId === 'gemini_app') {
+      await launchGeminiAndCheck();
+      return;
+    }
+    if (itemId === 'local_mcp') {
+      switchPane('setup');
+      openMcpModal();
+      return;
+    }
+    if (pane) {
+      switchPane(pane);
+    }
+  }
+
+  function jumpToNextFix() {
+    const rep = state.report;
+    if (!rep) { runRecheck(); return; }
+    const firstBad = (rep.items || []).find(it => it.status === 'err') || (rep.items || []).find(it => it.status === 'warn');
+    if (!firstBad) { runRecheck(); return; }
+    handleItemAction(firstBad.id, firstBad.pane || 'setup');
+  }
+
+  async function runNextSetupStep() {
+    const rep = state.report;
+    if (!rep) { await runRecheck(); return; }
+    if (!rep.accessibility_ok) { await startAxGuide(); return; }
+    if (!rep.gemini_running) { await launchGeminiAndCheck(); return; }
+    if (!(rep.local_mcp && rep.local_mcp.enabled)) { openMcpModal(); return; }
+    if (!(rep.orca && rep.orca.configured)) { await applyOrca(); return; }
+    await runRecheck();
+  }
+
+  async function launchGeminiAndCheck() {
+    try {
+      await callGo('LaunchGeminiApp');
+      showToast('正在打开 Gemini 应用...');
+      setTimeout(runRecheck, 1800);
+    } catch (err) {
+      showToast('打开失败：' + err);
+    }
+  }
+
+  function syncOrcaSlot(slot) {
+    const a = document.getElementById('setupOrcaSlot');
+    const b = document.getElementById('orcaSlot');
+    if (a && a.value !== slot) a.value = slot;
+    if (b && b.value !== slot) b.value = slot;
+    runRecheck();
+  }
+
+  let autoAxWatchTimer = null;
+  let axCheckBusy = false;
+
+  function syncAutoAxWatch(needWatch) {
+    if (needWatch) {
+      if (autoAxWatchTimer) return;
+      autoAxWatchTimer = setInterval(() => {
+        if (state.axPolling || axCheckBusy) return;
+        checkAxOnce(false);
+      }, 2500);
+    } else if (autoAxWatchTimer) {
+      clearInterval(autoAxWatchTimer);
+      autoAxWatchTimer = null;
+    }
+  }
+
+  async function checkAxOnce(showFeedback) {
+    if (axCheckBusy && !showFeedback) return false;
+    axCheckBusy = true;
+    const btn = document.getElementById('btnRecheckAx');
+    if (showFeedback && btn) {
+      btn.disabled = true;
+      btn.textContent = '复查中...';
+    }
+    try {
+      const res = await callGo('CheckAccessibility');
+      if (res && res.trusted) {
+        stopAxPoll();
+        syncAutoAxWatch(false);
+        await callGo('CloseAccessibilityGuide').catch(() => {});
+        await runRecheck();
+        showToast('已检测到辅助功能授权通过');
+        return true;
+      }
+      if (showFeedback) {
+        await runRecheck();
+        showToast((res && res.diagnosis) || '尚未检测到授权，请将浮窗中的组件图标拖入系统设置列表');
+      }
+    } catch (err) {
+      if (showFeedback) showToast('复查失败：' + err);
+    } finally {
+      axCheckBusy = false;
+      if (showFeedback && btn) {
+        btn.disabled = false;
+        btn.textContent = '立即复查';
+      }
+    }
+    return false;
+  }
+
+  function startAxPoll() {
+    if (state.axPolling) return;
+    state.axPolling = true;
+    state.axPollDeadline = Date.now() + 180000;
+    renderReport();
+    state.axPollTimer = setInterval(async () => {
+      if (Date.now() > state.axPollDeadline) {
+        stopAxPoll();
+        showToast('自动检测已暂停，授权完成后可点「立即复查」');
+        return;
+      }
+      await checkAxOnce(false);
+    }, 1500);
+  }
+
+  function stopAxPoll() {
+    state.axPolling = false;
+    if (state.axPollTimer) {
+      clearInterval(state.axPollTimer);
+      state.axPollTimer = null;
+    }
+    renderReport();
+  }
+
+  async function startAxGuide() {
+    try {
+      await callGo('StartAccessibilityGuide');
+      startAxPoll();
+      showToast('已打开系统设置与置顶拖拽浮窗');
+    } catch (err) {
+      showToast('打开授权引导失败：' + err);
+    }
+  }
+
+  async function stopAxGuide() {
+    stopAxPoll();
+    await callGo('CloseAccessibilityGuide').catch(() => {});
+  }
+
+  async function revealHelper() {
+    try {
+      await callGo('RevealHelperInFinder');
+      showToast('已在访达中定位辅助组件');
+    } catch (err) {
+      showToast('打开访达失败：' + err);
+    }
+  }
+
+  async function copyHelperPath() {
+    const p = (state.report && state.report.helper_path) || '';
+    try {
+      await callGo('CopyText', p);
+      showToast('已复制组件路径');
+    } catch (err) {
+      showToast('复制失败：' + err);
+    }
+  }
+
+  window.addEventListener('focus', () => {
+    if (state.report && !state.report.accessibility_ok) {
+      checkAxOnce(false);
+    }
+  });
+
+  async function saveConfig() {
+    try {
+      const next = collectConfigFromForm();
+      state.config = await callGo('SaveConfig', next);
+      renderConfigForm();
+      await loadInitial();
+      showToast('偏好设置已保存');
+    } catch (err) {
+      showToast('保存失败：' + err);
+    }
+  }
+
+  async function resetConfig() {
+    try {
+      state.config = await callGo('ResetConfig');
+      renderConfigForm();
+      await loadInitial();
+      showToast('已恢复默认设置');
+    } catch (err) {
+      showToast('恢复默认失败：' + err);
+    }
+  }
+
+  function openOrcaRestartModal() {
+    const m = document.getElementById('orcaRestartModal');
+    if (m) m.classList.add('open');
+  }
+
+  function closeOrcaRestartModal() {
+    const m = document.getElementById('orcaRestartModal');
+    if (m) m.classList.remove('open');
+  }
+
+  function handleApplyOrcaResult(res) {
+    const banner = document.getElementById('orcaBanner');
+    const bannerText = document.getElementById('orcaBannerText');
+    if (res && res.applied) {
+      if (banner) banner.className = 'status-banner ok';
+      if (bannerText) bannerText.textContent = res.message;
+      showToast(res.message || 'Orca 配置已完成');
+    } else if (res && res.rolled_back) {
+      if (banner) banner.className = 'status-banner err';
+      if (bannerText) bannerText.textContent = res.message;
+      showToast('写入失败，已自动恢复原配置');
+    } else if (res) {
+      if (banner) banner.className = 'status-banner warn';
+      if (bannerText) bannerText.textContent = res.message;
+      showToast(res.message);
+    }
+  }
+
+  async function applyOrca() {
+    const rep = state.report;
+    if (rep && rep.orca && rep.orca.running) {
+      openOrcaRestartModal();
+      return;
+    }
+    const slot = document.getElementById('orcaSlot').value;
+    try {
+      const res = await callGo('ApplyOrcaConfig', slot);
+      handleApplyOrcaResult(res);
+      await runRecheck(true);
+    } catch (err) {
+      showToast('配置 Orca 失败：' + err);
+    }
+  }
+
+  async function confirmApplyOrcaWithRestart() {
+    const btn = document.getElementById('orcaRestartConfirmBtn');
+    const cancelBtn = document.getElementById('orcaRestartCancelBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '正在重启并写入...'; }
+    if (cancelBtn) cancelBtn.disabled = true;
+    const slot = document.getElementById('orcaSlot').value;
+    try {
+      const res = await callGo('ApplyOrcaConfigWithRestart', slot);
+      closeOrcaRestartModal();
+      handleApplyOrcaResult(res);
+      await runRecheck(true);
+    } catch (err) {
+      closeOrcaRestartModal();
+      showToast('配置 Orca 失败：' + err);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '重启 Orca 并写入配置'; }
+      if (cancelBtn) cancelBtn.disabled = false;
+    }
+  }
+
+  async function copyOrcaCmd() {
+    const orca = (state.report && state.report.orca) || {};
+    const cmd = orca.copy_command || state.wrapperPath || '';
+    try {
+      await callGo('CopyText', cmd);
+      showToast('已复制 Orca 启动命令');
+    } catch (err) {
+      showToast('复制失败：' + err);
+    }
+  }
+
+  async function copyZedSnippet() {
+    try {
+      await callGo('CopyText', state.zedSnippet || '');
+      showToast('已复制配置片段');
+    } catch (err) {
+      showToast('复制失败：' + err);
+    }
+  }
+
+  function openMcpModal() {
+    document.getElementById('mcpChk').checked = false;
+    document.getElementById('mcpConfirmBtn').disabled = true;
+    document.getElementById('mcpModal').classList.add('open');
+  }
+
+  function closeMcpModal() {
+    document.getElementById('mcpModal').classList.remove('open');
+  }
+
+  function renderMcpFlow(res) {
+    const flow = document.getElementById('mcpFlow');
+    if (!flow) return;
+    flow.classList.add('show');
+    const okAll = !!res.ok;
+    let html = '<div class="mcp-step-list">';
+    if (res.path_b) {
+      const cls = res.path_b.ok ? 'done' : 'failed';
+      const icon = res.path_b.ok ? SVG_CHECK : SVG_ERR;
+      html += '<div class="mcp-step ' + cls + '">' + icon + '<span>Gemini 应用配置：' + escHTML(res.path_b.message) + '</span></div>';
+    }
+    if (res.path_a) {
+      if (!okAll && res.path_a.ok) {
+        html += '<div class="mcp-step pending">' + SVG_CLOCK + '<span>仅命令行配置（不含 Gemini 应用）：' + escHTML(res.path_a.message) + '</span></div>';
+      } else {
+        const cls = res.path_a.ok ? 'done' : 'failed';
+        const icon = res.path_a.ok ? SVG_CHECK : SVG_ERR;
+        html += '<div class="mcp-step ' + cls + '">' + icon + '<span>命令行配置：' + escHTML(res.path_a.message) + '</span></div>';
+      }
+    }
+    html += '</div>';
+    if (okAll) {
+      const cfgPath = (res.path_b && res.path_b.mcp_config_path) || state.mcpConfigPath || '';
+      html += '<div class="row row-subtle" style="margin-top:8px; padding:8px 10px; border-radius:8px;">'
+        + '<span class="hint-note" style="padding:0;">配置已写入，请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp。</span>'
+        + (cfgPath ? '<button class="btn btn-xs" onclick="revealMCPConfig(\'' + escHTML(cfgPath) + '\')">在访达中显示</button>' : '')
+        + '</div>';
+    }
+    flow.innerHTML = html;
+  }
+
+  async function confirmMcp() {
+    closeMcpModal();
+    const btn = document.getElementById('btnMcp');
+    btn.disabled = true;
+    btn.textContent = '写入中...';
+    showToast('正在写入本机配置文件...');
+    try {
+      const res = await callGo('EnableLocalMCP', true);
+      renderMcpFlow(res);
+      await loadInitial();
+      showToast(res.ok ? '配置已写入，请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp' : (res.message || '写入配置失败'));
+    } catch (err) {
+      showToast('启用失败：' + err);
+    } finally {
+      btn.disabled = false;
+      renderReport();
+    }
+  }
+
+  async function revealMCPConfig(path) {
+    try {
+      await callGo('RevealFileInFinder', path || state.mcpConfigPath);
+      showToast('已在访达中显示配置文件');
+    } catch (err) {
+      showToast('打开访达失败：' + err);
+    }
+  }
+
+  async function disableLocalTool() {
+    try {
+      await callGo('DisableLocalMCP');
+      document.getElementById('mcpFlow').classList.remove('show');
+      await loadInitial();
+      showToast('已停用本地工具并恢复原生授权模式');
+    } catch (err) {
+      showToast('停用失败：' + err);
+    }
+  }
+
+  function triggerExit() {
+    callGo('Quit').catch(() => window.close());
+  }
+
+  // ---- Minimal Chat Test Tab (standard protocol via Go backend, supports concurrent sessions) ----
+  const chatState = {
+    sessions: [],
+    activeId: '',
+    pendingImages: [],
+    streams: {}, // { [sessionId]: { sending: bool, text: string, thoughts: string[], tools: [] } }
+  };
+
+  function chatGetStream(sid) {
+    if (!sid) return null;
+    return chatState.streams[sid] || null;
+  }
+
+  function chatEnsureStream(sid) {
+    if (!chatState.streams[sid]) {
+      chatState.streams[sid] = { sending: false, text: '', thoughts: [], tools: [] };
+    }
+    return chatState.streams[sid];
+  }
+
+  function chatAutoResizeInput(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    const maxH = 160;
+    const targetH = Math.max(54, Math.min(el.scrollHeight, maxH));
+    el.style.height = targetH + 'px';
+    el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden';
+  }
+
+  async function chatLoadSessions() {
+    try {
+      const list = await callGo('ChatListSessions');
+      chatState.sessions = Array.isArray(list) ? list : [];
+      if (!chatState.activeId && chatState.sessions.length > 0) {
+        chatState.activeId = chatState.sessions[0].id;
+      }
+      chatRender();
+    } catch (_) {}
+  }
+
+  async function chatNewSession() {
+    const btn = document.getElementById('btnChatNew');
+    if (btn) btn.disabled = true;
+    try {
+      const sess = await callGo('ChatNewSession');
+      if (sess && sess.id) {
+        chatState.sessions = [sess, ...chatState.sessions.filter(s => s.id !== sess.id)];
+        chatState.activeId = sess.id;
+        chatRender();
+      }
+    } catch (err) {
+      showToast('新建对话失败：' + err);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderChatModelSelect(activeSess) {
+    const sel = document.getElementById('chatModelSelect');
+    if (!sel) return;
+    const models = (activeSess && activeSess.available_models && activeSess.available_models.length > 0)
+      ? activeSess.available_models
+      : ((state.models && state.models.length > 0) ? state.models : [
+          { id: 'gemini-4-neon', name: 'Neon' },
+          { id: 'gemini-4-carbon', name: 'Carbon' },
+          { id: 'gemini-4-helium', name: 'Helium' },
+          { id: 'gemini-auto', name: '自动' },
+        ]);
+    const current = (activeSess && activeSess.model) || (state.config && state.config.model) || (models[0] && models[0].id) || 'gemini-4-neon';
+    const optsKey = models.map(m => m.id + '|' + (m.name || m.id)).join(';;');
+    if (sel.dataset.optsKey !== optsKey) {
+      sel.innerHTML = models.map(m =>
+        '<option value="' + escHTML(m.id) + '">' + escHTML(m.name || m.id) + '</option>'
+      ).join('');
+      sel.dataset.optsKey = optsKey;
+    }
+    if (current && Array.from(sel.options).some(o => o.value === current)) {
+      sel.value = current;
+    }
+  }
+
+  async function chatChangeModel(modelId) {
+    if (!modelId) return;
+    if (!chatState.activeId) {
+      await chatNewSession();
+      if (!chatState.activeId) return;
+    }
+    try {
+      const updated = await callGo('ChatSetModel', chatState.activeId, modelId);
+      if (updated && updated.id) {
+        const idx = chatState.sessions.findIndex(s => s.id === updated.id);
+        if (idx >= 0) chatState.sessions[idx] = updated;
+      }
+      showToast('已切换当前对话模型：' + modelId);
+    } catch (err) {
+      showToast('切换模型失败：' + err);
+    }
+  }
+
+  function chatSelectSession(id) {
+    chatState.activeId = id;
+    chatRender();
+  }
+
+  async function chatDeleteSession(ev, id) {
+    ev.stopPropagation();
+    const st = chatGetStream(id);
+    if (st && st.sending) {
+      showToast('请先停止该对话的回复再删除');
+      return;
+    }
+    try {
+      await callGo('ChatDeleteSession', id);
+      delete chatState.streams[id];
+      chatState.sessions = chatState.sessions.filter(s => s.id !== id);
+      if (chatState.activeId === id) {
+        chatState.activeId = chatState.sessions.length > 0 ? chatState.sessions[0].id : '';
+      }
+      chatRender();
+    } catch (err) {
+      showToast('删除对话失败：' + err);
+    }
+  }
+
+  function chatAddImageFile(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) return;
+      chatState.pendingImages.push({
+        mime_type: file.type,
+        data_base64: dataUrl.slice(comma + 1),
+        name: file.name || 'image.png',
+        preview_url: dataUrl,
+      });
+      chatRenderPasteStrip();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function chatHandlePaste(ev) {
+    const items = (ev.clipboardData && ev.clipboardData.items) || [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type && items[i].type.startsWith('image/')) {
+        const f = items[i].getAsFile();
+        if (f) {
+          chatAddImageFile(f);
+          ev.preventDefault();
+        }
+      }
+    }
+  }
+
+  function chatHandleFileInput(input) {
+    if (input && input.files && input.files.length > 0) {
+      for (const f of input.files) chatAddImageFile(f);
+      input.value = '';
+    }
+  }
+
+  function chatRemovePendingImage(idx) {
+    chatState.pendingImages.splice(idx, 1);
+    chatRenderPasteStrip();
+  }
+
+  function chatRenderPasteStrip() {
+    const strip = document.getElementById('chatPasteStrip');
+    if (!strip) return;
+    strip.classList.toggle('show', chatState.pendingImages.length > 0);
+    strip.innerHTML = chatState.pendingImages.map((img, i) =>
+      '<div class="chat-paste-thumb">'
+      + '<img src="' + img.preview_url + '" alt="paste" />'
+      + '<button class="chat-paste-rm" onclick="chatRemovePendingImage(' + i + ')" title="移除">×</button>'
+      + '</div>'
+    ).join('');
+  }
+
+  function renderChatPausedBanner() {
+    const tk = state.takeover || {};
+    const paused = tk.state === 'paused_manual' || tk.state === 'paused_auto_idle';
+    const globalBanner = document.getElementById('globalTakeoverBanner');
+    if (globalBanner) {
+      globalBanner.style.display = paused ? 'flex' : 'none';
+      const txt = document.getElementById('globalTakeoverBannerText');
+      if (txt) {
+        txt.textContent = tk.state === 'paused_auto_idle'
+          ? '检测到活跃操作已临时暂停接管，静默后自动恢复或立即手动恢复'
+          : '自动接管已暂停，所有客户端（含 Orca 与聊天测试）请求将被拦截';
+      }
+    }
+    const banner = document.getElementById('chatPausedBanner');
+    if (banner) {
+      banner.style.display = paused ? 'flex' : 'none';
+    }
+  }
+
+  async function chatResumeTakeover() {
+    try {
+      state.takeover = await callGo('ResumeTakeover');
+      renderTakeoverSection();
+      renderChatPausedBanner();
+      showToast('已恢复接管，可重新发送消息');
+    } catch (err) {
+      showToast('恢复接管失败：' + err);
+    }
+  }
+
+  async function chatCancelActive() {
+    if (!chatState.activeId) return;
+    await callGo('ChatCancelTurn', chatState.activeId).catch(() => {});
+    showToast('已请求停止当前回复');
+  }
+
+  function chatHandleKeydown(ev) {
+    if (ev.key === 'Enter' && !ev.shiftKey) {
+      ev.preventDefault();
+      chatSendOrCancel();
+    }
+  }
+
+  async function chatSendOrCancel() {
+    const curStream = chatGetStream(chatState.activeId);
+    if (curStream && curStream.sending) {
+      await callGo('ChatCancelTurn', chatState.activeId).catch(() => {});
+      return;
+    }
+    const input = document.getElementById('chatInput');
+    const text = input ? input.value.trim() : '';
+    const imgs = chatState.pendingImages.map(im => ({
+      mime_type: im.mime_type,
+      data_base64: im.data_base64,
+      name: im.name,
+    }));
+    if (!text && imgs.length === 0) return;
+
+    if (!chatState.activeId) {
+      await chatNewSession();
+      if (!chatState.activeId) return;
+    }
+    const sid = chatState.activeId;
+    if (input) {
+      input.value = '';
+      chatAutoResizeInput(input);
+    }
+    chatState.pendingImages = [];
+    chatRenderPasteStrip();
+
+    const st = chatEnsureStream(sid);
+    st.sending = true;
+    st.text = '';
+    st.thoughts = [];
+    st.tools = [];
+
+    const activeSess = chatState.sessions.find(s => s.id === sid);
+    if (activeSess) {
+      if (activeSess.title === '新对话') activeSess.title = text ? (text.length > 18 ? text.slice(0, 18) + '…' : text) : '图片消息';
+      activeSess.messages = (activeSess.messages || []).concat([{ role: 'user', text, images: imgs }]);
+    }
+    chatRender();
+
+    try {
+      const updated = await callGo('ChatSendPrompt', sid, text, imgs);
+      if (updated && updated.id) {
+        const idx = chatState.sessions.findIndex(s => s.id === updated.id);
+        if (idx >= 0) chatState.sessions[idx] = updated;
+      }
+    } catch (err) {
+      showToast(String(err || '发送失败，请稍后重试'));
+      await chatLoadSessions();
+    } finally {
+      delete chatState.streams[sid];
+      chatRender();
+    }
+  }
+
+  function renderChatStepsHTML(thoughts, isLive) {
+    if (!thoughts || thoughts.length === 0) return '';
+    const title = isLive
+      ? ('执行中（' + thoughts.length + ' 步）')
+      : ('执行步骤（' + thoughts.length + ' 步）');
+    const chevron = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>';
+    const doneRow = isLive ? '' : '<div class="chat-step-done">' + SVG_CHECK + '<span>完成</span></div>';
+    return '<details class="chat-steps"' + (isLive ? ' open' : '') + '>'
+      + '<summary><span>' + escHTML(title) + '</span>' + chevron + '</summary>'
+      + '<div class="chat-steps-list">'
+      + thoughts.map(t => '<div class="chat-step-line">' + escHTML(t) + '</div>').join('')
+      + doneRow
+      + '</div></details>';
+  }
+
+  function chatRender() {
+    const listEl = document.getElementById('chatSessionList');
+    const msgEl = document.getElementById('chatMessages');
+    const sendBtn = document.getElementById('btnChatSend');
+    if (!listEl || !msgEl) return;
+
+    const curStream = chatGetStream(chatState.activeId);
+    const curSending = !!(curStream && curStream.sending);
+
+    if (sendBtn) {
+      sendBtn.textContent = curSending ? '停止' : '发送';
+    }
+    renderChatPausedBanner();
+
+    if (chatState.sessions.length === 0) {
+      listEl.innerHTML = '<div style="padding:14px 8px;text-align:center;color:var(--text-tertiary);font-size:11px;">暂无对话</div>';
+    } else {
+      listEl.innerHTML = chatState.sessions.map(s => {
+        const st = chatGetStream(s.id);
+        const busyDot = (st && st.sending) ? '<span class="chat-sess-busy" title="执行中"></span>' : '';
+        return '<div class="chat-sess-item' + (s.id === chatState.activeId ? ' active' : '') + '" onclick="chatSelectSession(\'' + escHTML(s.id) + '\')">'
+          + busyDot
+          + '<span class="chat-sess-title">' + escHTML(s.title || '新对话') + '</span>'
+          + '<button class="chat-sess-del" title="删除对话" onclick="chatDeleteSession(event, \'' + escHTML(s.id) + '\')">'
+          + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+          + '</button></div>';
+      }).join('');
+    }
+
+    const active = chatState.sessions.find(s => s.id === chatState.activeId);
+    renderChatModelSelect(active);
+    const msgs = (active && active.messages) || [];
+    if (msgs.length === 0 && !curSending) {
+      msgEl.innerHTML = '<div class="chat-empty">发送消息或粘贴图片，测试本地对话链路（支持多会话并发）</div>';
+      return;
+    }
+
+    let html = msgs.map(m => {
+      let inner = '';
+      if (m.images && m.images.length > 0) {
+        inner += '<div class="chat-msg-imgs">' + m.images.map(im =>
+          '<img src="data:' + escHTML(im.mime_type || 'image/png') + ';base64,' + im.data_base64 + '" alt="img" />'
+        ).join('') + '</div>';
+      }
+      if (m.thoughts && m.thoughts.length > 0) {
+        inner += renderChatStepsHTML(m.thoughts, false);
+      }
+      if (m.tool_calls && m.tool_calls.length > 0) {
+        inner += '<div class="chat-tool-tags">' + m.tool_calls.map(tc =>
+          '<span class="chat-tool-tag">' + escHTML(tc.title || '工具调用') + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
+        ).join('') + '</div>';
+      }
+      if (m.text) inner += escHTML(m.text);
+      if (m.error) {
+        inner += '<div class="chat-err">' + escHTML(m.error);
+        if (m.error_code === 'accessibility_denied') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="switchPane(\'setup\'); runRecheck();">前往第 1 步重新授权</button></div>';
+        } else if (m.error_code === 'takeover_paused') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm btn-primary" onclick="chatResumeTakeover()">恢复接管</button></div>';
+        } else if (m.error_code === 'gemini_not_running') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="launchGeminiAndCheck()">打开 Gemini 应用</button></div>';
+        } else if (m.error_code === 'session_busy') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatCancelActive()">停止当前回复</button></div>';
+        } else if (m.error_code === 'disconnected') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatNewSession()">新建对话重试</button></div>';
+        }
+        inner += '</div>';
+      }
+      return '<div class="chat-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '">' + inner + '</div>';
+    }).join('');
+
+    if (curSending) {
+      let live = '';
+      if (curStream.thoughts.length > 0) {
+        live += renderChatStepsHTML(curStream.thoughts, true);
+      }
+      if (curStream.tools.length > 0) {
+        live += '<div class="chat-tool-tags">' + curStream.tools.map(tc =>
+          '<span class="chat-tool-tag">' + escHTML(tc.title || '工具调用') + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
+        ).join('') + '</div>';
+      }
+      live += curStream.text ? escHTML(curStream.text) : '<span style="color:var(--text-tertiary);">正在等待回复...</span>';
+      html += '<div class="chat-msg assistant">' + live + '</div>';
+    }
+    msgEl.innerHTML = html;
+    msgEl.scrollTop = msgEl.scrollHeight;
+  }
+
+  initThemeFollow();
+  window.addEventListener('DOMContentLoaded', () => {
+    if (window.mygo && typeof window.mygo.on === 'function') {
+      window.mygo.on('ax-granted', async () => {
+        stopAxPoll();
+        await runRecheck();
+        showToast('辅助功能授权成功，已自动返回配置窗口');
+      });
+      let lastFocusRecheckAt = 0;
+      window.mygo.on('window-focused', () => {
+        const now = Date.now();
+        if (now - lastFocusRecheckAt < 1500) return;
+        lastFocusRecheckAt = now;
+        runRecheck(true);
+      });
+      window.mygo.on('takeover-state', (snap) => {
+        if (!snap) return;
+        state.takeover = snap;
+        renderTakeoverSection();
+        renderChatPausedBanner();
+      });
+      window.mygo.on('chat-stream', (ev) => {
+        if (!ev || !ev.session_id) return;
+        const st = chatEnsureStream(ev.session_id);
+        if (ev.kind === 'chunk' && ev.text) {
+          st.text += ev.text;
+        } else if (ev.kind === 'thought' && ev.text) {
+          st.thoughts.push(ev.text);
+        } else if (ev.kind === 'tool_call' && ev.tool_call) {
+          st.tools.push(ev.tool_call);
+        }
+        if (ev.session_id === chatState.activeId) {
+          chatRender();
+        }
+      });
+    }
+    setTimeout(loadInitial, 60);
+  });
+</script>
+</body>
+</html>

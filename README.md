@@ -57,7 +57,7 @@ make install
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `GEMINI_DESKTOP_MODE` | `task` | Default mode: `task` or `ask` |
-| `GEMINI_DESKTOP_MODEL` | `gemini-auto` | Default model ID |
+| `GEMINI_DESKTOP_MODEL` | `gemini-4-neon` | Default model ID |
 | `GEMINI_DESKTOP_AUTO_APPROVE` | `1` | `1` to auto-click tool confirmation cards, `0` to disable |
 | `GEMINI_DESKTOP_HUB_DIR` | `~/.local/share/gemini-desktop-acp/workspace` | Dedicated directory for task handoff files (`result.md`, attachments, `prior_context.md`) |
 | `GEMINI_DESKTOP_PREFERRED_TOOL` | *(empty)* | Optional MCP tool mention (e.g. `@desktop-commander`) preferred for project-directory operations, with one automatic retry on disconnect |

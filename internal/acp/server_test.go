@@ -9,6 +9,7 @@ import (
 
 	"gemini-desktop-acp/internal/pool"
 	"gemini-desktop-acp/internal/runner"
+	"gemini-desktop-acp/internal/takeover"
 )
 
 type fakeTurnRunner struct {
@@ -119,5 +120,46 @@ func TestDynamicResolveModels(t *testing.T) {
 	// Default model "gemini-4-neon" was not in dynamic list, so it should fall back to first dynamic model.
 	if ss.Models.CurrentModelID != "gemini-4-carbon" {
 		t.Fatalf("expected CurrentModelID to fall back to gemini-4-carbon, got %s", ss.Models.CurrentModelID)
+	}
+}
+
+func TestSessionPromptRejectedWhileTakeoverPaused(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	fr := &fakeTurnRunner{resp: &runner.Response{Text: "ok"}}
+	var out bytes.Buffer
+	srv := NewServer(fr, st, &out, "gemini-4-neon", runner.ModeTask)
+	tk := takeover.NewController("", true, 5)
+	srv.Takeover = tk
+
+	res, err := srv.HandleRequest(context.Background(), "session/new", json.RawMessage(`{"cwd":"/tmp/demo"}`))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	ss := res.(SessionState)
+
+	// Pause takeover manually: new session/prompt MUST be rejected with exact Owner message.
+	tk.PauseManual("test pause")
+	promptParams, _ := json.Marshal(SessionPromptParams{
+		SessionID: ss.SessionID,
+		Prompt:    []PromptBlock{{Type: "text", Text: "hello"}},
+	})
+	_, err = srv.HandleRequest(context.Background(), "session/prompt", promptParams)
+	if err == nil {
+		t.Fatalf("expected session/prompt to be rejected while paused")
+	}
+	if err.Error() != takeover.PausedRejectMessage {
+		t.Fatalf("reject message = %q, want %q", err.Error(), takeover.PausedRejectMessage)
+	}
+
+	// Resume takeover: session/prompt succeeds and returns to IDLE afterwards.
+	tk.Resume()
+	if _, err := srv.HandleRequest(context.Background(), "session/prompt", promptParams); err != nil {
+		t.Fatalf("session/prompt after resume failed: %v", err)
+	}
+	if got := tk.Snapshot().State; got != takeover.StateIdle {
+		t.Fatalf("takeover state after turn end = %q, want idle", got)
 	}
 }

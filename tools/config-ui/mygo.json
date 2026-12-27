@@ -1,0 +1,11 @@
+{
+  "name": "GeminiACPConfig",
+  "displayName": "Gemini 配置",
+  "slug": "gemini-acp-config",
+  "identifier": "io.github.gemini-desktop-acp.config-ui",
+  "version": "0.1.0",
+  "out": "dist",
+  "macos": {
+    "minimumSystemVersion": "13.0"
+  }
+}

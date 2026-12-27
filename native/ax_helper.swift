@@ -1,6 +1,300 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
+import Darwin
 import Foundation
+
+// MARK: - Private SkyLight / CGS Space Bridge (Dynamic dlopen + Version Probe + Safe Fallback)
+
+final class SkyLightBridge {
+    static let shared = SkyLightBridge()
+
+    private typealias MainConnFn = @convention(c) () -> Int32
+    private typealias ActiveSpaceFn = @convention(c) (Int32) -> UInt64
+    private typealias CopyManagedSpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private typealias CopySpacesForWindowsFn = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    private typealias SpaceCreateFn = @convention(c) (Int32, Int32, CFDictionary?) -> UInt64
+    private typealias SpaceDestroyFn = @convention(c) (Int32, UInt64) -> Int32
+    private typealias MoveWindowsToSpaceFn = @convention(c) (Int32, CFArray, UInt64) -> Int32
+    private typealias AddWindowsToSpacesFn = @convention(c) (Int32, CFArray, CFArray) -> Int32
+
+    private let handle: UnsafeMutableRawPointer?
+    private let mainConnFn: MainConnFn?
+    private let activeSpaceFn: ActiveSpaceFn?
+    private let copyManagedSpacesFn: CopyManagedSpacesFn?
+    private let copySpacesForWindowsFn: CopySpacesForWindowsFn?
+    private let spaceCreateFn: SpaceCreateFn?
+    private let spaceDestroyFn: SpaceDestroyFn?
+    private let moveWindowsToSpaceFn: MoveWindowsToSpaceFn?
+    private let addWindowsToSpacesFn: AddWindowsToSpacesFn?
+
+    private init() {
+        let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+            ?? dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY)
+        self.handle = h
+        func resolve<T>(_ primary: String, _ fallback: String) -> T? {
+            guard let h = h else { return nil }
+            if let p = dlsym(h, primary) { return unsafeBitCast(p, to: T.self) }
+            if let p = dlsym(h, fallback) { return unsafeBitCast(p, to: T.self) }
+            return nil
+        }
+        self.mainConnFn = resolve("SLSMainConnectionID", "CGSMainConnectionID")
+        self.activeSpaceFn = resolve("SLSGetActiveSpace", "CGSGetActiveSpace")
+        self.copyManagedSpacesFn = resolve("SLSCopyManagedDisplaySpaces", "CGSCopyManagedDisplaySpaces")
+        self.copySpacesForWindowsFn = resolve("SLSCopySpacesForWindows", "CGSCopySpacesForWindows")
+        self.spaceCreateFn = resolve("SLSSpaceCreate", "CGSSpaceCreate")
+        self.spaceDestroyFn = resolve("SLSSpaceDestroy", "CGSSpaceDestroy")
+        self.moveWindowsToSpaceFn = resolve("SLSMoveWindowsToManagedSpace", "CGSMoveWindowsToManagedSpace")
+        self.addWindowsToSpacesFn = resolve("SLSAddWindowsToSpaces", "CGSAddWindowsToSpaces")
+    }
+
+    func macOSVersion() -> String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+
+    func connectionID() -> Int32 {
+        return mainConnFn?() ?? 0
+    }
+
+    func windowInfos(forPID pid: Int32) -> [[String: Any]] {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return list.filter { info in
+            let owner = (info[kCGWindowOwnerPID as String] as? Int32) ?? Int32((info[kCGWindowOwnerPID as String] as? Int) ?? 0)
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
+            return owner == pid && layer == 0
+        }
+    }
+
+    func windowIDs(forPID pid: Int32) -> [UInt32] {
+        return windowInfos(forPID: pid).compactMap { info in
+            if let n = info[kCGWindowNumber as String] as? UInt32 { return n }
+            if let n = info[kCGWindowNumber as String] as? Int { return UInt32(n) }
+            return nil
+        }
+    }
+
+    func mainWindowBounds(forPID pid: Int32) -> [String: Any]? {
+        var best: [String: Any]? = nil
+        var bestArea: Double = -1
+        for info in windowInfos(forPID: pid) {
+            guard let b = info[kCGWindowBounds as String] as? [String: Any] else { continue }
+            let x = (b["X"] as? Double) ?? 0
+            let y = (b["Y"] as? Double) ?? 0
+            let w = (b["Width"] as? Double) ?? 0
+            let h = (b["Height"] as? Double) ?? 0
+            if w < 100 || h < 80 { continue }
+            let area = w * h
+            if area > bestArea {
+                bestArea = area
+                let wid = (info[kCGWindowNumber as String] as? Int) ?? 0
+                best = [
+                    "window_id": wid,
+                    "x": Int(x),
+                    "y": Int(y),
+                    "width": Int(w),
+                    "height": Int(h)
+                ]
+            }
+        }
+        return best
+    }
+
+    func probe() -> [String: Any] {
+        let ver = macOSVersion()
+        let symbols: [String: Bool] = [
+            "SLSMainConnectionID": mainConnFn != nil,
+            "SLSGetActiveSpace": activeSpaceFn != nil,
+            "SLSCopyManagedDisplaySpaces": copyManagedSpacesFn != nil,
+            "SLSCopySpacesForWindows": copySpacesForWindowsFn != nil,
+            "SLSSpaceCreate": spaceCreateFn != nil,
+            "SLSSpaceDestroy": spaceDestroyFn != nil,
+            "SLSMoveWindowsToManagedSpace": moveWindowsToSpaceFn != nil,
+            "SLSAddWindowsToSpaces": addWindowsToSpacesFn != nil
+        ]
+        guard handle != nil else {
+            return [
+                "macos_version": ver,
+                "framework_loaded": false,
+                "symbols": symbols,
+                "connection_id": 0,
+                "active_space_id": 0,
+                "can_detect_same_space": false,
+                "can_create_space": false,
+                "can_move_window": false,
+                "degraded": true,
+                "degrade_reason": "SkyLight.framework unavailable"
+            ]
+        }
+
+        let cid = connectionID()
+        let activeSpace = (cid != 0) ? (activeSpaceFn?(cid) ?? 0) : 0
+        let canDetectSameSpace = (cid != 0 && activeSpace != 0 && copySpacesForWindowsFn != nil)
+
+        var canCreateSpace = false
+        var degradeReason = ""
+        if cid == 0 {
+            degradeReason = "WindowServer connection unavailable (SLSMainConnectionID=0)"
+        } else if let createFn = spaceCreateFn {
+            let sid = createFn(cid, 1, nil)
+            if sid != 0 {
+                canCreateSpace = true
+                _ = spaceDestroyFn?(cid, sid)
+            } else {
+                degradeReason = "SLSSpaceCreate returned 0 (SIP / missing Dock private entitlement on macOS \(ver))"
+            }
+        } else {
+            degradeReason = "SLSSpaceCreate symbol missing on macOS \(ver)"
+        }
+
+        let canMoveWindow = canCreateSpace && (moveWindowsToSpaceFn != nil || addWindowsToSpacesFn != nil)
+        let degraded = !canMoveWindow
+        if degraded && degradeReason.isEmpty {
+            degradeReason = "SLSMoveWindowsToManagedSpace unavailable on macOS \(ver)"
+        }
+
+        return [
+            "macos_version": ver,
+            "framework_loaded": true,
+            "symbols": symbols,
+            "connection_id": Int(cid),
+            "active_space_id": activeSpace,
+            "can_detect_same_space": canDetectSameSpace,
+            "can_create_space": canCreateSpace,
+            "can_move_window": canMoveWindow,
+            "degraded": degraded,
+            "degrade_reason": degradeReason
+        ]
+    }
+
+    func isPIDOnActiveSpace(_ pid: Int32) -> [String: Any] {
+        let cid = connectionID()
+        guard cid != 0, let activeFn = activeSpaceFn, let winSpacesFn = copySpacesForWindowsFn else {
+            return [
+                "supported": false,
+                "same_space": true, // Conservative fallback: protect user when Space query is unavailable
+                "active_space": 0,
+                "window_spaces": []
+            ]
+        }
+        let active = activeFn(cid)
+        let wids = windowIDs(forPID: pid)
+        if wids.isEmpty {
+            return [
+                "supported": true,
+                "same_space": false,
+                "active_space": active,
+                "window_spaces": []
+            ]
+        }
+        let cfWids = wids.map { NSNumber(value: $0) } as CFArray
+        var spaces: [UInt64] = []
+        if let raw = winSpacesFn(cid, 0x7, cfWids)?.takeRetainedValue() as? [NSNumber] {
+            spaces = raw.map { $0.uint64Value }
+        }
+        let same = spaces.contains(active)
+        return [
+            "supported": true,
+            "same_space": same,
+            "active_space": active,
+            "window_spaces": spaces
+        ]
+    }
+
+    func isolatePIDToDedicatedSpace(_ pid: Int32) -> [String: Any] {
+        let ver = macOSVersion()
+        let cid = connectionID()
+        guard cid != 0 else {
+            return [
+                "isolated": false,
+                "degraded": true,
+                "macos_version": ver,
+                "degrade_reason": "WindowServer connection unavailable (SLSMainConnectionID=0)"
+            ]
+        }
+        let wids = windowIDs(forPID: pid)
+        guard !wids.isEmpty else {
+            return [
+                "isolated": false,
+                "degraded": true,
+                "macos_version": ver,
+                "degrade_reason": "target PID \(pid) has no visible normal windows"
+            ]
+        }
+        guard let createFn = spaceCreateFn, let moveFn = moveWindowsToSpaceFn else {
+            return [
+                "isolated": false,
+                "degraded": true,
+                "macos_version": ver,
+                "degrade_reason": "SkyLight Space mutation symbols unavailable on macOS \(ver)"
+            ]
+        }
+        let activeSpace = activeSpaceFn?(cid) ?? 0
+        // Prefer an existing non-active user Space on the same display if present, else try SLSSpaceCreate.
+        var targetSpace: UInt64 = 0
+        if let displays = copyManagedSpacesFn?(cid)?.takeRetainedValue() as? [[String: Any]] {
+            for d in displays {
+                if let spaces = d["Spaces"] as? [[String: Any]] {
+                    for sp in spaces {
+                        let spType = (sp["type"] as? Int) ?? -1
+                        let sid = (sp["ManagedSpaceID"] as? UInt64) ?? UInt64((sp["ManagedSpaceID"] as? Int) ?? 0)
+                        if spType == 0 && sid != 0 && sid != activeSpace {
+                            targetSpace = sid
+                            break
+                        }
+                    }
+                }
+                if targetSpace != 0 { break }
+            }
+        }
+        if targetSpace == 0 {
+            targetSpace = createFn(cid, 1, nil)
+        }
+        guard targetSpace != 0 else {
+            return [
+                "isolated": false,
+                "degraded": true,
+                "macos_version": ver,
+                "degrade_reason": "SLSSpaceCreate returned 0 on macOS \(ver); degrade to Mission Control guide"
+            ]
+        }
+        let cfWids = wids.map { NSNumber(value: $0) } as CFArray
+        let rc = moveFn(cid, cfWids, targetSpace)
+        // Verify post-move space membership without activating the app.
+        var verified = false
+        if rc == 0, let winSpacesFn = copySpacesForWindowsFn,
+           let raw = winSpacesFn(cid, 0x7, cfWids)?.takeRetainedValue() as? [NSNumber] {
+            verified = raw.map { $0.uint64Value }.contains(targetSpace)
+        }
+        if !verified {
+            return [
+                "isolated": false,
+                "degraded": true,
+                "macos_version": ver,
+                "target_space": targetSpace,
+                "move_rc": Int(rc),
+                "degrade_reason": "SLSMoveWindowsToManagedSpace did not move window (rc=\(rc)) on macOS \(ver); degrade to Mission Control guide"
+            ]
+        }
+        return [
+            "isolated": true,
+            "degraded": false,
+            "macos_version": ver,
+            "target_space": targetSpace,
+            "active_space": activeSpace
+        ]
+    }
+
+    func userIdleSeconds() -> Double {
+        let secs = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
+        if secs.isNaN || secs.isInfinite || secs < 0 {
+            return 0
+        }
+        return secs
+    }
+}
 
 // Generic macOS Accessibility (AXUIElement) Executor.
 // App-agnostic low-level primitives exposed via:
@@ -94,10 +388,14 @@ func axParent(_ el: AXUIElement) -> AXUIElement? {
 func axWindows(_ axApp: AXUIElement) -> [AXUIElement] {
     var val: AnyObject?
     if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &val) == .success,
-       let wins = val as? [AXUIElement] {
+       let wins = val as? [AXUIElement], !wins.isEmpty {
         return wins
     }
     if AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &val) == .success,
+       let raw = val, CFGetTypeID(raw) == AXUIElementGetTypeID() {
+        return [unsafeBitCast(raw, to: AXUIElement.self)]
+    }
+    if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &val) == .success,
        let raw = val, CFGetTypeID(raw) == AXUIElementGetTypeID() {
         return [unsafeBitCast(raw, to: AXUIElement.self)]
     }
@@ -563,6 +861,33 @@ func handleRPC(id: Any?, method: String, params: [String: Any]) -> [String: Any]
             "text": copied
         ])
 
+    case "system.idle_time":
+        return rpcOK(id, ["idle_seconds": SkyLightBridge.shared.userIdleSeconds()])
+
+    case "space.probe":
+        return rpcOK(id, SkyLightBridge.shared.probe())
+
+    case "space.same_space":
+        guard let pidInt = params["pid"] as? Int, pidInt > 0 else {
+            return rpcErr(id, code: 2, error: "pid is required")
+        }
+        return rpcOK(id, SkyLightBridge.shared.isPIDOnActiveSpace(Int32(pidInt)))
+
+    case "space.isolate":
+        guard let pidInt = params["pid"] as? Int, pidInt > 0 else {
+            return rpcErr(id, code: 2, error: "pid is required")
+        }
+        return rpcOK(id, SkyLightBridge.shared.isolatePIDToDedicatedSpace(Int32(pidInt)))
+
+    case "app.window_bounds":
+        guard let pidInt = params["pid"] as? Int, pidInt > 0 else {
+            return rpcErr(id, code: 2, error: "pid is required")
+        }
+        if let b = SkyLightBridge.shared.mainWindowBounds(forPID: Int32(pidInt)) {
+            return rpcOK(id, ["found": true, "bounds": b])
+        }
+        return rpcOK(id, ["found": false])
+
     default:
         return rpcErr(id, code: 2, error: "unknown method: \(method)")
     }
@@ -675,7 +1000,22 @@ case "tree":
     writeJSONLine(["ok": true, "code": 0, "pid": Int(app.processIdentifier), "windows": wins.count, "lines": lines])
     exit(0)
 
+case "space-probe":
+    var res = SkyLightBridge.shared.probe()
+    res["ok"] = true
+    res["code"] = 0
+    writeJSONLine(res)
+    exit(0)
+
+case "idle-time":
+    writeJSONLine([
+        "ok": true,
+        "code": 0,
+        "idle_seconds": SkyLightBridge.shared.userIdleSeconds()
+    ])
+    exit(0)
+
 default:
-    writeJSONLine(["ok": false, "code": 2, "error": "unknown command: \(cmd). Use: serve | check | frontmost | tree"])
+    writeJSONLine(["ok": false, "code": 2, "error": "unknown command: \(cmd). Use: serve | check | frontmost | tree | space-probe | idle-time"])
     exit(1)
 }

@@ -1,0 +1,2128 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="aqua-light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gemini 桌面配置工具（方案 B）</title>
+<style>
+  /* ==========================================================================
+     DESIGN TOKENS — 4 Themes · Strict Alignment & Hierarchy
+     ========================================================================== */
+  :root {
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --fs-2xs: 10px;
+    --fs-xs: 11px;
+    --fs-sm: 12px;
+    --fs-base: 13px;
+    --fs-md: 14px;
+    --fs-lg: 15px;
+
+    --radius-win: 14px;
+    --radius-card: 10px;
+    --radius-sub: 8px;
+    --radius-nav: 8px;
+    --radius-btn: 7px;
+    --radius-input: 6px;
+    --radius-pill: 999px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --dur-fast: 140ms;
+    --dur-med: 220ms;
+
+    --win-w: 840px;
+    --win-h: 590px;
+    --sidebar-w: 212px;
+    --topbar-h: 48px;
+    --ctrl-h: 28px;
+  }
+
+  /* THEME 1: Aqua Light */
+  [data-theme="aqua-light"] {
+    --desk-bg: radial-gradient(circle at 18% 15%, #e5edf8 0%, #eff2f7 48%, #dde3ee 100%);
+    --win-bg: #f5f5f7;
+    --sidebar-bg: rgba(235, 237, 242, 0.90);
+    --sidebar-blur: 24px;
+    --main-bg: #f5f5f7;
+    --toolbar-bg: rgba(245, 245, 247, 0.88);
+    --card-bg: #ffffff;
+    --card-subtle: #f2f3f7;
+    --card-hover: #f8f9fb;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --border: rgba(0, 0, 0, 0.075);
+    --border-strong: rgba(0, 0, 0, 0.14);
+    --win-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.16), inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+    --shadow-win: 0 28px 72px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
+
+    --text-primary: #1d1d1f;
+    --text-secondary: #636366;
+    --text-tertiary: #8e8e93;
+
+    --accent: #007aff;
+    --accent-hover: #0066d6;
+    --accent-active: #0055b8;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --accent-ring: rgba(0, 122, 255, 0.28);
+    --brand-grad: linear-gradient(145deg, #2563eb 0%, #0ea5e9 100%);
+
+    --nav-hover: rgba(0, 0, 0, 0.055);
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #ffffff;
+    --nav-active-bar: transparent;
+
+    --ok: #248a3d;
+    --ok-dot: #28cd41;
+    --ok-soft: rgba(40, 205, 65, 0.13);
+    --ok-border: rgba(36, 138, 61, 0.24);
+    --warn: #b25000;
+    --warn-dot: #ff9500;
+    --warn-soft: rgba(255, 149, 0, 0.14);
+    --warn-border: rgba(178, 80, 0, 0.25);
+    --err: #c92a2a;
+    --err-dot: #ff3b30;
+    --err-soft: rgba(255, 59, 48, 0.12);
+    --err-border: rgba(201, 42, 42, 0.24);
+
+    --code-bg: #f1f3f8;
+    --input-bg: #ffffff;
+    --switch-off: rgba(120, 120, 128, 0.28);
+    --toast-bg: rgba(29, 29, 31, 0.94);
+    --toast-fg: #ffffff;
+    --modal-mask: rgba(15, 23, 42, 0.34);
+    --svg-surface: #ffffff;
+    --svg-surface-2: #eef1f6;
+  }
+
+  /* THEME 2: Obsidian Dark */
+  [data-theme="obsidian-dark"] {
+    --desk-bg: radial-gradient(circle at 22% 16%, #1e2436 0%, #141720 55%, #0e1016 100%);
+    --win-bg: #1c1c1e;
+    --sidebar-bg: rgba(32, 33, 38, 0.92);
+    --sidebar-blur: 24px;
+    --main-bg: #1c1c1e;
+    --toolbar-bg: rgba(28, 28, 30, 0.90);
+    --card-bg: #262629;
+    --card-subtle: #202023;
+    --card-hover: #2d2d31;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --win-rim: 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --shadow-win: 0 36px 88px rgba(0, 0, 0, 0.68), 0 8px 24px rgba(0, 0, 0, 0.4);
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.24);
+
+    --text-primary: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #787880;
+
+    --accent: #0a84ff;
+    --accent-hover: #3399ff;
+    --accent-active: #006ce0;
+    --accent-soft: rgba(10, 132, 255, 0.20);
+    --accent-ring: rgba(10, 132, 255, 0.36);
+    --brand-grad: linear-gradient(145deg, #2563eb 0%, #38bdf8 100%);
+
+    --nav-hover: rgba(255, 255, 255, 0.075);
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #ffffff;
+    --nav-active-bar: transparent;
+
+    --ok: #30d158;
+    --ok-dot: #30d158;
+    --ok-soft: rgba(48, 209, 88, 0.16);
+    --ok-border: rgba(48, 209, 88, 0.28);
+    --warn: #ffb340;
+    --warn-dot: #ff9f0a;
+    --warn-soft: rgba(255, 159, 10, 0.16);
+    --warn-border: rgba(255, 159, 10, 0.30);
+    --err: #ff6961;
+    --err-dot: #ff453a;
+    --err-soft: rgba(255, 69, 58, 0.16);
+    --err-border: rgba(255, 69, 58, 0.30);
+
+    --code-bg: #161618;
+    --input-bg: #1c1c1f;
+    --switch-off: rgba(120, 120, 128, 0.36);
+    --toast-bg: rgba(52, 52, 58, 0.96);
+    --toast-fg: #f5f5f7;
+    --modal-mask: rgba(0, 0, 0, 0.56);
+    --svg-surface: #2c2c30;
+    --svg-surface-2: #1f1f22;
+  }
+
+  /* THEME 3: Liquid Vibrancy */
+  [data-theme="vibrancy-glass"] {
+    --radius-win: 16px;
+    --radius-card: 12px;
+    --radius-nav: 10px;
+    --radius-btn: 8px;
+
+    --desk-bg:
+      radial-gradient(circle at 15% 20%, rgba(99, 102, 241, 0.34) 0%, transparent 45%),
+      radial-gradient(circle at 82% 18%, rgba(14, 165, 233, 0.30) 0%, transparent 46%),
+      radial-gradient(circle at 75% 85%, rgba(236, 72, 153, 0.22) 0%, transparent 48%),
+      linear-gradient(135deg, #dce6f9 0%, #ebe7f8 50%, #d8eef7 100%);
+    --win-bg: rgba(250, 252, 255, 0.62);
+    --sidebar-bg: rgba(255, 255, 255, 0.46);
+    --sidebar-blur: 32px;
+    --main-bg: rgba(248, 250, 255, 0.52);
+    --toolbar-bg: rgba(255, 255, 255, 0.46);
+    --card-bg: rgba(255, 255, 255, 0.78);
+    --card-subtle: rgba(241, 245, 255, 0.66);
+    --card-hover: rgba(255, 255, 255, 0.92);
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --border: rgba(79, 70, 229, 0.10);
+    --border-strong: rgba(79, 70, 229, 0.20);
+    --win-rim: 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    --shadow-win: 0 32px 84px rgba(30, 41, 82, 0.20), 0 8px 24px rgba(79, 70, 229, 0.10);
+    --shadow-card: 0 4px 16px rgba(30, 41, 82, 0.045);
+
+    --text-primary: #181a2a;
+    --text-secondary: #535870;
+    --text-tertiary: #7f859e;
+
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-active: #3730a3;
+    --accent-soft: rgba(79, 70, 229, 0.12);
+    --accent-ring: rgba(79, 70, 229, 0.28);
+    --brand-grad: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 100%);
+
+    --nav-hover: rgba(79, 70, 229, 0.08);
+    --nav-active-bg: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+    --nav-active-fg: #ffffff;
+    --nav-active-bar: transparent;
+
+    --ok: #15803d;
+    --ok-dot: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.14);
+    --ok-border: rgba(21, 128, 61, 0.24);
+    --warn: #b45309;
+    --warn-dot: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.15);
+    --warn-border: rgba(180, 83, 9, 0.25);
+    --err: #be123c;
+    --err-dot: #f43f5e;
+    --err-soft: rgba(244, 63, 94, 0.13);
+    --err-border: rgba(190, 18, 60, 0.24);
+
+    --code-bg: rgba(241, 245, 255, 0.86);
+    --input-bg: rgba(255, 255, 255, 0.90);
+    --switch-off: rgba(99, 102, 241, 0.22);
+    --toast-bg: rgba(24, 26, 42, 0.92);
+    --toast-fg: #ffffff;
+    --modal-mask: rgba(24, 26, 42, 0.32);
+    --svg-surface: rgba(255, 255, 255, 0.94);
+    --svg-surface-2: rgba(238, 242, 255, 0.86);
+  }
+
+  /* THEME 4: Nordic Ceramic */
+  [data-theme="nordic-slate"] {
+    --radius-win: 12px;
+    --radius-card: 8px;
+    --radius-nav: 6px;
+    --radius-btn: 6px;
+
+    --desk-bg: radial-gradient(circle at 25% 20%, #ebe6dc 0%, #e4dfd4 55%, #d9d3c6 100%);
+    --win-bg: #f6f4ef;
+    --sidebar-bg: #edeae2;
+    --sidebar-blur: 0px;
+    --main-bg: #f6f4ef;
+    --toolbar-bg: #f6f4ef;
+    --card-bg: #fcfbf8;
+    --card-subtle: #f1eee7;
+    --card-hover: #f7f5ef;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    --border: rgba(68, 60, 48, 0.10);
+    --border-strong: rgba(68, 60, 48, 0.18);
+    --win-rim: 0 0 0 1px rgba(68, 60, 48, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    --shadow-win: 0 28px 68px rgba(42, 36, 28, 0.17), 0 4px 16px rgba(42, 36, 28, 0.08);
+    --shadow-card: 0 1px 2px rgba(42, 36, 28, 0.04);
+
+    --text-primary: #201e1a;
+    --text-secondary: #5f5a51;
+    --text-tertiary: #8b8479;
+
+    --accent: #0f766e;
+    --accent-hover: #0d625c;
+    --accent-active: #115e59;
+    --accent-soft: rgba(15, 118, 110, 0.11);
+    --accent-ring: rgba(15, 118, 110, 0.28);
+    --brand-grad: linear-gradient(145deg, #0f766e 0%, #14b8a6 100%);
+
+    --nav-hover: rgba(68, 60, 48, 0.06);
+    --nav-active-bg: rgba(15, 118, 110, 0.12);
+    --nav-active-fg: #0b5c56;
+    --nav-active-bar: #0f766e;
+
+    --ok: #1b7a46;
+    --ok-dot: #22a05b;
+    --ok-soft: rgba(34, 160, 91, 0.12);
+    --ok-border: rgba(27, 122, 70, 0.24);
+    --warn: #a65200;
+    --warn-dot: #d97706;
+    --warn-soft: rgba(217, 119, 6, 0.13);
+    --warn-border: rgba(166, 82, 0, 0.25);
+    --err: #b82c2c;
+    --err-dot: #dc2626;
+    --err-soft: rgba(220, 38, 38, 0.11);
+    --err-border: rgba(184, 44, 44, 0.24);
+
+    --code-bg: #efece4;
+    --input-bg: #ffffff;
+    --switch-off: rgba(95, 90, 81, 0.26);
+    --toast-bg: #26231f;
+    --toast-fg: #faf8f4;
+    --modal-mask: rgba(32, 30, 26, 0.36);
+    --svg-surface: #fcfbf8;
+    --svg-surface-2: #ece8de;
+  }
+
+  /* ==========================================================================
+     RESET & STAGE
+     ========================================================================== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  svg { display: block; flex-shrink: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--desk-bg);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background 260ms var(--ease), color var(--dur-med) var(--ease);
+  }
+
+  /* External Stage Preview Bar */
+  .stage-bar {
+    width: var(--win-w);
+    max-width: 100%;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+  }
+  .stage-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .stage-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .theme-switcher,
+  .preset-group {
+    display: inline-flex;
+    align-items: center;
+    background: var(--card-subtle);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+    height: 28px;
+  }
+  .theme-btn,
+  .preset-btn {
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    padding: 0 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .theme-btn:hover,
+  .preset-btn:hover { color: var(--text-primary); }
+  .theme-btn.active,
+  .preset-btn.active {
+    background: var(--card-bg);
+    color: var(--text-primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09);
+  }
+  .theme-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    flex-shrink: 0;
+  }
+  .sw-light { background: linear-gradient(135deg, #ffffff 50%, #007aff 50%); }
+  .sw-dark { background: linear-gradient(135deg, #262629 50%, #0a84ff 50%); }
+  .sw-glass { background: linear-gradient(135deg, #a5b4fc 0%, #38bdf8 100%); }
+  .sw-nordic { background: linear-gradient(135deg, #edeae2 50%, #0f766e 50%); }
+
+  /* ==========================================================================
+     MACOS DESKTOP WINDOW (840 x 590)
+     ========================================================================== */
+  .mac-window {
+    width: var(--win-w);
+    max-width: 100%;
+    height: var(--win-h);
+    border-radius: var(--radius-win);
+    box-shadow: var(--shadow-win), var(--win-rim);
+    background: var(--win-bg);
+    backdrop-filter: blur(var(--sidebar-blur)) saturate(165%);
+    -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(165%);
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    overflow: hidden;
+    position: relative;
+    transition: background 240ms var(--ease), border-radius 240ms var(--ease), box-shadow 240ms var(--ease);
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--sidebar-bg);
+    backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
+    -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    min-height: 0;
+  }
+  .sb-titlebar {
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    flex-shrink: 0;
+  }
+  .traffic-lights {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tl {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: filter var(--dur-fast) var(--ease);
+  }
+  .tl svg { opacity: 0; transition: opacity 100ms ease; pointer-events: none; }
+  .traffic-lights:hover .tl svg { opacity: 1; }
+  .tl-r { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16); color: #4d0000; }
+  .tl-y { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16); color: #663d00; }
+  .tl-g { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16); color: #004d0a; }
+  .tl:active { filter: brightness(0.86); }
+
+  .sb-brand {
+    padding: 2px 14px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--brand-grad);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .brand-name {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .nav-list {
+    padding: 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-y: auto;
+  }
+  .nav-item {
+    position: relative;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    border-radius: var(--radius-nav);
+    border: none;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    font-family: inherit;
+    font-size: var(--fs-base);
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .nav-item::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .nav-item:hover { background: var(--nav-hover); }
+  .nav-item:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+  .nav-item.active {
+    background: var(--nav-active-bg);
+    color: var(--nav-active-fg);
+    font-weight: 600;
+  }
+  .nav-item.active::before { background: var(--nav-active-bar); }
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .nav-icon {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.78;
+    flex-shrink: 0;
+  }
+  .nav-item.active .nav-icon { opacity: 1; }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: background var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease);
+  }
+  .dot-ok { background: var(--ok-dot); box-shadow: 0 0 0 2px var(--ok-soft); }
+  .dot-warn { background: var(--warn-dot); box-shadow: 0 0 0 2px var(--warn-soft); }
+  .dot-err { background: var(--err-dot); box-shadow: 0 0 0 2px var(--err-soft); }
+  .nav-item.active .dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.88); }
+  [data-theme="nordic-slate"] .nav-item.active .dot { box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16); }
+
+  /* Sidebar Footer */
+  .sb-footer {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .sb-disposable-note {
+    font-size: var(--fs-2xs);
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+
+  /* Main Pane */
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--main-bg);
+  }
+  .toolbar {
+    height: var(--topbar-h);
+    background: var(--toolbar-bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    flex-shrink: 0;
+    gap: 12px;
+  }
+  .toolbar-title {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pane-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px 20px;
+    min-height: 0;
+  }
+  .pane-scroll::-webkit-scrollbar { width: 7px; }
+  .pane-scroll::-webkit-scrollbar-track { background: transparent; }
+  .pane-scroll::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.24);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .pane-scroll::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.42); background-clip: padding-box; }
+
+  .pane { display: none; }
+  .pane.active { display: block; animation: paneFade 160ms var(--ease); }
+  @keyframes paneFade {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ==========================================================================
+     COMPONENTS — Strict Grid Alignment & 3-Tier Visual Hierarchy
+     ========================================================================== */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+  }
+  .kpi-val {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    line-height: 1.25;
+  }
+
+  /* Health Bar */
+  .health-strip {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .health-info { flex: 1; min-width: 0; }
+  .health-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    margin-bottom: 7px;
+  }
+  .health-count {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .health-bar-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--card-subtle);
+    overflow: hidden;
+  }
+  .health-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ok-dot);
+    transition: width 300ms var(--ease), background 220ms var(--ease);
+  }
+  .health-bar-fill.has-err { background: var(--err-dot); }
+  .health-bar-fill.has-warn { background: var(--warn-dot); }
+
+  /* Group Headers & Collapse */
+  .group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 14px 2px 6px;
+  }
+  .group-header:first-child { margin-top: 0; }
+  .group-label {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
+  }
+  .group-toggle {
+    width: 100%;
+    height: 32px;
+    border: none;
+    background: transparent;
+    padding: 0 2px;
+    margin: 6px 0 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-family: inherit;
+    color: var(--text-secondary);
+    border-radius: 6px;
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .group-toggle:hover { color: var(--text-primary); }
+  .group-toggle-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+  .group-toggle:hover .group-toggle-action { color: var(--text-primary); }
+  .chev { transition: transform var(--dur-med) var(--ease); }
+  .chev.open { transform: rotate(180deg); }
+
+  /* Grouped Cards & Aligned Rows */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card), var(--card-highlight);
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .row {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .row:last-child { border-bottom: none; }
+  .row-interactive:hover { background: var(--card-hover); }
+  .row-subtle { background: var(--card-subtle); }
+  .row-main { min-width: 0; flex: 1; }
+  .row-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .row-title {
+    font-size: var(--fs-base);
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.35;
+  }
+  .row-sub {
+    font-size: var(--fs-xs);
+    color: var(--text-secondary);
+    margin-top: 2px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .mono { font-family: var(--font-mono); }
+
+  /* Badges */
+  .badge {
+    height: 22px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .badge-ok { background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok-border); }
+  .badge-warn { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-border); }
+  .badge-err { background: var(--err-soft); color: var(--err); border: 1px solid var(--err-border); }
+
+  .spin { animation: spin360 1s linear infinite; }
+  @keyframes spin360 { to { transform: rotate(360deg); } }
+
+  /* 3-Tier Button System: Primary (Solid) > Secondary (Subtle Border) > Ghost (Text) */
+  .btn {
+    height: var(--ctrl-h);
+    border: 1px solid var(--border-strong);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    border-radius: var(--radius-btn);
+    padding: 0 11px;
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+    transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform 80ms ease;
+  }
+  .btn:hover:not(:disabled) { background: var(--card-subtle); }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: transparent;
+    font-weight: 600;
+    box-shadow: 0 1px 3px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-primary:active:not(:disabled) { background: var(--accent-active); }
+
+  .btn-danger {
+    background: var(--err-soft);
+    color: var(--err);
+    border-color: var(--err-border);
+  }
+  .btn-danger:hover:not(:disabled) { background: var(--err); color: #ffffff; border-color: transparent; }
+
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--text-secondary);
+    padding: 0 8px;
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--nav-hover); color: var(--text-primary); }
+  .btn-xs { height: 24px; padding: 0 7px; font-size: var(--fs-2xs); }
+
+  /* Switch */
+  .switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    border: none;
+    background: var(--switch-off);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 180ms var(--ease);
+  }
+  .switch:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+  .switch.on { background: var(--ok-dot); }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+    transition: transform 180ms var(--ease);
+  }
+  .switch.on::after { transform: translateX(16px); }
+
+  /* Segmented Control */
+  .seg {
+    height: var(--ctrl-h);
+    display: inline-flex;
+    align-items: center;
+    background: var(--card-subtle);
+    padding: 2px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--border);
+    gap: 2px;
+  }
+  .seg button {
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    padding: 0 11px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--dur-fast) var(--ease);
+  }
+  .seg button:hover { color: var(--text-primary); }
+  .seg button.active {
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09);
+  }
+
+  /* Uniform Aligned Inputs & Selects */
+  select, input[type="text"], input[type="number"] {
+    height: var(--ctrl-h);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-input);
+    padding: 0 9px;
+    font-family: inherit;
+    font-size: var(--fs-sm);
+    outline: none;
+    transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  }
+  .cfg-text { width: 224px; font-family: var(--font-mono); font-size: var(--fs-xs); }
+  .cfg-num { width: 84px; font-family: var(--font-mono); font-size: var(--fs-xs); text-align: right; }
+  .cfg-sel { width: 176px; }
+  select:hover, input[type="text"]:hover, input[type="number"]:hover { border-color: var(--text-tertiary); }
+  select:focus, input[type="text"]:focus, input[type="number"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2.5px var(--accent-ring);
+  }
+
+  /* Accessibility Drag Schematic & Single-Line 3 Steps */
+  .drag-schematic {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card-subtle);
+  }
+  .drag-svg-wrap {
+    width: 100%;
+    border-radius: var(--radius-sub);
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    padding: 8px 10px;
+    overflow: hidden;
+  }
+  .guide-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .guide-step {
+    background: var(--card-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sub);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+  }
+  .guide-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .guide-line {
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Polling Bar */
+  .poll-strip {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--warn-soft);
+    border-bottom: 1px solid var(--warn-border);
+    font-size: var(--fs-xs);
+    color: var(--warn);
+  }
+  .poll-strip.show { display: flex; }
+
+  /* Local Tool Progress & Fallback */
+  .mcp-flow {
+    display: none;
+    padding: 12px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--card-bg);
+  }
+  .mcp-flow.show { display: block; }
+  .mcp-step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .mcp-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+  }
+  .mcp-step.done { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-border); }
+  .mcp-step.running { color: var(--accent); background: var(--accent-soft); border-color: var(--border-strong); font-weight: 500; }
+  .mcp-step.failed { color: var(--err); background: var(--err-soft); border-color: var(--err-border); font-weight: 500; }
+  .mcp-step.pending { color: var(--text-tertiary); background: var(--card-subtle); }
+
+  .fallback-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sub);
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-border);
+  }
+  .fallback-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--warn);
+    margin-bottom: 4px;
+  }
+  .fallback-desc { font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: 8px; }
+
+  /* Status Banner */
+  .status-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sub);
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+  }
+  .status-banner.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .status-banner.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .status-banner.err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+
+  .hint-note {
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    padding: 2px 4px;
+    line-height: 1.45;
+  }
+
+  /* Code Block */
+  .code-block {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sub);
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    color: var(--text-primary);
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    bottom: 16px;
+    right: 18px;
+    background: var(--toast-bg);
+    color: var(--toast-fg);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    padding: 8px 13px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    z-index: 40;
+    max-width: 420px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Disclaimer Modal */
+  .modal-mask {
+    position: absolute;
+    inset: 0;
+    background: var(--modal-mask);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal-mask.open { display: flex; animation: maskIn 150ms var(--ease); }
+  @keyframes maskIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .modal-box {
+    width: 432px;
+    max-width: 100%;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
+    overflow: hidden;
+    animation: modalPop 170ms var(--ease);
+  }
+  @keyframes modalPop {
+    from { opacity: 0; transform: scale(0.96) translateY(4px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .modal-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-md);
+    font-weight: 600;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    font-size: var(--fs-sm);
+    line-height: 1.52;
+    color: var(--text-primary);
+  }
+  .risk-list {
+    margin: 8px 0 12px 17px;
+    color: var(--text-secondary);
+  }
+  .risk-list li { margin-bottom: 4px; }
+  .risk-list strong { color: var(--text-primary); }
+  .consent-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sub);
+    background: var(--err-soft);
+    border: 1px solid var(--err-border);
+    cursor: pointer;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  .consent-label input {
+    accent-color: var(--err);
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+  .modal-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    background: var(--card-subtle);
+  }
+
+  .check-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--fs-xs);
+    color: var(--text-tertiary);
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-inline input { accent-color: var(--accent); }
+  .dirty-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ffffff;
+    display: none;
+  }
+  .btn-primary.dirty .dirty-dot { display: inline-block; }
+</style>
+</head>
+<body>
+
+<!-- External Preview Control Bar -->
+<div class="stage-bar" role="region" aria-label="主题与状态切换">
+  <div class="stage-bar-left">方案 B · 主题预览</div>
+  <div class="stage-controls">
+    <div class="theme-switcher" role="group" aria-label="切换视觉主题">
+      <button class="theme-btn active" data-theme-pick="aqua-light" onclick="setTheme('aqua-light')">
+        <span class="theme-swatch sw-light"></span>晴空浅色
+      </button>
+      <button class="theme-btn" data-theme-pick="obsidian-dark" onclick="setTheme('obsidian-dark')">
+        <span class="theme-swatch sw-dark"></span>曜石深色
+      </button>
+      <button class="theme-btn" data-theme-pick="vibrancy-glass" onclick="setTheme('vibrancy-glass')">
+        <span class="theme-swatch sw-glass"></span>液态毛玻璃
+      </button>
+      <button class="theme-btn" data-theme-pick="nordic-slate" onclick="setTheme('nordic-slate')">
+        <span class="theme-swatch sw-nordic"></span>暖瓷翠影
+      </button>
+    </div>
+    <div class="preset-group" role="group" aria-label="状态预设">
+      <button class="preset-btn active" id="pInit" onclick="setPreset('init')">待授权</button>
+      <button class="preset-btn" id="pReady" onclick="setPreset('ready')">已就绪</button>
+    </div>
+  </div>
+</div>
+
+<!-- Simulated macOS Window (840 x 590) -->
+<div class="mac-window" id="macWindow" role="application" aria-label="Gemini 桌面配置工具">
+  <aside class="sidebar">
+    <div class="sb-titlebar">
+      <div class="traffic-lights" aria-label="窗口控制">
+        <button class="tl tl-r" title="关闭窗口即退出" onclick="triggerExit()">
+          <svg width="6" height="6" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l5 5M6.5 1.5l-5 5"/></svg>
+        </button>
+        <button class="tl tl-y" title="最小化" onclick="showToast('已最小化窗口')">
+          <svg width="6" height="6" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4h5"/></svg>
+        </button>
+        <button class="tl tl-g" title="紧凑窗口尺寸" onclick="showToast('固定紧凑窗口（840×590）')">
+          <svg width="6" height="6" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 5.5V2h3.5M6 2.5V6H2.5"/></svg>
+        </button>
+      </div>
+      <button class="btn btn-ghost btn-xs" title="切换外观主题" onclick="cycleTheme()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.6-10-8.6z"/></svg>
+        <span id="sbThemeName">浅色</span>
+      </button>
+    </div>
+
+    <div class="sb-brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.9 9.1L22 12L14.9 14.9L12 22L9.1 14.9L2 12L9.1 9.1L12 2Z"/></svg>
+      </div>
+      <div class="brand-name">Gemini 配置</div>
+    </div>
+
+    <nav class="nav-list" aria-label="主导航">
+      <button class="nav-item active" data-pane="overview" onclick="switchPane('overview', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+          状态总览
+        </span>
+        <span class="dot dot-err" id="dot-overview"></span>
+      </button>
+
+      <button class="nav-item" data-pane="ax" onclick="switchPane('ax', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+          权限与工具
+        </span>
+        <span class="dot dot-err" id="dot-ax"></span>
+      </button>
+
+      <button class="nav-item" data-pane="config" onclick="switchPane('config', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+          偏好设置
+        </span>
+        <span class="dot dot-ok" id="dot-config"></span>
+      </button>
+
+      <button class="nav-item" data-pane="clients" onclick="switchPane('clients', this)">
+        <span class="nav-left">
+          <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+          客户端接入
+        </span>
+        <span class="dot dot-warn" id="dot-clients"></span>
+      </button>
+    </nav>
+
+    <div class="sb-footer">
+      <span class="sb-disposable-note">关闭即退出 · 不驻留</span>
+      <button class="btn btn-ghost btn-xs" onclick="triggerExit()">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        退出
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <h1 class="toolbar-title" id="toolbarTitle">状态总览</h1>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" id="toolbarReset" style="display:none;" onclick="resetConfig()">恢复默认</button>
+        <button class="btn" onclick="runRecheck()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          重新检查
+        </button>
+        <button class="btn btn-primary" id="toolbarSave" style="display:none;" onclick="saveConfig()">
+          <span class="dirty-dot"></span>
+          保存更改
+        </button>
+      </div>
+    </header>
+
+    <div class="pane-scroll">
+      <!-- PANE 1: 状态总览 -->
+      <section class="pane active" id="pane-overview">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span>系统权限</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <div class="kpi-val" id="kpiAx"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span>Gemini 应用</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>
+            </div>
+            <div class="kpi-val"><span class="dot dot-ok"></span>运行中</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span>Orca 接入</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <div class="kpi-val" id="kpiOrca"></div>
+          </div>
+        </div>
+
+        <div class="health-strip">
+          <div class="health-info">
+            <div class="health-top">
+              <span id="healthTitle">还差 1 项：需开启辅助功能权限</span>
+              <span class="health-count" id="healthCount">5/7</span>
+            </div>
+            <div class="health-bar-track">
+              <div class="health-bar-fill" id="healthBarFill" style="width:71%;"></div>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="healthPrimaryBtn" onclick="jumpToNextFix()">去开启</button>
+        </div>
+
+        <div class="group-header">
+          <span class="group-label">检查清单</span>
+        </div>
+        <div class="card" id="overviewList"></div>
+      </section>
+
+      <!-- PANE 2: 权限与工具 -->
+      <section class="pane" id="pane-ax">
+        <div class="group-header">
+          <span class="group-label">系统辅助功能权限</span>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">授权辅助组件</div>
+              <div class="row-sub mono">~/.local/share/gemini-desktop-acp/gemini-ax-helper</div>
+            </div>
+            <span id="axStatePill" class="badge badge-err">未授权</span>
+          </div>
+
+          <div class="poll-strip" id="axPollStrip">
+            <span style="display:inline-flex; align-items:center; gap:7px;">
+              <svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              <span>正在自动检测授权状态...</span>
+            </span>
+            <button class="btn btn-ghost btn-xs" onclick="stopAxPoll()">停止</button>
+          </div>
+
+          <div class="drag-schematic">
+            <div class="drag-svg-wrap">
+              <svg viewBox="0 0 540 94" width="100%" height="92" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="从访达拖入辅助组件至系统设置并开启开关">
+                <rect x="6" y="6" width="212" height="82" rx="8" fill="var(--svg-surface)" stroke="var(--border-strong)" stroke-width="1"/>
+                <rect x="6" y="6" width="212" height="22" rx="8" fill="var(--svg-surface-2)"/>
+                <rect x="6" y="20" width="212" height="8" fill="var(--svg-surface-2)"/>
+                <circle cx="18" cy="17" r="3" fill="#ff5f57"/>
+                <circle cx="28" cy="17" r="3" fill="#febc2e"/>
+                <circle cx="38" cy="17" r="3" fill="#28c840"/>
+                <text x="52" y="20.5" font-size="9.5" font-weight="600" fill="var(--text-secondary)" font-family="-apple-system, sans-serif">访达</text>
+                <rect x="16" y="40" width="192" height="32" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+                <rect x="24" y="47" width="18" height="18" rx="4" fill="var(--accent)"/>
+                <path d="M29 54l3 3-3 3M34 60h4" stroke="#ffffff" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="50" y="59.5" font-size="10.5" font-weight="600" fill="var(--text-primary)" font-family="SF Mono, Menlo, monospace">gemini-ax-helper</text>
+
+                <path d="M214 56 C 250 32, 276 32, 314 52" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="4 3"/>
+                <polygon points="318,54 309,48 311,57" fill="var(--accent)"/>
+                <rect x="243" y="58" width="48" height="18" rx="9" fill="var(--accent)"/>
+                <text x="267" y="70" text-anchor="middle" font-size="9" font-weight="600" fill="#ffffff" font-family="-apple-system, sans-serif">拖入</text>
+
+                <rect x="322" y="6" width="212" height="82" rx="8" fill="var(--svg-surface)" stroke="var(--border-strong)" stroke-width="1"/>
+                <rect x="322" y="6" width="212" height="22" rx="8" fill="var(--svg-surface-2)"/>
+                <rect x="322" y="20" width="212" height="8" fill="var(--svg-surface-2)"/>
+                <circle cx="334" cy="17" r="3" fill="#ff5f57"/>
+                <circle cx="344" cy="17" r="3" fill="#febc2e"/>
+                <circle cx="354" cy="17" r="3" fill="#28c840"/>
+                <text x="368" y="20.5" font-size="9.5" font-weight="600" fill="var(--text-secondary)" font-family="-apple-system, sans-serif">系统设置 · 辅助功能</text>
+                <rect x="332" y="40" width="192" height="32" rx="6" fill="var(--ok-soft)" stroke="var(--ok-border)" stroke-width="1"/>
+                <text x="342" y="59.5" font-size="10.5" font-weight="600" fill="var(--text-primary)" font-family="SF Mono, Menlo, monospace">gemini-ax-helper</text>
+                <rect x="488" y="48" width="28" height="16" rx="8" fill="var(--ok-dot)"/>
+                <circle cx="508" cy="56" r="6" fill="#ffffff"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="guide-steps">
+            <div class="guide-step">
+              <span class="guide-num">1</span>
+              <span class="guide-line">打开「辅助功能」设置</span>
+            </div>
+            <div class="guide-step">
+              <span class="guide-num">2</span>
+              <span class="guide-line">从访达拖入辅助组件</span>
+            </div>
+            <div class="guide-step">
+              <span class="guide-num">3</span>
+              <span class="guide-line">打开开关自动完成检测</span>
+            </div>
+          </div>
+
+          <div class="row row-subtle">
+            <div class="row-right">
+              <button class="btn btn-primary" onclick="startAxPoll()">打开系统设置</button>
+              <button class="btn" onclick="showToast('已在访达中定位组件文件')">在访达中显示</button>
+              <button class="btn btn-ghost" onclick="showToast('已复制组件路径')">复制路径</button>
+            </div>
+            <div class="row-right">
+              <button class="btn" onclick="startAxPoll()">立即复查</button>
+              <button class="btn btn-ghost" onclick="toggleAx()">模拟切换</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-header">
+          <span class="group-label">免授权本地工具</span>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">本地文件与终端工具</div>
+              <div class="row-sub">免除逐目录弹窗授权，启用前需确认风险提示</div>
+            </div>
+            <span id="mcpBadge" class="badge badge-warn">未启用</span>
+          </div>
+          <div class="row row-subtle">
+            <label class="check-inline">
+              <input type="checkbox" id="simAxFail" /> 模拟自动配置超时
+            </label>
+            <button class="btn btn-primary" id="btnMcp" onclick="openMcpModal()">一键启用</button>
+          </div>
+          <div class="mcp-flow" id="mcpFlow"></div>
+        </div>
+
+        <div class="hint-note">若开关已开启仍提示未授权，请先在列表中选中旧条目点「-」移除，再重新拖入。</div>
+      </section>
+
+      <!-- PANE 3: 偏好设置（6 常用 + 8 高级折叠） -->
+      <section class="pane" id="pane-config">
+        <div class="group-header">
+          <span class="group-label">常用设置</span>
+        </div>
+        <div class="card">
+          <div class="row" title="GEMINI_DESKTOP_MODE">
+            <div class="row-main"><div class="row-title">默认模式</div></div>
+            <div class="seg" data-cfg="mode">
+              <button class="active" onclick="pickSeg(this)">任务</button>
+              <button onclick="pickSeg(this)">问答</button>
+            </div>
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_MODEL">
+            <div class="row-main"><div class="row-title">默认模型</div></div>
+            <select class="cfg-sel" id="cfgModel" onchange="markDirty()">
+              <option value="gemini-4-neon" selected>gemini-4-neon</option>
+              <option value="gemini-4-carbon">gemini-4-carbon</option>
+              <option value="gemini-4-helium">gemini-4-helium</option>
+              <option value="gemini-auto">gemini-auto</option>
+            </select>
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_AUTO_APPROVE">
+            <div class="row-main"><div class="row-title">自动确认操作</div></div>
+            <button class="switch on" id="cfgApprove" role="switch" aria-checked="true" onclick="toggleSwitch(this)"></button>
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_PREFERRED_TOOL">
+            <div class="row-main"><div class="row-title">优先本地工具</div></div>
+            <input type="text" class="cfg-text" id="cfgPreferredTool" value="@gemini-local-mcp" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_PROMPT_LANG">
+            <div class="row-main"><div class="row-title">提示语言</div></div>
+            <div class="seg" data-cfg="lang">
+              <button class="active" onclick="pickSeg(this)">自动</button>
+              <button onclick="pickSeg(this)">中文</button>
+              <button onclick="pickSeg(this)">EN</button>
+            </div>
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_HUB_DIR">
+            <div class="row-main"><div class="row-title">共享工作目录</div></div>
+            <input type="text" class="cfg-text" id="cfgHubDir" value="~/.local/share/gemini-desktop-acp/workspace" oninput="markDirty()" />
+          </div>
+        </div>
+
+        <button class="group-toggle" id="advToggleBtn" onclick="toggleAdv()" aria-expanded="false">
+          <span class="group-label">高级设置（8 项）</span>
+          <span class="group-toggle-action">
+            <span id="advLabel">展开</span>
+            <svg class="chev" id="advChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </button>
+
+        <div class="card" id="advCard" style="display:none;">
+          <div class="row" title="GEMINI_DESKTOP_MAX_CONCURRENCY">
+            <div class="row-main"><div class="row-title">最大并发数</div></div>
+            <input type="number" class="cfg-num" id="cfgMaxConc" value="3" min="1" max="10" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS">
+            <div class="row-main"><div class="row-title">操作间隔 (ms)</div></div>
+            <input type="number" class="cfg-num" id="cfgCooldown" value="2500" step="100" min="500" max="10000" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_BG_INSPECT_SEC">
+            <div class="row-main"><div class="row-title">状态检查间隔 (秒)</div></div>
+            <input type="number" class="cfg-num" id="cfgBgSec" value="18" min="5" max="120" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_STATE_DIR">
+            <div class="row-main"><div class="row-title">状态存储目录</div></div>
+            <input type="text" class="cfg-text" id="cfgStateDir" value="~/.local/share/gemini-desktop-acp/state" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_LAUNCH_APP">
+            <div class="row-main"><div class="row-title">Gemini 应用路径</div></div>
+            <input type="text" class="cfg-text" id="cfgLaunchApp" value="/Applications/Gemini.app" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_BUNDLE_MATCH">
+            <div class="row-main"><div class="row-title">多窗口匹配关键字</div></div>
+            <input type="text" class="cfg-text" id="cfgBundleMatch" value="/Veneer/" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_AX_HELPER">
+            <div class="row-main"><div class="row-title">辅助组件路径</div></div>
+            <input type="text" class="cfg-text" id="cfgAxHelper" value="~/.local/share/gemini-desktop-acp/gemini-ax-helper" oninput="markDirty()" />
+          </div>
+          <div class="row" title="GEMINI_DESKTOP_ACP_BIN">
+            <div class="row-main"><div class="row-title">主程序路径</div></div>
+            <input type="text" class="cfg-text" id="cfgAcpBin" value="~/.local/bin/gemini-desktop-acp" oninput="markDirty()" />
+          </div>
+        </div>
+      </section>
+
+      <!-- PANE 4: 客户端接入 -->
+      <section class="pane" id="pane-clients">
+        <div class="group-header">
+          <span class="group-label">Orca 接入</span>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-main"><div class="row-title">目标位置</div></div>
+            <select class="cfg-sel" id="orcaSlot" onchange="updateOrcaSlotLabel()">
+              <option value="gemini" selected>gemini</option>
+              <option value="grok">grok</option>
+              <option value="kiro">kiro</option>
+            </select>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">连接组件检查</div></div>
+            <span class="badge badge-ok">正常</span>
+          </div>
+          <div class="row">
+            <div class="row-main"><div class="row-title">模拟 Orca 运行中</div></div>
+            <button class="switch" id="swOrcaRun" role="switch" aria-checked="false" onclick="toggleOrcaRun(this)"></button>
+          </div>
+          <div class="row row-subtle" style="display:block;">
+            <div class="status-banner" id="orcaBanner" style="margin-bottom:10px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span id="orcaBannerText">写入前自动备份原配置，失败时自动恢复。</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <button class="btn btn-ghost" onclick="simOrcaFail()">模拟失败回滚</button>
+              <div class="row-right">
+                <button class="btn" id="btnCopyOrca" onclick="showToast('已复制配置命令')">复制命令</button>
+                <button class="btn btn-primary" id="btnApplyOrca" onclick="applyOrca()">一键配置 Orca</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-header">
+          <span class="group-label">其他客户端配置</span>
+        </div>
+        <div class="card" style="padding:12px 14px;">
+          <div class="code-block">{
+  "agent_servers": {
+    "gemini-desktop": {
+      "command": "/Users/&lt;user&gt;/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh",
+      "env": {
+        "GEMINI_DESKTOP_PREFERRED_TOOL": "@gemini-local-mcp"
+      }
+    }
+  }
+}</div>
+          <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+            <span class="hint-note" style="padding:0;">适用于 Zed 等支持自定义配置的外部工具</span>
+            <button class="btn" onclick="showToast('已复制配置片段')">复制配置</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+    <span id="toastMsg"></span>
+  </div>
+
+  <!-- Disclaimer Modal (Concise Risk Notice) -->
+  <div class="modal-mask" id="mcpModal" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+    <div class="modal-box">
+      <div class="modal-head" id="mcpModalTitle">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--err-dot)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        高权限风险提示
+      </div>
+      <div class="modal-body">
+        <p>启用后将跳过逐目录授权，允许模型直接读写本机文件并执行终端命令：</p>
+        <ul class="risk-list">
+          <li><strong>文件风险</strong>：可能误删、覆盖或损坏本地文件与代码；</li>
+          <li><strong>系统风险</strong>：可能执行不可逆命令或影响本地运行环境；</li>
+          <li><strong>隐私风险</strong>：可能读取本机敏感目录、密钥或私密信息。</li>
+        </ul>
+        <label class="consent-label">
+          <input type="checkbox" id="mcpChk" onchange="document.getElementById('mcpConfirmBtn').disabled = !this.checked" />
+          <span>我已了解上述风险，自愿启用并承担后果。</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeMcpModal()">取消</button>
+        <button class="btn btn-primary" id="mcpConfirmBtn" disabled onclick="confirmMcp()">确认启用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const THEMES = [
+    { id: 'aqua-light', short: '浅色', name: '晴空浅色' },
+    { id: 'obsidian-dark', short: '深色', name: '曜石深色' },
+    { id: 'vibrancy-glass', short: '毛玻璃', name: '液态毛玻璃' },
+    { id: 'nordic-slate', short: '暖瓷', name: '暖瓷翠影' }
+  ];
+
+  const PANE_TITLES = {
+    overview: '状态总览',
+    ax: '权限与工具',
+    config: '偏好设置',
+    clients: '客户端接入'
+  };
+
+  const st = {
+    theme: 'aqua-light',
+    pane: 'overview',
+    ax: false,
+    axPolling: false,
+    orca: false,
+    orcaRunning: false,
+    mcp: false,
+    dirty: false
+  };
+
+  const SVG_CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const SVG_SPIN = '<svg class="spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
+  const SVG_ERR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+  const SVG_WARN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  const SVG_CLOCK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+  function setTheme(themeId) {
+    const found = THEMES.find(t => t.id === themeId) || THEMES[0];
+    st.theme = found.id;
+    document.documentElement.setAttribute('data-theme', found.id);
+    document.getElementById('sbThemeName').textContent = found.short;
+    document.querySelectorAll('.theme-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-theme-pick') === found.id);
+    });
+  }
+
+  function cycleTheme() {
+    const idx = THEMES.findIndex(t => t.id === st.theme);
+    const next = THEMES[(idx + 1) % THEMES.length];
+    setTheme(next.id);
+    showToast('已切换主题：' + next.name);
+  }
+
+  function switchPane(id, navEl) {
+    st.pane = id;
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    document.getElementById('pane-' + id).classList.add('active');
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    const targetNav = navEl || document.querySelector(`.nav-item[data-pane="${id}"]`);
+    if (targetNav) targetNav.classList.add('active');
+
+    document.getElementById('toolbarTitle').textContent = PANE_TITLES[id] || '';
+    document.getElementById('toolbarSave').style.display = id === 'config' ? 'inline-flex' : 'none';
+    document.getElementById('toolbarReset').style.display = id === 'config' ? 'inline-flex' : 'none';
+  }
+
+  function renderAll() {
+    const slot = document.getElementById('orcaSlot').value;
+    document.getElementById('kpiAx').innerHTML = st.ax
+      ? '<span class="dot dot-ok"></span>已授权'
+      : (st.axPolling ? '<span class="dot dot-warn"></span>检测中' : '<span class="dot dot-err"></span>未授权');
+
+    document.getElementById('kpiOrca').innerHTML = st.orca
+      ? `<span class="dot dot-ok"></span>已接入 (${slot})`
+      : '<span class="dot dot-warn"></span>未接入';
+
+    document.getElementById('dot-ax').className = 'dot ' + (st.ax ? 'dot-ok' : (st.axPolling ? 'dot-warn' : 'dot-err'));
+    document.getElementById('dot-clients').className = 'dot ' + (st.orca ? 'dot-ok' : 'dot-warn');
+    document.getElementById('dot-overview').className = 'dot ' + (st.ax && st.orca ? 'dot-ok' : (!st.ax ? 'dot-err' : 'dot-warn'));
+
+    const pill = document.getElementById('axStatePill');
+    if (st.ax) {
+      pill.className = 'badge badge-ok';
+      pill.innerHTML = SVG_CHECK + ' 已授权';
+    } else if (st.axPolling) {
+      pill.className = 'badge badge-warn';
+      pill.innerHTML = SVG_SPIN + ' 检测中';
+    } else {
+      pill.className = 'badge badge-err';
+      pill.innerHTML = SVG_ERR + ' 未授权';
+    }
+
+    const rows = [
+      { t: '核心程序', s: '已安装 v0.1.0', ok: true },
+      { t: '辅助控制组件', s: '已就绪', ok: true },
+      { t: '系统辅助功能权限', s: st.ax ? '已开启' : '未开启', ok: st.ax, err: !st.ax, jump: ['ax', '去开启'] },
+      { t: 'Gemini 应用', s: '运行中 · Neon', ok: true },
+      { t: '共享工作目录', s: '可读写', ok: true },
+      { t: '偏好设置', s: st.dirty ? '有未保存更改' : '14 项已就绪', ok: !st.dirty, jump: ['config', '修改'] },
+      { t: 'Orca 客户端接入', s: st.orca ? `已接入 ${slot}` : '未配置', ok: st.orca, jump: ['clients', '去配置'] }
+    ];
+
+    const okCount = rows.filter(r => r.ok).length;
+    const pct = Math.round((okCount / rows.length) * 100);
+    document.getElementById('healthCount').textContent = `${okCount}/${rows.length}`;
+    const bar = document.getElementById('healthBarFill');
+    bar.style.width = pct + '%';
+    bar.className = 'health-bar-fill' + (!st.ax ? ' has-err' : (okCount < rows.length ? ' has-warn' : ''));
+
+    const hTitle = document.getElementById('healthTitle');
+    const hBtn = document.getElementById('healthPrimaryBtn');
+    if (okCount === rows.length) {
+      hTitle.textContent = '全部就绪，可关闭窗口';
+      hBtn.textContent = '完成退出';
+      hBtn.className = 'btn';
+    } else if (!st.ax) {
+      hTitle.textContent = '还差 1 项：需开启辅助功能权限';
+      hBtn.textContent = '去开启';
+      hBtn.className = 'btn btn-primary';
+    } else {
+      hTitle.textContent = `还有 ${rows.length - okCount} 项待完成`;
+      hBtn.textContent = '去处理';
+      hBtn.className = 'btn btn-primary';
+    }
+
+    document.getElementById('overviewList').innerHTML = rows.map(r => `
+      <div class="row row-interactive">
+        <div class="row-head">
+          <span class="dot ${r.ok ? 'dot-ok' : (r.err ? 'dot-err' : 'dot-warn')}"></span>
+          <span class="row-title">${r.t}</span>
+        </div>
+        <div class="row-right">
+          <span style="font-size:var(--fs-xs); color:var(--text-secondary);">${r.s}</span>
+          ${r.ok
+            ? (r.jump && r.jump[0] === 'config'
+                ? `<button class="btn btn-ghost btn-xs" onclick="switchPane('${r.jump[0]}')">${r.jump[1]}</button>`
+                : `<span class="badge badge-ok">${SVG_CHECK} 正常</span>`)
+            : `<button class="btn ${r.err ? 'btn-primary' : ''} btn-xs" onclick="switchPane('${r.jump[0]}')">${r.jump[1]}</button>`}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function jumpToNextFix() {
+    if (!st.ax) switchPane('ax');
+    else if (!st.orca) switchPane('clients');
+    else if (st.dirty) switchPane('config');
+    else triggerExit();
+  }
+
+  function runRecheck() {
+    renderAll();
+    showToast('已完成状态检查');
+  }
+
+  /* Accessibility 3-state poller */
+  let axPollTimer = null;
+  function startAxPoll() {
+    if (st.ax) {
+      showToast('辅助功能权限已开启');
+      return;
+    }
+    st.axPolling = true;
+    document.getElementById('axPollStrip').classList.add('show');
+    renderAll();
+    showToast('已打开系统设置，正在自动检测权限');
+    clearTimeout(axPollTimer);
+    axPollTimer = setTimeout(() => {
+      if (st.axPolling && !st.ax) {
+        st.axPolling = false;
+        document.getElementById('axPollStrip').classList.remove('show');
+        renderAll();
+      }
+    }, 3200);
+  }
+
+  function stopAxPoll() {
+    clearTimeout(axPollTimer);
+    st.axPolling = false;
+    document.getElementById('axPollStrip').classList.remove('show');
+    renderAll();
+    showToast('已停止自动检测');
+  }
+
+  function toggleAx() {
+    clearTimeout(axPollTimer);
+    st.axPolling = false;
+    document.getElementById('axPollStrip').classList.remove('show');
+    st.ax = !st.ax;
+    renderAll();
+    showToast(st.ax ? '检测通过：辅助功能已授权' : '已切换为未授权');
+  }
+
+  /* Config (6 basic + 8 advanced) */
+  function toggleAdv(forceOpen) {
+    const card = document.getElementById('advCard');
+    const open = typeof forceOpen === 'boolean' ? forceOpen : (card.style.display === 'none');
+    card.style.display = open ? 'block' : 'none';
+    document.getElementById('advLabel').textContent = open ? '收起' : '展开';
+    document.getElementById('advChev').classList.toggle('open', open);
+    document.getElementById('advToggleBtn').setAttribute('aria-expanded', String(open));
+  }
+
+  function pickSeg(btn) {
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    markDirty();
+  }
+
+  function toggleSwitch(el) {
+    const on = !el.classList.contains('on');
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-checked', String(on));
+    markDirty();
+  }
+
+  function markDirty() {
+    st.dirty = true;
+    document.getElementById('toolbarSave').classList.add('dirty');
+    document.getElementById('dot-config').className = 'dot dot-warn';
+    renderAll();
+  }
+
+  function saveConfig() {
+    st.dirty = false;
+    document.getElementById('toolbarSave').classList.remove('dirty');
+    document.getElementById('dot-config').className = 'dot dot-ok';
+    renderAll();
+    showToast('已保存偏好设置');
+  }
+
+  function resetConfig() {
+    document.getElementById('cfgModel').value = 'gemini-4-neon';
+    document.getElementById('cfgPreferredTool').value = '@gemini-local-mcp';
+    document.getElementById('cfgHubDir').value = '~/.local/share/gemini-desktop-acp/workspace';
+    document.getElementById('cfgMaxConc').value = '3';
+    document.getElementById('cfgCooldown').value = '2500';
+    document.getElementById('cfgBgSec').value = '18';
+    document.getElementById('cfgStateDir').value = '~/.local/share/gemini-desktop-acp/state';
+    document.getElementById('cfgLaunchApp').value = '/Applications/Gemini.app';
+    document.getElementById('cfgBundleMatch').value = '/Veneer/';
+    document.getElementById('cfgAxHelper').value = '~/.local/share/gemini-desktop-acp/gemini-ax-helper';
+    document.getElementById('cfgAcpBin').value = '~/.local/bin/gemini-desktop-acp';
+    st.dirty = false;
+    document.getElementById('toolbarSave').classList.remove('dirty');
+    document.getElementById('dot-config').className = 'dot dot-ok';
+    renderAll();
+    showToast('已恢复默认设置');
+  }
+
+  /* Orca 1-click config */
+  function updateOrcaSlotLabel() { renderAll(); }
+
+  function setOrcaBanner(kind, text) {
+    const b = document.getElementById('orcaBanner');
+    b.className = 'status-banner' + (kind ? ' ' + kind : '');
+    document.getElementById('orcaBannerText').textContent = text;
+  }
+
+  function toggleOrcaRun(el, forceState) {
+    st.orcaRunning = typeof forceState === 'boolean' ? forceState : !st.orcaRunning;
+    el.classList.toggle('on', st.orcaRunning);
+    el.setAttribute('aria-checked', String(st.orcaRunning));
+    const applyBtn = document.getElementById('btnApplyOrca');
+    if (st.orcaRunning) {
+      applyBtn.disabled = true;
+      setOrcaBanner('warn', 'Orca 正在运行，请先退出 Orca 再配置，或点击「复制命令」手动添加。');
+    } else {
+      applyBtn.disabled = false;
+      setOrcaBanner('', '写入前自动备份原配置，失败时自动恢复。');
+    }
+  }
+
+  function applyOrca() {
+    if (st.orcaRunning) {
+      showToast('Orca 运行中，请使用「复制命令」');
+      return;
+    }
+    const slot = document.getElementById('orcaSlot').value;
+    st.orca = true;
+    renderAll();
+    setOrcaBanner('ok', `已备份原配置并完成接入（${slot}）。`);
+    showToast(`已完成 Orca 配置（${slot}）`);
+  }
+
+  function simOrcaFail() {
+    setOrcaBanner('err', '写入失败，已自动恢复原配置，请改用「复制命令」。');
+    showToast('写入失败，已自动恢复备份');
+  }
+
+  /* Local Tool Disclaimer + 5-Step Progress + Timeout Fallback */
+  function openMcpModal() {
+    if (st.mcp) {
+      st.mcp = false;
+      document.getElementById('mcpFlow').classList.remove('show');
+      updateMcp();
+      showToast('已停用免授权本地工具');
+      return;
+    }
+    document.getElementById('mcpChk').checked = false;
+    document.getElementById('mcpConfirmBtn').disabled = true;
+    document.getElementById('mcpModal').classList.add('open');
+  }
+
+  function closeMcpModal() {
+    document.getElementById('mcpModal').classList.remove('open');
+  }
+
+  const TOOL_STEPS = [
+    '注册命令行本地工具并校验',
+    '生成配置文件并打开 Gemini 应用',
+    '进入「关联的应用」添加自定义工具',
+    '导入配置并开启完整文件访问权限',
+    '完成连接并设为优先本地工具'
+  ];
+
+  let mcpTimer = null;
+  function renderMcpSteps(currentIdx, failedAt) {
+    const box = document.getElementById('mcpFlow');
+    box.classList.add('show');
+    let html = '<div class="mcp-step-list">';
+    TOOL_STEPS.forEach((txt, i) => {
+      let cls = 'pending';
+      let icon = SVG_CLOCK;
+      if (failedAt === i) { cls = 'failed'; icon = SVG_ERR; }
+      else if (i < currentIdx) { cls = 'done'; icon = SVG_CHECK; }
+      else if (i === currentIdx && failedAt === -1) { cls = 'running'; icon = SVG_SPIN; }
+      html += `<div class="mcp-step ${cls}">${icon}<span>${txt}</span></div>`;
+    });
+    html += '</div>';
+
+    if (failedAt >= 0) {
+      html += `
+        <div class="fallback-box">
+          <div class="fallback-title">${SVG_WARN} 自动配置超时，请手动导入</div>
+          <div class="fallback-desc">在 Gemini「关联的应用 → 添加自定义应用」中导入配置并开启文件访问权限：</div>
+          <div class="code-block" style="margin-bottom:8px;">{"mcpServers":{"gemini-local-mcp":{"command":"~/.local/share/gemini-desktop-acp/gemini-desktop-acp","args":["mcp-serve"]}}}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="row-right">
+              <button class="btn btn-ghost" onclick="showToast('已在访达中定位配置文件')">访达显示</button>
+              <button class="btn" onclick="showToast('已复制配置内容')">复制配置</button>
+            </div>
+            <button class="btn btn-primary" onclick="finishMcp()">已完成导入</button>
+          </div>
+        </div>
+      `;
+    }
+    box.innerHTML = html;
+  }
+
+  function confirmMcp() {
+    closeMcpModal();
+    const failSim = document.getElementById('simAxFail').checked;
+    let idx = 0;
+    clearInterval(mcpTimer);
+    renderMcpSteps(0, -1);
+    mcpTimer = setInterval(() => {
+      idx++;
+      if (failSim && idx === 3) {
+        clearInterval(mcpTimer);
+        renderMcpSteps(3, 3);
+        showToast('自动配置超时，已切换为手动导入');
+        return;
+      }
+      if (idx >= TOOL_STEPS.length) {
+        clearInterval(mcpTimer);
+        renderMcpSteps(TOOL_STEPS.length, -1);
+        finishMcp();
+      } else {
+        renderMcpSteps(idx, -1);
+      }
+    }, 480);
+  }
+
+  function finishMcp() {
+    st.mcp = true;
+    updateMcp();
+    document.getElementById('cfgPreferredTool').value = '@gemini-local-mcp';
+    const box = document.getElementById('mcpFlow');
+    box.classList.add('show');
+    box.innerHTML = `
+      <div class="status-banner ok">
+        ${SVG_CHECK}
+        <span>本地文件与终端工具已启用，并已自动设为优先工具。</span>
+      </div>
+    `;
+    showToast('本地工具已启用');
+  }
+
+  function updateMcp() {
+    const badge = document.getElementById('mcpBadge');
+    const btn = document.getElementById('btnMcp');
+    if (st.mcp) {
+      badge.className = 'badge badge-ok';
+      badge.innerHTML = SVG_CHECK + ' 已启用';
+      btn.textContent = '停用';
+      btn.className = 'btn btn-danger';
+    } else {
+      badge.className = 'badge badge-warn';
+      badge.textContent = '未启用';
+      btn.textContent = '一键启用';
+      btn.className = 'btn btn-primary';
+    }
+  }
+
+  /* Presets, Exit & Toast */
+  function setPreset(mode) {
+    document.getElementById('pInit').classList.toggle('active', mode === 'init');
+    document.getElementById('pReady').classList.toggle('active', mode === 'ready');
+    st.ax = mode === 'ready';
+    st.axPolling = false;
+    document.getElementById('axPollStrip').classList.remove('show');
+    st.orca = mode === 'ready';
+    renderAll();
+  }
+
+  function triggerExit() {
+    showToast('已关闭窗口（不驻留后台）');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    document.getElementById('toastMsg').textContent = msg;
+    const t = document.getElementById('toast');
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMcpModal();
+  });
+
+  /* URL Query Params */
+  function applyQueryState() {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('theme')) setTheme(q.get('theme'));
+    if (q.get('preset')) setPreset(q.get('preset'));
+    if (q.get('pane') && PANE_TITLES[q.get('pane')]) switchPane(q.get('pane'));
+    if (q.get('adv') === '1') toggleAdv(true);
+    if (q.get('orca') === 'running') toggleOrcaRun(document.getElementById('swOrcaRun'), true);
+    if (q.get('orca') === 'fail') simOrcaFail();
+    if (q.get('mcpflow') === 'fallback') {
+      document.getElementById('simAxFail').checked = true;
+      renderMcpSteps(3, 3);
+    }
+    if (q.get('modal') === 'mcp') openMcpModal();
+  }
+
+  renderAll();
+  updateMcp();
+  applyQueryState();
+</script>
+</body>
+</html>

@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="aqua-light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>受控体验与接管暂停 · 交互演示</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --radius-win: 14px;
+    --radius-card: 10px;
+    --radius-btn: 7px;
+    --radius-pill: 999px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  [data-theme="aqua-light"] {
+    --bg: #eef1f6;
+    --surface: #ffffff;
+    --surface-sub: #f4f5f9;
+    --border: rgba(0, 0, 0, 0.09);
+    --border-strong: rgba(0, 0, 0, 0.16);
+    --text: #1d1d1f;
+    --text-sub: #636366;
+    --text-muted: #8e8e93;
+    --accent: #007aff;
+    --accent-hover: #0066d6;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --ok: #248a3d;
+    --ok-dot: #28cd41;
+    --ok-soft: rgba(40, 205, 65, 0.14);
+    --warn: #b25000;
+    --warn-dot: #ff9500;
+    --warn-soft: rgba(255, 149, 0, 0.15);
+    --err: #c92a2a;
+    --err-dot: #ff3b30;
+    --err-soft: rgba(255, 59, 48, 0.13);
+    --veil: rgba(242, 246, 255, 0.56);
+    --float-bg: rgba(28, 28, 32, 0.92);
+    --float-fg: #f5f5f7;
+    --shadow-lg: 0 22px 56px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.08);
+    --shadow-float: 0 14px 36px rgba(15, 23, 42, 0.34);
+  }
+
+  [data-theme="obsidian-dark"] {
+    --bg: #121318;
+    --surface: #1e1f24;
+    --surface-sub: #26272e;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #f5f5f7;
+    --text-sub: #a1a1a6;
+    --text-muted: #787880;
+    --accent: #0a84ff;
+    --accent-hover: #3399ff;
+    --accent-soft: rgba(10, 132, 255, 0.22);
+    --ok: #30d158;
+    --ok-dot: #30d158;
+    --ok-soft: rgba(48, 209, 88, 0.16);
+    --warn: #ffb340;
+    --warn-dot: #ff9f0a;
+    --warn-soft: rgba(255, 159, 10, 0.16);
+    --err: #ff6961;
+    --err-dot: #ff453a;
+    --err-soft: rgba(255, 69, 58, 0.18);
+    --veil: rgba(18, 22, 34, 0.58);
+    --float-bg: rgba(40, 42, 50, 0.95);
+    --float-fg: #f5f5f7;
+    --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.62);
+    --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.6);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { display: block; flex-shrink: 0; }
+
+  .shell { width: 920px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; }
+
+  /* Top Demo Control Bar */
+  .sim-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sim-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .sim-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  /* Space Switcher */
+  .seg {
+    display: inline-flex;
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    height: 26px;
+    border: none;
+    background: transparent;
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 140ms var(--ease);
+  }
+  .seg button.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .btn {
+    height: 28px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: var(--radius-btn);
+    padding: 0 10px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 140ms var(--ease), transform 80ms ease;
+  }
+  .btn:hover { background: var(--surface-sub); }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-warn { background: var(--warn-soft); color: var(--warn); border-color: rgba(255, 149, 0, 0.32); }
+  .btn-err { background: var(--err-soft); color: var(--err); border-color: rgba(255, 59, 48, 0.30); }
+
+  /* Desktop Stage */
+  .stage {
+    position: relative;
+    height: 490px;
+    border-radius: var(--radius-win);
+    background: radial-gradient(circle at 20% 15%, var(--accent-soft), transparent 46%), var(--surface-sub);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .menubar {
+    height: 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-sub);
+    flex-shrink: 0;
+  }
+  .menubar-left { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); }
+  .space-pill {
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .desktop-area {
+    flex: 1;
+    position: relative;
+    padding: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Always-On-Top Floating Takeover Control Bar */
+  .float-bar {
+    position: absolute;
+    top: 40px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    background: var(--float-bg);
+    color: var(--float-fg);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 7px 10px 7px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: var(--shadow-float);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    white-space: nowrap;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot-live { background: var(--accent); box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.35); animation: pulse 1.6s infinite; }
+  .dot-paused { background: var(--warn-dot); box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.32); }
+  .dot-ok { background: var(--ok-dot); box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.28); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  .float-status { font-size: 12px; font-weight: 600; }
+  .float-sub { font-size: 11px; color: rgba(245, 245, 247, 0.72); }
+  .float-btn {
+    height: 26px;
+    border-radius: 7px;
+    border: none;
+    padding: 0 11px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: opacity 140ms ease;
+  }
+  .float-btn-pause { background: #ff9f0a; color: #1d1d1f; }
+  .float-btn-resume { background: #30d158; color: #0e2414; }
+  .float-btn:hover { opacity: 0.9; }
+
+  /* Simulated App Window */
+  .app-win {
+    width: 660px;
+    max-width: 100%;
+    height: 360px;
+    margin-top: 26px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  .app-win.controlled {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft), 0 16px 40px rgba(0, 0, 0, 0.14);
+  }
+  .win-head {
+    height: 36px;
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .lights { display: flex; gap: 6px; }
+  .lights span { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .l-r { background: #ff5f57; } .l-y { background: #febc2e; } .l-g { background: #28c840; }
+
+  .win-body {
+    flex: 1;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    position: relative;
+  }
+  .msg-bubble {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .msg-bubble strong { display: block; margin-bottom: 4px; font-size: 11px; color: var(--text-sub); }
+  .composer {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .composer input {
+    flex: 1;
+    height: 34px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    padding: 0 10px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  /* Click-Blocking Control Overlay */
+  .veil {
+    position: absolute;
+    inset: 36px 0 0 0;
+    background: var(--veil);
+    backdrop-filter: blur(2.5px);
+    -webkit-backdrop-filter: blur(2.5px);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    cursor: not-allowed;
+    transition: opacity 180ms var(--ease);
+  }
+  .veil.hidden { opacity: 0; pointer-events: none; }
+  .veil-pill {
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 10px 16px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .veil-hint {
+    font-size: 11px;
+    color: var(--text-sub);
+    background: var(--surface);
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+  }
+  .veil-flash { animation: shake 260ms ease; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+  }
+
+  /* Folder Picker Sheet (Fragile Scenario Simulation) */
+  .sheet {
+    position: absolute;
+    top: 44px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 340px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 12px 14px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+    z-index: 25;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sheet.show { display: flex; }
+  .sheet-title { font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+  .sheet-desc { font-size: 11px; color: var(--text-sub); line-height: 1.45; }
+
+  /* Space 1: User Workspace */
+  .user-work {
+    width: 660px;
+    max-width: 100%;
+    height: 360px;
+    margin-top: 26px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .user-work.show { display: flex; }
+  .work-body { padding: 18px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+  .guide-card {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .guide-card strong { display: block; margin-bottom: 4px; }
+
+  /* Event / Rejection Feed */
+  .feed {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+  }
+  .badge {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .badge-ok { background: var(--ok-soft); color: var(--ok); }
+  .badge-warn { background: var(--warn-soft); color: var(--warn); }
+  .badge-err { background: var(--err-soft); color: var(--err); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Simulation Toolbar -->
+  <div class="sim-bar">
+    <div class="sim-title">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span>受控体验与接管暂停 · 交互演示</span>
+    </div>
+    <div class="sim-actions">
+      <div class="seg" role="group" aria-label="切换桌面">
+        <button id="btnSpace2" class="active" onclick="switchSpace(2)">桌面 2（受控桌面）</button>
+        <button id="btnSpace1" onclick="switchSpace(1)">桌面 1（你的工作区）</button>
+      </div>
+      <button class="btn" onclick="simNewRequest()">模拟新任务请求</button>
+      <button class="btn btn-warn" onclick="simUserActivity()">模拟键鼠活跃</button>
+      <button class="btn" onclick="toggleFolderSheet()">模拟选文件夹弹窗</button>
+      <button class="btn" onclick="toggleTheme()">切换浅/深色</button>
+    </div>
+  </div>
+
+  <!-- Simulated macOS Desktop -->
+  <div class="stage">
+    <div class="menubar">
+      <div class="menubar-left">
+        <span id="activeAppLabel">Gemini</span>
+        <span class="space-pill" id="spacePill">桌面 2 · 自动化专用</span>
+      </div>
+      <span id="menubarHint">全程不主动激活，不抢占其他桌面焦点</span>
+    </div>
+
+    <!-- Always-On-Top Floating Control Bar (Visible Across Spaces) -->
+    <div class="float-bar" id="floatBar">
+      <span class="dot dot-live" id="floatDot"></span>
+      <div>
+        <div class="float-status" id="floatTitle">正在自动控制 Gemini</div>
+        <div class="float-sub" id="floatSub">已锁定窗口防误触 · 点击暂停后可手动操作</div>
+      </div>
+      <button class="float-btn float-btn-pause" id="floatToggleBtn" onclick="toggleManualPause()">暂停接管</button>
+    </div>
+
+    <div class="desktop-area">
+      <!-- Space 2: Controlled Gemini Window -->
+      <div class="app-win controlled" id="geminiWin">
+        <div class="win-head">
+          <div class="lights"><span class="l-r"></span><span class="l-y"></span><span class="l-g"></span></div>
+          <span>Gemini</span>
+          <span style="font-size:11px; color:var(--text-muted);" id="winLockLabel">受控锁定</span>
+        </div>
+        <div class="win-body">
+          <div class="msg-bubble">
+            <strong>自动化任务执行中</strong>
+            <span id="taskStatusLine">正在读取工作区并生成回复...</span>
+          </div>
+          <div class="composer">
+            <input type="text" id="manualInput" placeholder="仅在点击「暂停接管」后可在此手动输入..." />
+            <button class="btn btn-primary" onclick="sendManualNote()">发送</button>
+          </div>
+        </div>
+
+        <!-- Click-Blocking Overlay -->
+        <div class="veil" id="controlVeil" onclick="onVeilClick()">
+          <div class="veil-pill" id="veilPill">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>窗口受控中 · 已阻断点击防误触</span>
+          </div>
+          <div class="veil-hint" id="veilHint">如需手动操作，请点击上方置顶浮窗中的「暂停接管」</div>
+        </div>
+
+        <!-- Simulated Folder Picker Sheet (Stays on Space 2) -->
+        <div class="sheet" id="folderSheet">
+          <div class="sheet-title">
+            <span>选择文件夹（留在本桌面）</span>
+            <button class="btn" style="height:22px; padding:0 7px;" onclick="toggleFolderSheet()">关闭</button>
+          </div>
+          <div class="sheet-desc">当 Gemini 位于独立「桌面 2」且后台不主动激活时，此类系统弹窗会安静留在桌面 2，不会把你从桌面 1 强行拉走。</div>
+        </div>
+      </div>
+
+      <!-- Space 1: User's Undisturbed Workspace -->
+      <div class="user-work" id="userWork">
+        <div class="win-head">
+          <div class="lights"><span class="l-r"></span><span class="l-y"></span><span class="l-g"></span></div>
+          <span>你的日常工作窗口（桌面 1）</span>
+          <span style="font-size:11px; color:var(--ok);">焦点未被打断</span>
+        </div>
+        <div class="work-body">
+          <div class="msg-bubble">
+            <strong>独立桌面隔离效果</strong>
+            Gemini 正在「桌面 2」后台受控运行，上方置顶浮窗可跨桌面随时查看状态或点击「暂停接管」；即使桌面 2 弹出选择文件夹面板，你在桌面 1 的输入与焦点也不会被打断。
+          </div>
+          <div class="guide-card">
+            <strong>一次性设置方法（调度中心引导）</strong>
+            1. 打开调度中心新建「桌面 2」，将 Gemini 窗口拖入桌面 2；<br/>
+            2. 在程序坞右键点击 Gemini 图标 →「选项」→ 选择「指定到这个桌面」。
+          </div>
+          <div class="composer">
+            <input type="text" placeholder="在这里正常打字，完全不受桌面 2 自动化干扰..." />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Status & Rejection Result Feed -->
+  <div class="feed">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span class="badge badge-ok" id="feedBadge">受控执行中</span>
+      <span id="feedMsg">可尝试点击受控窗口体验误触拦截，或点「暂停接管」后再触发「模拟新任务请求」。</span>
+    </div>
+    <span style="font-size:11px; color:var(--text-muted);" id="interceptCounter">已拦截误触：0 次</span>
+  </div>
+</div>
+
+<script>
+  const state = {
+    mode: 'CONTROLLED', // CONTROLLED | PAUSED_MANUAL | PAUSED_AUTO_IDLE
+    space: 2,
+    intercepts: 0,
+    idleSec: 0,
+    idleTimer: null,
+    sheetOpen: false
+  };
+
+  function initTheme() {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-theme', dark ? 'obsidian-dark' : 'aqua-light');
+  }
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', cur === 'obsidian-dark' ? 'aqua-light' : 'obsidian-dark');
+  }
+
+  function clearIdleTimer() {
+    if (state.idleTimer) {
+      clearInterval(state.idleTimer);
+      state.idleTimer = null;
+    }
+    state.idleSec = 0;
+  }
+
+  function render() {
+    const isControlled = state.mode === 'CONTROLLED';
+    const isManualPause = state.mode === 'PAUSED_MANUAL';
+    const isAutoPause = state.mode === 'PAUSED_AUTO_IDLE';
+
+    // Space switching
+    document.getElementById('btnSpace2').classList.toggle('active', state.space === 2);
+    document.getElementById('btnSpace1').classList.toggle('active', state.space === 1);
+    document.getElementById('geminiWin').style.display = state.space === 2 ? 'flex' : 'none';
+    document.getElementById('userWork').classList.toggle('show', state.space === 1);
+    document.getElementById('activeAppLabel').textContent = state.space === 2 ? 'Gemini' : '编辑器 / 浏览器';
+    document.getElementById('spacePill').textContent = state.space === 2 ? '桌面 2 · 自动化专用' : '桌面 1 · 你的工作区';
+
+    // Overlay & lock
+    document.getElementById('controlVeil').classList.toggle('hidden', !isControlled);
+    document.getElementById('geminiWin').classList.toggle('controlled', isControlled);
+    document.getElementById('winLockLabel').textContent = isControlled ? '受控锁定' : '已解锁 · 可操作';
+
+    // Float bar
+    const dot = document.getElementById('floatDot');
+    const title = document.getElementById('floatTitle');
+    const sub = document.getElementById('floatSub');
+    const btn = document.getElementById('floatToggleBtn');
+
+    if (isControlled) {
+      dot.className = 'dot dot-live';
+      title.textContent = '正在自动控制 Gemini';
+      sub.textContent = '已锁定窗口防误触 · 点击暂停后可手动操作';
+      btn.className = 'float-btn float-btn-pause';
+      btn.textContent = '暂停接管';
+      document.getElementById('taskStatusLine').textContent = '正在读取工作区并生成回复...';
+    } else if (isManualPause) {
+      dot.className = 'dot dot-paused';
+      title.textContent = '已手动暂停接管';
+      sub.textContent = '当前任务已挂起，新请求将被拒绝，需手动恢复';
+      btn.className = 'float-btn float-btn-resume';
+      btn.textContent = '恢复接管';
+      document.getElementById('taskStatusLine').textContent = '自动化已挂起等待恢复，现在你可以自由操作窗口。';
+    } else if (isAutoPause) {
+      dot.className = 'dot dot-paused';
+      title.textContent = '检测到键鼠活跃 · 已自动暂停';
+      sub.textContent = '静默 ' + state.idleSec + ' 秒后自动恢复（或点右侧立即恢复）';
+      btn.className = 'float-btn float-btn-resume';
+      btn.textContent = '立即恢复';
+      document.getElementById('taskStatusLine').textContent = '因检测到键鼠活跃已临时挂起，停止操作 ' + state.idleSec + ' 秒后自动恢复。';
+    }
+
+    document.getElementById('folderSheet').classList.toggle('show', state.sheetOpen);
+    document.getElementById('interceptCounter').textContent = '已拦截误触：' + state.intercepts + ' 次';
+  }
+
+  function setFeed(cls, badgeText, msg) {
+    const b = document.getElementById('feedBadge');
+    b.className = 'badge ' + cls;
+    b.textContent = badgeText;
+    document.getElementById('feedMsg').textContent = msg;
+  }
+
+  function switchSpace(n) {
+    state.space = n;
+    render();
+    if (n === 1) {
+      setFeed('badge-ok', '桌面 1 未被打断', '受控实例留在桌面 2 且不主动激活；跨桌面浮窗仍可随时一键暂停。');
+    } else {
+      setFeed('badge-ok', '桌面 2 视图', '当前查看受控实例所在桌面。');
+    }
+  }
+
+  function toggleManualPause() {
+    clearIdleTimer();
+    if (state.mode === 'CONTROLLED') {
+      state.mode = 'PAUSED_MANUAL';
+      setFeed('badge-warn', '已手动暂停', '浮层已撤掉，可自由操作窗口；暂停期间新请求将直接拒绝。');
+    } else {
+      state.mode = 'CONTROLLED';
+      setFeed('badge-ok', '已恢复接管', '受控浮层已重新启用，挂起任务继续执行。');
+    }
+    render();
+  }
+
+  function simUserActivity() {
+    if (state.mode === 'PAUSED_MANUAL') {
+      setFeed('badge-warn', '保持手动暂停', '手动暂停优先级高于活跃检测，不会触发自动倒计时恢复。');
+      return;
+    }
+    clearIdleTimer();
+    state.mode = 'PAUSED_AUTO_IDLE';
+    state.idleSec = 5;
+    setFeed('badge-warn', '活跃自动暂停', '检测到键鼠活跃，已临时撤掉浮层；静默 5 秒后将自动恢复接管。');
+    render();
+    state.idleTimer = setInterval(() => {
+      state.idleSec -= 1;
+      if (state.idleSec <= 0) {
+        clearIdleTimer();
+        state.mode = 'CONTROLLED';
+        setFeed('badge-ok', '静默自动恢复', '键鼠静默已满 5 秒，已自动恢复受控浮层并继续执行。');
+      }
+      render();
+    }, 1000);
+  }
+
+  function simNewRequest() {
+    if (state.mode !== 'CONTROLLED') {
+      setFeed('badge-err', '请求已拒绝', '用户已暂停接管，请手动恢复');
+      return;
+    }
+    setFeed('badge-ok', '已受理新任务', '当前处于受控态，新任务已进入执行队列。');
+  }
+
+  function onVeilClick() {
+    state.intercepts += 1;
+    const pill = document.getElementById('veilPill');
+    pill.classList.remove('veil-flash');
+    void pill.offsetWidth;
+    pill.classList.add('veil-flash');
+    document.getElementById('veilHint').textContent = '已拦截本次误触（第 ' + state.intercepts + ' 次）· 请先点上方「暂停接管」';
+    setFeed('badge-warn', '已拦截误触', '受控浮层已阻断点击，未打断自动化；如需手动操作请先点「暂停接管」。');
+    render();
+  }
+
+  function sendManualNote() {
+    const inp = document.getElementById('manualInput');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    inp.value = '';
+    setFeed('badge-ok', '手动操作成功', '已向窗口发送内容：「' + txt + '」');
+  }
+
+  function toggleFolderSheet() {
+    state.sheetOpen = !state.sheetOpen;
+    render();
+    if (state.sheetOpen && state.space === 1) {
+      setFeed('badge-ok', '弹窗已隔离', '选文件夹弹窗已出现在桌面 2，桌面 1 焦点完全未受影响。');
+    } else if (state.sheetOpen) {
+      setFeed('badge-warn', '桌面 2 出现弹窗', '切到「桌面 1」可体验独立桌面下用户工作区完全不被拉走。');
+    }
+  }
+
+  initTheme();
+  render();
+</script>
+</body>
+</html>

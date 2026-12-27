@@ -19,6 +19,7 @@ type mockTransport struct {
 	trusted         bool
 	frontmost       ax.FrontmostInfo
 	activated       []string
+	launched        []string
 	pressed         []string
 	setValues       map[string]string
 	nodes           map[string]*fakeNode
@@ -55,7 +56,10 @@ func (m *mockTransport) Activate(ctx context.Context, bundleID string, retries i
 	m.frontmost.BundleID = bundleID
 	return bundleID, nil
 }
-func (m *mockTransport) Launch(ctx context.Context, appPath string, background bool) error { return nil }
+func (m *mockTransport) Launch(ctx context.Context, appPath string, background bool) error {
+	m.launched = append(m.launched, appPath)
+	return nil
+}
 func (m *mockTransport) FindApps(ctx context.Context, bundleID string, pathContains string) ([]ax.AppInfo, error) {
 	return []ax.AppInfo{{PID: 79996, BundleID: bundleID, BundlePath: "/Veneer/Gemini.app", Ref: "app1"}}, nil
 }
@@ -293,8 +297,9 @@ func TestSwitchModelLockedFallbackUpwardAndRestoreFocus(t *testing.T) {
 	if !res.ModelFallback || res.FallbackModelID != "gemini-4-neon" {
 		t.Fatalf("expected fallback to gemini-4-neon, got fallback=%v id=%q detail=%q", res.ModelFallback, res.FallbackModelID, res.Detail)
 	}
-	if m.frontmost.BundleID != "com.stablyai.orca" {
-		t.Fatalf("expected Orca focus restored, got %q", m.frontmost.BundleID)
+	// Under default ZeroActivate=true, AX automation must never call Activate.
+	if len(m.activated) != 0 {
+		t.Fatalf("expected zero Activate calls under default ZeroActivate=true, got %v", m.activated)
 	}
 }
 
@@ -551,5 +556,56 @@ func TestSelectConversationScrollsAndFallsBackToGrandparentAXRow(t *testing.T) {
 	found, selected := d.selectConversationStatus(context.Background(), "mw", "sidebar.conversation.c_tgt")
 	if !found || !selected {
 		t.Fatalf("expected grandparent AXRow selection to succeed, got found=%v selected=%v", found, selected)
+	}
+}
+
+func TestDriverZeroActivateDefault(t *testing.T) {
+	m := newMockTransport()
+	d := NewDriver(m)
+	if !d.ZeroActivate {
+		t.Fatalf("expected ZeroActivate to default to true")
+	}
+	d.maybeActivate(context.Background(), "com.apple.Safari", 2)
+	if len(m.activated) != 0 {
+		t.Fatalf("expected zero Activate calls when ZeroActivate=true, got %v", m.activated)
+	}
+
+	// Explicitly opting out allows Activate (e.g., for legacy diagnostics).
+	d.ZeroActivate = false
+	d.maybeActivate(context.Background(), "com.apple.Safari", 2)
+	if len(m.activated) != 1 || m.activated[0] != "com.apple.Safari" {
+		t.Fatalf("expected Activate call when ZeroActivate=false, got %v", m.activated)
+	}
+}
+
+func TestPickBestAllowButtonExcludesDenyAndPrefersAllowOnce(t *testing.T) {
+	btns := []ax.NodeInfo{
+		{Ref: "b_deny", Role: "AXButton", Title: "不允许", Enabled: true},
+		{Ref: "b_always", Role: "AXButton", Title: "始终允许", Enabled: true},
+		{Ref: "b_once", Role: "AXButton", Title: "允许一次", Enabled: true},
+	}
+	if isAllowNode(btns[0]) {
+		t.Fatal("isAllowNode MUST NOT match 不允许")
+	}
+	if isAllowNode(ax.NodeInfo{Ref: "b_en_deny", Role: "AXButton", Title: "Don't Allow", Enabled: true}) {
+		t.Fatal("isAllowNode MUST NOT match Don't Allow")
+	}
+	got, ok := pickBestAllowButton(btns)
+	if !ok || got.Ref != "b_once" {
+		t.Fatalf("expected 允许一次 (b_once) to be picked, got ok=%v ref=%q", ok, got.Ref)
+	}
+}
+
+func TestEnsureGeminiRunningNeverLaunchesDuplicateWhenAlreadyRunning(t *testing.T) {
+	m := newMockTransport()
+	m.windows = nil // running Gemini process currently has no window
+	d := newFastDriver(m)
+
+	_, _, err := d.ensureGeminiRunning(context.Background(), 500*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected error when running Gemini has no open window")
+	}
+	if len(m.launched) != 0 {
+		t.Fatalf("ensureGeminiRunning MUST NOT call Launch when Gemini is already running, got %v", m.launched)
 	}
 }

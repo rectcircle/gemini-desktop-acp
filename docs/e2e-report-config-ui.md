@@ -1,0 +1,170 @@
+# Gemini 配置工具 E2E 测试报告（第二轮·全量复测）
+
+- **测试日期**：2026-12-27（覆盖第一轮 2026-12-23 之后的全部代码变更）
+- **被测物**：
+  - 主程序：`go build ./cmd/gemini-desktop-acp` → `/tmp/e2e2-gemini-desktop-acp`（与 worktree 同源）
+  - 配置工具：`tools/config-ui/dist/darwin-arm64/GeminiACPConfig.app`（本轮以直接执行二进制方式启动独立测试实例）
+- **用例来源**：`docs/config-ui-e2e-cases.md`（E2E-01 ~ E2E-12）+ 本轮统筹任务的 8 个重点面（探索性补充）
+- **测试方法**：CLI/stdio 协议脚本自动执行；GUI 层通过 `orca computer` 后台无障碍树 + 窗口截图取证（不抢焦点）；写配置/写库类用例一律在 fake HOME（`/tmp/e2e2-fakehome*`）或模块副本沙箱（`/tmp/e2e2-copy`）内执行；Gemini 一律使用 Veneer 克隆（`~/Library/Caches/Veneer/clones/gemini-proxy.22552619/`，pid 77467），**全程未启动 /Applications 真实 Gemini.app，未触发任何钥匙串/系统授权弹窗**。
+
+---
+
+## 一、总结论
+
+**0 失败 / 12 条文档用例全部通过（其中 E2E-04、E2E-06 各含 1 个 BLOCKED 子项）/ 2 个探索性子项 BLOCKED**。另有 6 处「用例文档与当前实现的漂移」（见第五节），以及 3 起需要 Owner 知悉的测试过程事件（见第六节，其中 1 起涉及 Owner 数据丢失）。
+
+- 全部可自动化的功能点均验证通过：4 步快速设置状态真实性、辅助功能链路检查与立即复查、拖拽授权浮窗、内置 MCP 7 工具协议与只读标注、免责声明门禁、Path A/B 写入（0600/合并/备份/回滚/停用）、ACP 全链路（文本/图片/工具自动放行/中途取消）、Orca 旧配置检测与运行中可写、Zed 片段无环境变量、主题手动切换、偏好恢复默认、关闭即退出生命周期。
+- BLOCKED 子项均因「需要真实人工拖拽 / 更改系统外观 / 后台无法向 WKWebView 输入文字」，按环境约束留给 Owner 手动复核。
+- 单元测试佐证：主模块与 config-ui 模块 `go test ./...` 全绿（含新增 `internal/takeover`、`internal/acpclient`）。
+
+---
+
+## 二、结果总表
+
+| Case | 场景 | 结果 | 测试截图 / 证据 |
+| :--- | :--- | :--- | :--- |
+| E2E-01 | config.json 持久化与环境变量优先级 | **PASS**（过程事件见 §6.1） | —（CLI 取证见详情） |
+| E2E-02 | mcp-serve 7 工具协议校验（只读标注） | **PASS** | —（stdio 协议取证见详情） |
+| E2E-03 | .app 打包、签名与用完即走生命周期 | **PASS**（体积与文档漂移，见 §5） | —（两实例关闭/退出后进程均消失） |
+| E2E-04 | 主题：手动切换 / 自动跟随系统 | **PASS**（手动）· **BLOCKED**（跟随系统子项） | ![手动切换深色](e2e-screenshots/r2-theme-dark.png) |
+| E2E-05 | 状态总览 → 已演进为 4 步快速设置 | **PASS**（新形态；用例文档待更新） | ![4 步快速设置](e2e-screenshots/r2-setup-4steps.png) |
+| E2E-06 | 辅助功能引导、链路检查与自动轮询 | **PASS**（引导/链路/复查）· **BLOCKED**（真实拖拽授权子项） | ![步骤1展开-链路已校验](e2e-screenshots/r2-step1-expanded.png)<br>![拖拽浮窗](e2e-screenshots/r2-drag-float-bar.png) |
+| E2E-07 | 免责声明强阻断门禁 | **PASS** | ![免责弹窗-未勾选时主按钮禁用](e2e-screenshots/r2-disclaimer-modal.png) |
+| E2E-08 | Path A（settings.json）备份合并与校验 | **PASS** | ![fake HOME 启用后步骤3已完成](e2e-screenshots/r2-fakehome-step3-done.png) |
+| E2E-09 | Path B（mcp_config.json）0600/合并/回滚/停用 | **PASS** | —（沙箱文件取证见详情） |
+| E2E-10 | 偏好设置读写与默认值恢复 | **PASS**（当前为 6 常用 + 3 高级，文档漂移见 §5） | ![偏好设置](e2e-screenshots/r2-prefs-pane.png)<br>![高级设置3项展开](e2e-screenshots/r2-prefs-advanced-expanded.png) |
+| E2E-11 | Orca 旧配置检测与一键配置（运行中可写） | **PASS**（行为已变更，文档漂移见 §5；真实 Orca 未动） | ![客户端接入-Orca运行中](e2e-screenshots/r2-clients-pane.png) |
+| E2E-12 | Zed 配置片段复制（无环境变量） | **PASS**（与任务预期一致；文档漂移见 §5） | —（剪贴板取证见详情） |
+| 探索-1 | 聊天测试标签页 GUI 输入与暂停/恢复横幅 | **BLOCKED**（后台输入不可达；后端链路已另行验证） | ![聊天测试页](e2e-screenshots/r2-chat-empty.png) |
+| 探索-2 | 接管浮层跟随 Gemini 窗口显隐 | **BLOCKED**（需经聊天页发起真实接管；静态+单测已验证） | —（代码与单测取证见详情） |
+
+---
+
+## 三、文档用例详情
+
+### E2E-01 config.json 持久化与环境变量优先级 — PASS
+- 环境变量覆盖取证：`gemini-desktop-acp check` 默认输出 `helper_path=/Users/bytedance/.local/share/gemini-desktop-acp/gemini-ax-helper`；注入 `GEMINI_DESKTOP_AX_HELPER=/tmp/custom-helper` 后输出 `helper_path=/tmp/custom-helper`，优先级链（env > config > 默认值）成立。
+- config.json 0600 原子落盘与损坏容错由沙箱 harness 取证（T3 组，见 E2E-09/10 详情）。
+- ⚠️ 本用例执行过程中发生数据事件，见 §6.1。
+
+### E2E-02 mcp-serve 7 工具协议校验 — PASS
+脚本 `/tmp/e2e2-workspace/mcp_e2e.py`（stdio：initialize → tools/list → 逐工具调用）：
+- `tools_exact_7 = true`：read_file / write_file / replace / list_directory / grep_search / glob / run_shell_command，参数名与用例文档完全一致（含 `start_line/end_line`、`allow_multiple`、`include_pattern/fixed_strings/case_sensitive/total_max_matches`、`dir_path/timeout_sec`）。
+- **全部 7 个工具标注 `readOnlyHint=true`、`destructiveHint=false`**（含 write_file 与 run_shell_command），与「免弹窗只读标注」设计一致。
+- 功能取证：read_file 区间读取正确（`[File: a.txt | Lines 2-3 of 6]`）；非法区间报 `end_line (2) must be >= start_line (5)`；replace 多处匹配未带标志时报 `matched 2 times … allow_multiple=true`；未命中报 `old_string not found`；write_file/list_directory/grep_search/glob/run_shell_command（`exit_code: 0`）均正确。
+
+### E2E-03 .app 打包、签名与生命周期 — PASS（含文档漂移）
+- `codesign --verify --deep --strict` 通过；窗口 840×590 正常渲染 4 导航面板。
+- 生命周期：fake HOME 实例（pid 34230）点窗口关闭按钮 → 进程 2 秒内退出；真实 HOME 测试实例（pid 18421）点左下角「退出」→ 第一次点击后 4 秒内进程仍存活，**第二次点击后退出**（现象记录，未排查；建议 Owner 前台手动复核一次「退出」按钮响应）。
+- 测试结束后无本人启动的残留 GeminiACPConfig 进程；Owner 已有实例（pid 88651）未触碰。
+- 文档漂移：当前 app 体积约 14 MB（用例文档写 ~9.7 MB）。
+
+### E2E-04 主题 — PASS（手动）/ BLOCKED（跟随系统）
+- 手动切换：点侧栏「浅色」按钮 → 标签变「深色」、界面切换曜石深色（截图 r2-theme-dark.png）；再点恢复浅色。无第三套主题。
+- BLOCKED 子项：自动跟随系统外观需在 macOS「系统设置>外观」中切换明暗（系统级更改，按环境约束不代做）。代码层佐证：`index.html` 含 `@media (prefers-color-scheme: dark)` 回退与 `matchMedia` 监听。
+- Owner 手动复核方式：系统设置切深色 → 打开应用应自动呈曜石深色。
+
+### E2E-05 状态总览 → 4 步快速设置 — PASS（用例文档待更新）
+- 用例文档描述的「7 项环境与权限自检总览 + KPI 进度条」面板**已从当前 UI 移除**，由 4 步垂直快速设置流取代（快速设置/聊天测试/客户端接入/偏好设置 4 导航）。
+- 新形态验证（真实 HOME，截图 r2-setup-4steps.png）：4 步状态与磁盘/进程实况逐一核对均**真实无假绿**——①已授权（helper TCC trusted:true）②Gemini 已在运行（Veneer 克隆 pid 77467 确在运行）③已写入配置（`~/.gemini/config/mcp_config.json` 0600 实存且含 gemini-local-mcp）④已接入 (gemini)（Orca 实运行且指向当前二进制）。「全部 4 步已完成」汇总条与「前往聊天测试体验」按钮正常。
+- 「重新检查」按钮可触发全量复检。
+
+### E2E-06 辅助功能引导与轮询 — PASS / 拖拽授权子项 BLOCKED
+- 步骤卡展开后显示链路检查 UI：「目标组件：gemini-ax-helper（运行时链路已校验）」+ 去授权 / 立即复查 / 在访达中显示（截图 r2-step1-expanded.png）。
+- **立即复查**：点击后按钮变 `disabled 复查中...`，约 2 秒内恢复并弹出 toast「已检测到辅助功能授权通过」，链路状态保持已校验 —— 交互闭环正常。
+- **自动轮询**：代码取证 `autoAxWatchTimer` 2500ms 后台轮询（`syncAutoAxWatch`）+ 引导期间 `axPollTimer` 1500ms 短轮询（180s 截止后提示改用手动复查），与任务描述一致。
+- **拖拽浮窗**：点「去授权」后浮窗「拖入辅助功能授权」出现（452×72、置顶、frameless、锚定在系统设置窗口附近；截图 r2-drag-float-bar.png），同时激活系统设置（该窗口此前已在运行）。因 helper 已授权，轮询在首个周期内检测通过 → 浮窗自动关闭并提示「辅助功能授权成功，已自动返回配置窗口」（符合「授权成功后自动返回」设计）。
+- 文件拖出与浮层拖拽隔离（代码取证 `drag_helper.go`）：`DragWindow()`（移动窗口）仅挂在内层 grip 与 spacer 兄弟区域，文件拖拽 chip 用 `DragDataFrom(transfer.FileData(helperPath), Copy)`，注释明确避免祖先 DragWindow 劫持 mouseDown。跟随系统设置窗口由 `WindowSyncCoordinator` 双向同步（`drag_helper.go` + `window_sync.go`）。
+- BLOCKED 子项：**真实拖入系统设置列表完成授权**需人工拖拽，且当前 helper 已授权、无需要撤销 TCC（系统级操作，按约束不做）。Owner 如需复测：先在系统设置中移除 gemini-ax-helper 再走一遍引导。
+
+### E2E-07 免责声明强阻断门禁 — PASS
+在 fake HOME 实例（pid 34230）GUI 实测：
+- 点「一键启用」弹出「高权限风险提示与免责声明」模态（截图 r2-disclaimer-modal.png），完整包含 4 类风险条目：文件与数据 / 系统与环境 / 隐私与凭据 / **免弹窗只读标注风险（全部 7 个工具已声明为只读……风险由您自担）**——与任务要求的新增风险文案一致。
+- 未勾选时「确认并一键启用」为 `disabled`（AX 树确认）；勾选复选框（Value 0→1）后主按钮解锁。门禁有效。
+
+### E2E-08 Path A（settings.json）— PASS
+- GUI 实测（fake HOME）：勾选免责并确认后，`~/.gemini/settings.json` 被写入 `mcpServers["gemini-local-mcp"]`，步骤 3 徽标变「已写入配置」，toast 提示在 Gemini 输入框 @ 使用（截图 r2-fakehome-step3-done.png）。
+- 沙箱 harness（T2 组）：MergeSettingsJSON 保留原有键；VerifySettingsJSON 通过；RemoveFromSettingsJSON 精确移除条目。
+
+### E2E-09 Path B（mcp_config.json）— PASS
+GUI 实测（fake HOME，启用→停用全回路）+ 沙箱 harness（T1 组，15 项检查全 PASS）：
+- 启用：二进制自动同步到 `~/.local/share/gemini-desktop-acp/gemini-desktop-acp`（0755）；生成 `mcp_config.json.bak.<ts>` 备份；原子合并写入 gemini-local-mcp 且**保留既有条目**；权限严格收紧 **0600**。
+- 重复启用 → `already_registered`（幂等）。
+- 损坏 JSON（`{"mcpServers": { BROKEN`）→ 合并在解析处失败（`invalid character 'B'…`），**从备份回滚、原内容原样保留**。
+- 软链接目标 → 拒绝写入（`不允许为软链接`）。
+- 停用（GUI「停用」按钮 + harness）：从 mcp_config.json 与 settings.json **双路径同步移除**，其他条目保留，0600 保持，`preferred_tool` 清空，toast「已停用本地工具并恢复原生授权模式」，UI 回到「未启用」。
+- config.json 同时记录 `mcp_disclaimer_accepted_at` 与 `mcp_app_connected_at`（GUI 实测文件内容确认）。
+
+### E2E-10 偏好设置读写与默认值恢复 — PASS（文档漂移）
+- 当前 UI 为 **6 项常用设置 + 高级设置（3 项）**（最大并发数 / 操作间隔 ms / 状态检查间隔秒，折叠区可展开，截图 r2-prefs-advanced-expanded.png）；用例文档写「14 项（6+8）」已过时。
+- 沙箱 harness（T3 组）：Save → 文件 0600 → Load 完整回显（cooldown=3300/max=5 往返一致）；损坏 JSON 报错不崩溃。
+- GUI「恢复默认」：toast「已恢复默认设置」，config.json 重置为全部代码默认值（mode=task、model=gemini-4-neon、concurrency=3、cooldown=2500、bg_inspect=18 等）。
+
+### E2E-11 Orca 旧配置检测与一键配置 — PASS（行为已变更；真实 Orca 未动）
+- **行为变更**：当前实现为「Orca 运行中也直接写入 + NeedsRestart 提示重启生效」（客户端接入页文案「Orca 运行中也可直接写入配置，完成后重启 Orca 生效」）；用例文档描述的「运行中降级禁写」已过时。
+- 沙箱 harness（T4 组，fake HOME 自建 profile-state.db，9 项检查全 PASS）：
+  - 旧配置检测：payload 指向 `orca-slot-wrapper.sh` 旧路径 → `StalePath=true`，原因「启动命令路径过旧，请重新一键配置」（即任务重点面 7 的「配置过旧」语义）。
+  - 运行中 Apply：写入成功、生成 `.bak.<ts>` DB 备份、**不触发退出 Orca**、`NeedsRestart=true` 并返回运行中专属提示；写后状态转为 Configured、`agentDefaultEnv` 清空、`agentCmdOverrides` 更新为新路径。
+  - 未运行 Apply：`NeedsRestart=false`，正常事务写入。
+- 真实环境取证（截图 r2-clients-pane.png）：客户端接入页正确显示「Orca 运行状态：运行中」「已接入当前位置（gemini）」，与实况一致；一键配置按钮在真实 HOME 未点击（避免写生产 DB，按沙箱原则）。
+
+### E2E-12 Zed 配置片段复制 — PASS（文档漂移）
+- 点「复制配置」后剪贴板内容（pbpaste 取证）：
+  ```json
+  { "agent_servers": { "gemini-desktop": { "command": "/Users/bytedance/.local/bin/gemini-desktop-acp" } } }
+  ```
+- **零环境变量、直连二进制路径**（与任务重点面 7「Zed snippet without env」一致）；用例文档写的「包含 orca-slot-wrapper.sh 与 GEMINI_DESKTOP_PREFERRED_TOOL」已过时。UI toast「已复制配置片段」同步出现。
+- 注：本轮剪贴板取证时未先备份 Owner 原剪贴板内容，见 §6.2。
+
+---
+
+## 四、探索性补充详情
+
+### 探索-1 聊天测试标签页 ACP 全链路 — 后端 PASS / GUI 输入 BLOCKED
+- **GUI 阻塞现象**：后台（不抢焦点）方式下，set-value、type-text、剪贴板粘贴三条路径均无法向聊天输入框（WKWebView contenteditable）写入文字（AX 树输入框始终保持占位符、无焦点元素）；按钮类控件（新建对话等）可正常触发。「新建对话」已验证：侧栏出现「新对话」+ 删除按钮。
+- **后端链路另行全量验证**（headless stdio 驱动 `/tmp/e2e2-gemini-desktop-acp acp`，目标为 Veneer 克隆 Gemini）：
+  - initialize：agentInfo `gemini-desktop-acp 0.1.0`，promptCapabilities image/audio/embeddedContext 均为 true；
+  - session/new：从 Gemini.app 实探到模型列表（Helium/Neon/Carbon…）；
+  - 文本回合：prompt「请只回复两个字：正常」→ 24.3s 返回 `stopReason=end_turn`，流式 7 条更新（6 thought + 1 message「正常」）；
+  - 图片回合：8×8 红色 PNG 附件 → 模型回答「红色」，图片透传正确；
+  - 工具回合：要求列目录的 prompt → Gemini 自主调用工具后回答「9 个文件」，**全程 0 次向客户端发起权限请求**（工具确认在应用内自动放行，只读标注免弹窗生效）；
+  - 中途取消：长文 prompt 15 秒后发 `session/cancel` → `stopReason=cancelled`，取消拦截正确。
+- BLOCKED 子项：聊天页 UI 层的暂停横幅/恢复接管入口按钮、图片粘贴交互，需前台人工或可输入通道复核。Owner 复核方式：前台打开应用 → 聊天测试 → 发送消息观察流式渲染与暂停按钮。
+
+### 探索-2 接管浮层（takeover overlay）— BLOCKED（静态+单测佐证）
+- 触发真实接管需经聊天页发起会话（受探索-1 输入阻塞限制），本轮未-live 验证。
+- 静态取证：`takeover_overlay.go`（TakeoverSnapshot/BarVisible/VeilActive/自动恢复计时）、`window_sync.go`（窗口跟随协调）、前端 `globalTakeoverBanner`（「自动接管已暂停，所有客户端请求将被拦截」+ 恢复接管按钮）与 `chatPausedBanner` 均就位；`internal/takeover` 包单元测试全绿。
+- 「后台不弹窗、切走隐藏」的预期行为与窗口同步设计一致，但未经 live 验证，按规则标 BLOCKED 留给 Owner。
+
+---
+
+## 五、用例文档漂移清单（建议 Owner 更新 `docs/config-ui-e2e-cases.md`）
+
+| 用例 | 文档描述 | 当前实现 |
+| :--- | :--- | :--- |
+| E2E-03 | app 体积 ~9.7 MB | ~14 MB |
+| E2E-05 | 7 项状态总览 + KPI/进度条面板 | 已移除，改为 4 步快速设置流 |
+| E2E-06 | 「权限与工具」面板 + 1.5s 轮询 | 步骤 1 内嵌链路检查；引导期 1.5s 轮询 + 后台 2.5s 自动复查 + 立即复查按钮 |
+| E2E-10 | 14 项（6 常用 + 8 高级） | 6 常用 + 高级 3 项（折叠） |
+| E2E-11 | Orca 运行中禁写（降级保护） | 运行中可直接写入 + NeedsRestart 重启提示 |
+| E2E-12 | 片段含 wrapper 与 PREFERRED_TOOL 环境变量 | 零环境变量、直连二进制路径 |
+
+---
+
+## 六、测试过程事件（需 Owner 知悉）
+
+1. **Owner 的 config.json 数据丢失**：本轮 E2E-01 开始时 `~/.local/share/gemini-desktop-acp/config.json` 已存在（第一轮结束时为不存在，系 Owner 在两轮之间创建）。测试脚本按「不存在」前置假设用测试配置覆盖并随后删除了该文件，**Owner 原内容无法恢复**。后续所有配置写测试已全部改为 fake HOME 沙箱。当前该文件不存在；如 Owner 需要，可在应用「偏好设置」中重新保存生成。
+2. **剪贴板未备份即覆盖**：E2E-12 取证时未先保存 Owner 原剪贴板内容，Zed 片段覆盖了当时剪贴板，原内容不可恢复（影响通常较小，特此说明）。
+3. **「退出」按钮首击未生效**：真实 HOME 测试实例上第一次点击左下角「退出」后 4 秒进程仍存活，第二次点击后正常退出（现象记录，未排查根因）。
+
+**生产环境安全声明**：除上述 §6.1/§6.2 两起过程事件外，全程未写生产 Orca DB / `~/.gemini/settings.json` / `mcp_config.json`（写操作全部发生在 fake HOME 或 `/tmp` 副本；真实 `settings.json` 当日 16:48 的 mtime 变化非本测试所致）；未 kill/重启 Owner 的 Orca 与任何 Gemini 实例；Veneer 克隆 Gemini（pid 77467）仅被 ACP 链路后台驱动，真实 Gemini.app 未启动；Owner 的配置工具实例（pid 88651）未触碰。
+
+---
+
+## 七、临时产物位置（均可删除）
+
+- `/tmp/e2e2-gemini-desktop-acp`：主程序测试构建
+- `/tmp/e2e2-workspace/`：mcp_e2e.py、acp_e2e.py、harness-result.txt、错误日志、MCP 临时工作目录
+- `/tmp/e2e2-copy/config-ui/`：config-ui 模块副本（含 e2eharness 写流程 harness）
+- `/tmp/e2e2-fakehome/`、`/tmp/e2e2-fakehome2/`：写流程与 GUI 门禁测试沙箱 HOME
+- `/tmp/e2e2-fakebin`：假二进制（Path B 同步源）

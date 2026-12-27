@@ -57,7 +57,7 @@ make install
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `GEMINI_DESKTOP_MODE` | `task` | 默认模式：`task` 或 `ask` |
-| `GEMINI_DESKTOP_MODEL` | `gemini-auto` | 默认模型 ID |
+| `GEMINI_DESKTOP_MODEL` | `gemini-4-neon` | 默认模型 ID |
 | `GEMINI_DESKTOP_AUTO_APPROVE` | `1` | `1` 自动点击工具确认卡，`0` 关闭 |
 | `GEMINI_DESKTOP_HUB_DIR` | `~/.local/share/gemini-desktop-acp/workspace` | 任务交接文件（`result.md`、附件、`prior_context.md`）专属目录 |
 | `GEMINI_DESKTOP_PREFERRED_TOOL` | 空（不注入） | 可选 MCP 工具名（如 `@desktop-commander`），开启后业务目录优先走该 MCP 并在断连时自动重试一次 |

@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方案 2：强卡片分区 · Gemini 配置原型</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --win-bg: #f5f5f7;
+    --sidebar-bg: #ebedf2;
+    --card-bg: #ffffff;
+    --border: rgba(0, 0, 0, 0.075);
+    --border-strong: rgba(0, 0, 0, 0.14);
+    --text-primary: #1d1d1f;
+    --text-secondary: #636366;
+    --text-tertiary: #8e8e93;
+    --accent: #007aff;
+    --accent-hover: #0066d6;
+    --accent-soft: rgba(0, 122, 255, 0.09);
+    --accent-border: rgba(0, 122, 255, 0.30);
+    --ok: #248a3d;
+    --ok-soft: rgba(40, 205, 65, 0.13);
+    --brand-grad: linear-gradient(145deg, #2563eb 0%, #0ea5e9 100%);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: #dfe3eb;
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 20px 36px;
+    gap: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .preview-bar {
+    width: 840px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #48484a;
+  }
+  .preview-title { font-weight: 600; color: #1d1d1f; }
+  .preview-controls { display: flex; gap: 6px; align-items: center; }
+  .preview-btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    background: rgba(255, 255, 255, 0.75);
+    color: #3a3a3c;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .preview-btn.active {
+    background: #1d1d1f;
+    color: #ffffff;
+    border-color: #1d1d1f;
+  }
+
+  .window {
+    width: 840px;
+    height: 590px;
+    background: var(--win-bg);
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.10);
+    display: grid;
+    grid-template-columns: 212px 1fr;
+    overflow: hidden;
+  }
+
+  .sidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px 14px;
+  }
+  .traffic-lights { display: flex; gap: 8px; padding: 2px 4px 18px; }
+  .tl { width: 12px; height: 12px; border-radius: 50%; }
+  .tl-r { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+  .tl-y { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+  .tl-g { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--brand-grad);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .brand-name { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 11px; color: var(--text-tertiary); margin-top: 1px; }
+
+  .nav { display: flex; flex-direction: column; gap: 3px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px;
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    font-size: 13px; color: var(--text-primary);
+    border: none; background: transparent; text-align: left; font-family: inherit;
+  }
+  .nav-item.active { background: var(--accent); color: #ffffff; font-weight: 500; }
+  .nav-item svg { opacity: 0.72; flex-shrink: 0; }
+  .nav-item.active svg { opacity: 1; }
+
+  .main { display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    height: 48px; padding: 0 28px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .topbar-title { font-size: 14px; font-weight: 600; }
+  .btn-text {
+    background: transparent; border: none; color: var(--text-secondary);
+    font-size: 12px; display: inline-flex; align-items: center; gap: 5px;
+    cursor: pointer; padding: 4px 8px; border-radius: 6px; font-family: inherit;
+  }
+  .btn-text:hover { background: rgba(0,0,0,0.045); color: var(--text-primary); }
+
+  .content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 26px 32px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 方案 2 核心：三段式强分区（已完成细条组 + 留白 + 当前步 Hero 大卡 + 留白 + 待完成细条组） */
+  .zone { display: flex; flex-direction: column; }
+  .zone-done { gap: 6px; margin-bottom: 22px; }
+  .zone-done:empty { display: none; }
+  .zone-hero { margin-bottom: 22px; }
+  .zone-upcoming { gap: 6px; }
+  .zone-upcoming:empty { display: none; }
+
+  .zone-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    letter-spacing: 0.02em;
+    margin-bottom: 6px;
+    padding-left: 2px;
+  }
+
+  /* 细条摘要（已完成 & 未到步） */
+  .slim-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+  }
+  .slim-done {
+    background: rgba(255, 255, 255, 0.56);
+    border: 1px solid rgba(0, 0, 0, 0.055);
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 12px;
+    transition: background 140ms ease;
+  }
+  .slim-done:hover { background: rgba(255, 255, 255, 0.88); }
+  .slim-done-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .slim-left { display: flex; align-items: center; gap: 9px; }
+  .check-pill {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--ok-soft); color: var(--ok);
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .slim-done-extra {
+    display: none;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .slim-done.expanded .slim-done-extra { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+  .slim-upcoming {
+    background: transparent;
+    border: 1px dashed rgba(0, 0, 0, 0.09);
+    color: var(--text-tertiary);
+    opacity: 0.78;
+  }
+  .num-muted {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: rgba(0,0,0,0.055); color: var(--text-tertiary);
+    font-size: 11px; font-weight: 500;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+
+  /* 当前步 Hero 大卡片 */
+  .hero-card {
+    background: var(--card-bg);
+    border: 1.5px solid var(--accent-border);
+    border-radius: 14px;
+    padding: 22px 24px 20px;
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+  .hero-title {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.015em;
+  }
+  .hero-desc {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+    margin-top: 6px;
+    max-width: 480px;
+  }
+  .hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn {
+    height: 32px; padding: 0 15px; border-radius: 8px;
+    font-size: 13px; font-weight: 500; font-family: inherit;
+    border: 1px solid var(--border-strong); background: #fff; color: var(--text-primary);
+    cursor: pointer; transition: all 140ms ease;
+  }
+  .btn:hover { background: #f5f5f7; }
+  .btn-primary { background: var(--accent); border-color: transparent; color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
+  .btn-ghost:hover { background: rgba(0,0,0,0.045); color: var(--text-primary); }
+  .btn-sm { height: 26px; padding: 0 10px; font-size: 11.5px; border-radius: 6px; }
+  .sel {
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: #fff;
+    font-size: 12.5px; color: var(--text-primary); font-family: inherit;
+  }
+</style>
+</head>
+<body>
+
+<div class="preview-bar">
+  <span class="preview-title">方案 2：强卡片分区（Hero 当前大卡 + 上下细条摘要，大留白拉开层级）</span>
+  <div class="preview-controls">
+    <span>预览状态：</span>
+    <button class="preview-btn" data-step="1">第 1 步</button>
+    <button class="preview-btn active" data-step="2">第 2 步</button>
+    <button class="preview-btn" data-step="3">第 3 步</button>
+    <button class="preview-btn" data-step="4">第 4 步</button>
+    <button class="preview-btn" data-step="5">全部完成</button>
+  </div>
+</div>
+
+<div class="window">
+  <aside class="sidebar">
+    <div class="traffic-lights">
+      <span class="tl tl-r"></span><span class="tl tl-y"></span><span class="tl tl-g"></span>
+    </div>
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Gemini 配置</div>
+        <div class="brand-sub">桌面助手</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>快速设置</span>
+      </button>
+      <button class="nav-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>状态总览</span>
+      </button>
+      <button class="nav-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>参数设置</span>
+      </button>
+      <button class="nav-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/></svg>
+        <span>客户端接入</span>
+      </button>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">快速设置</div>
+      <button class="btn-text" onclick="render(currentStep)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>重新检查</span>
+      </button>
+    </header>
+
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<script>
+  const checkSVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const steps = [
+    {
+      idx: 1,
+      title: '授予辅助功能权限',
+      desc: '打开系统设置与置顶拖拽浮窗，将组件图标拖入列表即可完成授权。',
+      actions: '<button class="btn btn-primary" onclick="render(2)">去授权</button><button class="btn">立即复查</button><button class="btn btn-ghost">在访达中显示</button>'
+    },
+    {
+      idx: 2,
+      title: '确认 Gemini 应用已打开',
+      desc: '保持桌面端 Gemini 应用处于运行与已登录状态，完成后自动进入下一步。',
+      actions: '<button class="btn btn-primary" onclick="render(3)">打开 Gemini</button><button class="btn">刷新状态</button>'
+    },
+    {
+      idx: 3,
+      title: '启用本地免授权工具',
+      desc: '免除逐目录弹窗授权，启用前需阅读并确认高权限风险提示。',
+      actions: '<button class="btn btn-primary" onclick="render(4)">一键启用</button>'
+    },
+    {
+      idx: 4,
+      title: '配置 Orca 接入',
+      desc: '选择目标位置，将当前环境一键接入 Orca。',
+      actions: '<select class="sel"><option>gemini</option><option>grok</option><option>kiro</option></select><button class="btn btn-primary" onclick="render(5)">一键配置 Orca</button><button class="btn btn-ghost">复制命令</button>'
+    }
+  ];
+
+  let currentStep = 2;
+
+  function render(step) {
+    currentStep = step;
+    document.querySelectorAll('.preview-btn').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.step) === step);
+    });
+    const done = steps.filter(s => s.idx < step);
+    const cur = steps.find(s => s.idx === step);
+    const up = steps.filter(s => s.idx > step);
+
+    let html = '';
+    if (done.length > 0) {
+      html += '<div class="zone zone-done">';
+      html += '<div class="zone-label">已完成</div>';
+      done.forEach(s => {
+        html += `<div class="slim-row slim-done" onclick="this.classList.toggle('expanded')">
+          <div class="slim-done-top">
+            <span class="slim-left"><span class="check-pill">${checkSVG}</span><span>${s.title}</span></span>
+            <span style="font-size:11px;color:var(--ok);font-weight:500;">已完成</span>
+          </div>
+          <div class="slim-done-extra">
+            <span>${s.desc}</span>
+            <button class="btn btn-sm" onclick="event.stopPropagation(); render(${s.idx})">重新操作</button>
+          </div>
+        </div>`;
+      });
+      html += '</div>';
+    }
+
+    if (cur) {
+      html += `<div class="zone zone-hero">
+        <div class="hero-card">
+          <div class="hero-eyebrow">第 ${cur.idx} 步 · 共 4 步</div>
+          <div class="hero-title">${cur.title}</div>
+          <div class="hero-desc">${cur.desc}</div>
+          <div class="hero-actions">${cur.actions}</div>
+        </div>
+      </div>`;
+    } else {
+      html += `<div class="zone zone-hero">
+        <div class="hero-card" style="border-color:rgba(36,138,61,0.30);">
+          <div class="hero-eyebrow" style="color:var(--ok);background:var(--ok-soft);">全部完成 · 4 / 4</div>
+          <div class="hero-title">首次配置已就绪</div>
+          <div class="hero-desc">全部 4 项检查均已通过，可以直接在 Orca 中使用 Gemini。</div>
+          <div class="hero-actions"><button class="btn" onclick="render(1)">重新演示</button></div>
+        </div>
+      </div>`;
+    }
+
+    if (up.length > 0) {
+      html += '<div class="zone zone-upcoming">';
+      html += '<div class="zone-label">稍后进行</div>';
+      up.forEach(s => {
+        html += `<div class="slim-row slim-upcoming">
+          <span class="slim-left"><span class="num-muted">${s.idx}</span><span>${s.title}</span></span>
+          <span style="font-size:11px;">待上一步完成</span>
+        </div>`;
+      });
+      html += '</div>';
+    }
+
+    document.getElementById('content').innerHTML = html;
+  }
+
+  document.querySelectorAll('.preview-btn').forEach(btn => {
+    btn.addEventListener('click', () => render(Number(btn.dataset.step)));
+  });
+  render(2);
+</script>
+</body>
+</html>

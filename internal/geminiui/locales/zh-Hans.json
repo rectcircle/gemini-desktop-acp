@@ -1,0 +1,123 @@
+{
+  "locale": "zh-Hans",
+  "aux_window_titles": [
+    "设置"
+  ],
+  "sidebar_busy_suffixes": [
+    "，进行中",
+    ", 进行中",
+    "，正在生成",
+    ", 正在生成",
+    "，需要输入",
+    ", 需要输入",
+    "，需要输入内容",
+    ", 需要输入内容",
+    "，等待输入",
+    ", 等待输入",
+    "，正在等待输入",
+    ", 正在等待输入"
+  ],
+  "sidebar_pinned_suffixes": [
+    "，已固定",
+    ", 已固定"
+  ],
+  "new_chat_labels": [
+    "发起新对话",
+    "新建对话",
+    "新对话"
+  ],
+  "copy_response_labels": [
+    "复制回答"
+  ],
+  "stop_responding_labels": [
+    "停止回答"
+  ],
+  "continue_button_ids": [
+    "tab_stop_继续"
+  ],
+  "allow_keywords": [
+    "允许"
+  ],
+  "allow_once_keywords": [
+    "允许一次"
+  ],
+  "allow_always_keywords": [
+    "始终"
+  ],
+  "deny_keywords": [
+    "不允许",
+    "拒绝",
+    "取消"
+  ],
+  "folder_picker_keywords": [
+    "文件夹"
+  ],
+  "add_new_folder_keywords": [
+    "添加新文件夹"
+  ],
+  "model_label_keywords": [
+    "日常帮助",
+    "更深入的分析",
+    "代码和复杂工作"
+  ],
+  "locked_model_keywords": [
+    "已锁定",
+    "锁定",
+    "未解锁",
+    "锁",
+    "已停用",
+    "不可用",
+    "升级",
+    "订阅"
+  ],
+  "model_element_aliases": {
+    "helium": ["氦"],
+    "hydrogen": ["氢"],
+    "neon": ["氖"],
+    "carbon": ["碳"],
+    "argon": ["氩"],
+    "lithium": ["锂"],
+    "beryllium": ["铍"],
+    "boron": ["硼"],
+    "nitrogen": ["氮"],
+    "oxygen": ["氧"],
+    "fluorine": ["氟"],
+    "silicon": ["硅"],
+    "krypton": ["氪"],
+    "xenon": ["氙"]
+  },
+  "ignored_progress_exact": [
+    "答得好",
+    "答得不好",
+    "复制回答",
+    "更多操作",
+    "来源",
+    "取消",
+    "允许",
+    "打开",
+    "展开",
+    "收起",
+    "已展开",
+    "已收起",
+    "查看备份",
+    "完成",
+    "重新生成"
+  ],
+  "ignored_progress_contains": [
+    "查看备份",
+    "已为本次任务备份",
+    "备份最多保留",
+    "gemini 是 ai"
+  ],
+  "backup_row_keywords": [
+    "查看备份",
+    "已为本次任务备份"
+  ],
+  "timestamp_prefixes": [
+    "今天 ",
+    "昨天 "
+  ],
+  "timestamp_contains_with_colon": [
+    "月"
+  ]
+}

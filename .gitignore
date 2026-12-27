@@ -1,5 +1,6 @@
 # Build artifacts
 bin/
+tools/config-ui/dist/
 
 # Local debug logs & scratch files
 .debug/

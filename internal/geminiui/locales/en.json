@@ -1,0 +1,125 @@
+{
+  "locale": "en",
+  "aux_window_titles": [
+    "settings",
+    "preferences"
+  ],
+  "sidebar_busy_suffixes": [
+    ", in progress",
+    "，in progress",
+    ", working",
+    "，working",
+    ", needs input",
+    "，needs input",
+    ", waiting for input",
+    "，waiting for input",
+    ", requires input",
+    "，requires input"
+  ],
+  "sidebar_pinned_suffixes": [
+    ", pinned",
+    "，pinned"
+  ],
+  "new_chat_labels": [
+    "new chat"
+  ],
+  "copy_response_labels": [
+    "copy response"
+  ],
+  "stop_responding_labels": [
+    "stop responding",
+    "stop generating"
+  ],
+  "continue_button_ids": [
+    "tab_stop_Continue"
+  ],
+  "allow_keywords": [
+    "allow"
+  ],
+  "allow_once_keywords": [
+    "allow once"
+  ],
+  "allow_always_keywords": [
+    "always"
+  ],
+  "deny_keywords": [
+    "don't allow",
+    "dont allow",
+    "do not allow",
+    "disallow",
+    "deny",
+    "decline",
+    "reject",
+    "cancel"
+  ],
+  "folder_picker_keywords": [
+    "folder"
+  ],
+  "add_new_folder_keywords": [
+    "add new folder"
+  ],
+  "model_label_keywords": [
+    "pro",
+    "flash",
+    "thinking",
+    "gemini",
+    "everyday help",
+    "deeper analysis",
+    "complex work"
+  ],
+  "locked_model_keywords": [
+    "locked",
+    "lock",
+    "padlock",
+    "disabled",
+    "unavailable",
+    "upgrade",
+    "subscribe"
+  ],
+  "model_element_aliases": {
+    "helium": ["helium"],
+    "hydrogen": ["hydrogen"],
+    "neon": ["neon"],
+    "carbon": ["carbon"],
+    "argon": ["argon"],
+    "lithium": ["lithium"],
+    "beryllium": ["beryllium"],
+    "boron": ["boron"],
+    "nitrogen": ["nitrogen"],
+    "oxygen": ["oxygen"],
+    "fluorine": ["fluorine"],
+    "silicon": ["silicon"],
+    "krypton": ["krypton"],
+    "xenon": ["xenon"]
+  },
+  "ignored_progress_exact": [
+    "info",
+    "good response",
+    "bad response",
+    "copy response",
+    "copy",
+    "more",
+    "more actions",
+    "sources",
+    "cancel",
+    "allow",
+    "open",
+    "expand",
+    "collapse",
+    "done",
+    "regenerate",
+    "view backup",
+    "view backups"
+  ],
+  "ignored_progress_contains": [
+    "backed up for this task",
+    "backups are kept",
+    "view backup",
+    "gemini is ai and can make mistakes"
+  ],
+  "backup_row_keywords": [
+    "view backup",
+    "backed up for this task"
+  ],
+  "timestamp_at_am_pm": true
+}

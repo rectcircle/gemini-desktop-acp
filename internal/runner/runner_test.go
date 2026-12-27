@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -24,6 +25,7 @@ type mockDriver struct {
 	replyText            string
 	dispatchedConv       string
 	lastPrompt           string
+	lastMountDir         string
 	stopped              atomic.Bool
 	simulateBgConv       bool
 	bgInspectCount       atomic.Int32
@@ -38,6 +40,7 @@ func (m *mockDriver) ListConvs(ctx context.Context) (*ax.Result, error) {
 func (m *mockDriver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
 	n := m.dispatchCalls.Add(1)
 	m.lastPrompt = prompt
+	m.lastMountDir = mountDir
 	if m.writeResultMD && !m.failFirstMCPThenPass {
 		// Extract absolute result.md path from prompt and write simulated Gemini output.
 		re := regexp.MustCompile(`(/[^\s（]+result\.md)`)
@@ -176,6 +179,9 @@ func TestRunnerTaskModeResultMD(t *testing.T) {
 	}
 	if !strings.Contains(drv.lastPrompt, "@desktop-commander") {
 		t.Fatalf("expected @desktop-commander instruction in task prompt, got: %s", drv.lastPrompt)
+	}
+	if drv.lastMountDir != "" {
+		t.Fatalf("expected empty mountDir (no folder-picker popover) when PreferredTool is set and no attachments, got %q", drv.lastMountDir)
 	}
 	// Verify deduplicated progress steps were streamed via OnStatus.
 	thinkingCount := 0
@@ -439,11 +445,46 @@ func TestRunnerSavesImageAndAudioAttachments(t *testing.T) {
 	if !strings.Contains(drv.lastPrompt, "view_file") {
 		t.Fatalf("expected native view_file instruction for multimodal attachments, got: %s", drv.lastPrompt)
 	}
+	if drv.lastMountDir != cfg.HubDir {
+		t.Fatalf("expected HubDir mounted when multimodal attachments are present, got %q", drv.lastMountDir)
+	}
 	attachDir := strings.TrimSuffix(resp.ResultFile, "result.md") + "attachments"
 	if info, err := os.Stat(attachDir + "/image-1.png"); err != nil || info.Size() == 0 {
 		t.Fatalf("expected saved image-1.png, err=%v", err)
 	}
 	if info, err := os.Stat(attachDir + "/audio-2.wav"); err != nil || info.Size() == 0 {
 		t.Fatalf("expected saved audio-2.wav, err=%v", err)
+	}
+}
+
+func TestRunnerSkipsFolderPickerForNativeGeminiUserHubDir(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	// Simulate Gemini.app's built-in ~/.gemini/users/user1 writable workspace.
+	nativeHub := filepath.Join(t.TempDir(), ".gemini", "users", "user1", "gemini-desktop-acp-hub")
+	cfg.HubDir = nativeHub
+	r := New(drv, st, cfg)
+
+	pngB64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	_, err = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-native-hub",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "看下这张图",
+		Attachments: []Attachment{
+			{Kind: "image", MimeType: "image/png", Data: pngB64},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if drv.lastMountDir != "" {
+		t.Fatalf("expected empty mountDir for native ~/.gemini/users hub even with images, got %q", drv.lastMountDir)
 	}
 }

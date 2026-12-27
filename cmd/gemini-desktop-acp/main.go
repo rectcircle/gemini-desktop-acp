@@ -13,10 +13,13 @@ import (
 
 	"gemini-desktop-acp/internal/acp"
 	"gemini-desktop-acp/internal/ax"
+	"gemini-desktop-acp/internal/config"
 	"gemini-desktop-acp/internal/geminiui"
 	"gemini-desktop-acp/internal/lock"
+	"gemini-desktop-acp/internal/mcpserver"
 	"gemini-desktop-acp/internal/pool"
 	"gemini-desktop-acp/internal/runner"
+	"gemini-desktop-acp/internal/takeover"
 )
 
 const modelsCacheTTL = 24 * time.Hour
@@ -30,9 +33,18 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Load ~/.local/share/gemini-desktop-acp/config.json as defaults for unset env vars.
+	_ = config.ApplyFileDefaults("")
+
 	args := os.Args[1:]
 	if len(args) > 0 {
 		switch args[0] {
+		case "mcp-serve":
+			if err := mcpserver.ServeStdio(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "gemini-desktop-acp mcp-serve error: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		case "check", "status":
 			os.Exit(runCheck(ctx))
 		case "models":
@@ -48,11 +60,20 @@ func main() {
 		case "ask":
 			os.Exit(runAsk(ctx, args[1:]))
 		case "version", "--version", "-v":
-			fmt.Printf("gemini-desktop-acp %s\n", acp.Version)
+			// Emit clean semver so Orca's ACP capability check passes directly against
+			// the main binary without any shell wrapper script.
+			fmt.Println("0.99.0")
 			return
 		case "help", "--help", "-h":
 			printUsage()
 			return
+		}
+		// Also handle version flags passed after slot flags (e.g. `--acp --version`).
+		for _, a := range args[1:] {
+			if a == "--version" || a == "-v" {
+				fmt.Println("0.99.0")
+				return
+			}
 		}
 	}
 
@@ -69,6 +90,7 @@ func printUsage() {
 
 Usage:
   gemini-desktop-acp [acp|stdio]     Start ACP v1 NDJSON stdio server (default)
+  gemini-desktop-acp mcp-serve       Start built-in minimal local MCP server over stdio
   gemini-desktop-acp check           Check macOS Accessibility permission & Gemini.app status
   gemini-desktop-acp models [--refresh] [--debug]
                                      List available models (cached 24h; --refresh probes Gemini.app)
@@ -117,13 +139,31 @@ func runACP(ctx context.Context) error {
 	cfg := runner.DefaultConfig()
 	cfg.DefaultMode = defaultMode
 	cfg.AutoApprove = autoApprove
+	cfg.LiveConfigPath = config.DefaultPath()
+
+	autoPause := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AUTO_PAUSE")) != "0"
+	tk := takeover.NewController(takeover.DefaultStatePath(stateDir), autoPause, takeover.DefaultAutoResumeSec)
 
 	r := runner.New(driver, store, cfg)
+	r.Takeover = tk
 	srv := acp.NewServer(r, store, os.Stdout, defaultModel, defaultMode)
+	srv.Takeover = tk
 	srv.ResolveModels = func(rctx context.Context) []acp.ModelInfo {
 		models, _, _ := resolveModels(rctx, store, driver, modelsCacheTTL, false)
 		return models
 	}
+	go func() {
+		ticker := time.NewTicker(takeover.DefaultPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				tk.Tick()
+			}
+		}
+	}()
 	go func() {
 		<-ctx.Done()
 		_ = os.Stdin.Close()

@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"gemini-desktop-acp/internal/ax"
+	"gemini-desktop-acp/internal/config"
 	"gemini-desktop-acp/internal/lock"
 	"gemini-desktop-acp/internal/pool"
+	"gemini-desktop-acp/internal/takeover"
 )
 
 const (
@@ -119,6 +121,7 @@ type Config struct {
 	HubDir            string
 	PreferredTool     string
 	PromptLang        string // "auto" (default), "zh", or "en"
+	LiveConfigPath    string // When set, reloaded before every turn so Config UI saves take effect immediately.
 }
 
 func envInt(key string, fallback int) int {
@@ -150,9 +153,27 @@ func defaultHubDir() string {
 		return env
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".local", "share", "gemini-desktop-acp", "workspace")
+		// Gemini.app natively owns ~/.gemini/users/user1 with built-in read/write access
+		// (no folder-picker NSPopover mount needed for either text or multimodal attachments).
+		return filepath.Join(home, ".gemini", "users", "user1", "gemini-desktop-acp-hub")
 	}
 	return filepath.Join(os.TempDir(), "gemini-desktop-acp-workspace")
+}
+
+// isNativeGeminiUserDir reports whether dir lives inside Gemini.app's built-in
+// writable workspace (~/.gemini/users/...), which needs zero folder-picker mounting.
+func isNativeGeminiUserDir(dir string) bool {
+	clean := filepath.Clean(strings.TrimSpace(dir))
+	if clean == "" {
+		return false
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		prefix := filepath.Join(home, ".gemini", "users") + string(filepath.Separator)
+		if strings.HasPrefix(clean+string(filepath.Separator), prefix) {
+			return true
+		}
+	}
+	return strings.Contains(clean, string(filepath.Separator)+".gemini"+string(filepath.Separator)+"users"+string(filepath.Separator))
 }
 
 // DefaultConfig returns sensible production defaults with optional env overrides.
@@ -218,9 +239,25 @@ type Response struct {
 // Runner coordinates instant dispatch locking, session pool leasing,
 // Task-mode result.md handoff, and Ask-mode reply extraction.
 type Runner struct {
-	Driver ax.Driver
-	Store  *pool.Store
-	Cfg    Config
+	Driver   ax.Driver
+	Store    *pool.Store
+	Cfg      Config
+	Takeover *takeover.Controller
+}
+
+func (r *Runner) waitIfPaused(ctx context.Context, notify func(string)) error {
+	if r.Takeover == nil {
+		return nil
+	}
+	if err := r.Takeover.CheckAcceptable(); err == nil {
+		return nil
+	}
+	notify("接管已暂停，当前任务已挂起等待恢复...")
+	if err := r.Takeover.WaitIfPaused(ctx); err != nil {
+		return err
+	}
+	notify("接管已恢复，继续执行...")
+	return nil
 }
 
 // New creates a Runner.
@@ -408,7 +445,7 @@ func buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, userProm
 		sb.WriteString("【工具分流要求】\n")
 		sb.WriteString("1. 专属目录内（")
 		sb.WriteString(hubDir)
-		sb.WriteString(" 下的图片/音频/视频附件、prior_context.md 与下方 result.md）：优先使用 Gemini 原生文件工具读写（原生支持完整的多模态看图与听音频，且只需对该固定专属目录授权一次）。\n")
+		sb.WriteString(" 下的图片/音频/视频附件、prior_context.md 与下方 result.md）：优先使用 Gemini 原生文件工具直接读写（该目录位于 Gemini 默认可写工作区内，无需弹窗授权，且原生支持完整的多模态看图与听音频）。\n")
 		if preferredTool != "" {
 			sb.WriteString("2. 业务项目目录（")
 			sb.WriteString(cwd)
@@ -560,6 +597,40 @@ func isMCPUnavailableReply(text, preferredTool string) bool {
 	return false
 }
 
+// reloadLiveConfig re-reads config.json before each turn when LiveConfigPath is configured,
+// so settings edited in Config UI take effect immediately without restarting Orca or ACP.
+func (r *Runner) reloadLiveConfig() Config {
+	cfg := r.Cfg
+	if strings.TrimSpace(cfg.LiveConfigPath) == "" {
+		return cfg
+	}
+	fc, exists, err := config.Load(cfg.LiveConfigPath)
+	if err != nil || !exists {
+		return cfg
+	}
+	if fc.Mode == ModeTask || fc.Mode == ModeAsk {
+		cfg.DefaultMode = fc.Mode
+	}
+	cfg.AutoApprove = fc.AutoApproveEnabled()
+	cfg.PreferredTool = strings.TrimSpace(fc.PreferredTool)
+	if strings.TrimSpace(fc.PromptLang) != "" {
+		cfg.PromptLang = strings.TrimSpace(fc.PromptLang)
+	}
+	if h := config.ExpandHome(fc.HubDir); strings.TrimSpace(h) != "" {
+		cfg.HubDir = h
+	}
+	if fc.MaxConcurrency > 0 {
+		cfg.MaxConcurrency = fc.MaxConcurrency
+	}
+	if fc.DispatchCooldownMS > 0 {
+		cfg.DispatchCooldown = time.Duration(fc.DispatchCooldownMS) * time.Millisecond
+	}
+	if fc.BgInspectSec > 0 {
+		cfg.BgInspectInterval = time.Duration(fc.BgInspectSec) * time.Second
+	}
+	return cfg
+}
+
 // RunTurn dispatches one user turn to macOS Gemini.app and returns the reply.
 // Following GeminiDock's concurrency pattern, dispatch.lock is held ONLY during
 // the UI submission window and released immediately before waiting for completion.
@@ -567,9 +638,10 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	if strings.TrimSpace(req.Prompt) == "" {
 		return nil, errors.New("prompt is empty")
 	}
+	liveCfg := r.reloadLiveConfig()
 	mode := req.Mode
 	if mode == "" {
-		mode = r.Cfg.DefaultMode
+		mode = liveCfg.DefaultMode
 	}
 	cwd := req.Cwd
 	if cwd == "" {
@@ -578,7 +650,7 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		}
 	}
 
-	turnCtx, cancel := context.WithTimeout(ctx, r.Cfg.TurnTimeout)
+	turnCtx, cancel := context.WithTimeout(ctx, liveCfg.TurnTimeout)
 	defer cancel()
 
 	notify := func(msg string) {
@@ -590,14 +662,14 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	// Prepare Task-mode handoff directory inside the dedicated global HubDir
 	// (never pollutes project repositories or triggers large-repo backups in Gemini.app).
 	stateDir := filepath.Dir(r.Store.DispatchLockPath())
-	hubDir := r.Cfg.HubDir
+	hubDir := liveCfg.HubDir
 	if strings.TrimSpace(hubDir) == "" {
 		hubDir = defaultHubDir()
 	}
 	tasksRoot := filepath.Join(hubDir, "tasks")
 	pruneOldTaskDirs(tasksRoot, 24*time.Hour)
 
-	zh := useChinesePrompt(r.Cfg.PromptLang)
+	zh := useChinesePrompt(liveCfg.PromptLang)
 	var taskID, taskDir, resultFile, priorContextFile, priorContextText string
 	var savedAttachments []SavedAttachment
 	actualUserPrompt := req.Prompt
@@ -626,7 +698,7 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 			actualUserPrompt = cur
 			notify(fmt.Sprintf("Saved prior handoff context to %s", priorContextFile))
 		}
-		payloadPrompt = buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, actualUserPrompt, r.Cfg.PreferredTool, savedAttachments, req.ConvID != "", zh)
+		payloadPrompt = buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, actualUserPrompt, liveCfg.PreferredTool, savedAttachments, req.ConvID != "", zh)
 	} else if len(req.Attachments) > 0 {
 		attachID := randomID("m")
 		var aerr error
@@ -638,8 +710,8 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	}
 
 	// Acquire cross-process concurrency slot (if MaxConcurrency > 0) to avoid burst rate-limit risk.
-	if r.Cfg.MaxConcurrency > 0 {
-		slotLock, serr := lock.AcquireSlot(turnCtx, stateDir, r.Cfg.MaxConcurrency)
+	if liveCfg.MaxConcurrency > 0 {
+		slotLock, serr := lock.AcquireSlot(turnCtx, stateDir, liveCfg.MaxConcurrency)
 		if serr != nil {
 			return nil, fmt.Errorf("acquire concurrency slot: %w", serr)
 		}
@@ -651,7 +723,7 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	recreatedDeleted := false
 	mcpRetried := false
 	for attempt := 0; attempt < 3; attempt++ {
-		resp, err := r.executeAttempt(turnCtx, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify)
+		resp, err := r.executeAttempt(turnCtx, liveCfg, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify)
 		if err != nil {
 			// If the bound Gemini.app conversation was manually deleted by the user,
 			// recreate a fresh conversation and replay our local transcript via prior_context.md.
@@ -672,7 +744,7 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 					if priorContextFile == "" {
 						notify("原 Gemini 对话已在 App 中被删除，正在自动新建对话继续...")
 					}
-					currentPrompt = buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, actualUserPrompt, r.Cfg.PreferredTool, savedAttachments, false, zh)
+					currentPrompt = buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, actualUserPrompt, liveCfg.PreferredTool, savedAttachments, false, zh)
 				} else {
 					notify("原 Gemini 对话已在 App 中被删除，正在自动新建对话继续...")
 					if saved := readTranscript(stateDir, req.SessionID); saved != "" {
@@ -692,10 +764,10 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		// temporarily unmounted (e.g. first turn after context compaction), silently retry
 		// once on the same conversation so the client re-injects the MCP tool catalog.
 		if !mcpRetried && resp.Source != "result.md" && convID != "" &&
-			isMCPUnavailableReply(resp.Text, r.Cfg.PreferredTool) {
+			isMCPUnavailableReply(resp.Text, liveCfg.PreferredTool) {
 			mcpRetried = true
-			notify(fmt.Sprintf("检测到 %s 暂时未挂载（可能刚触发上下文压缩），正在同一会话自动重试一次...", r.Cfg.PreferredTool))
-			currentPrompt = buildMCPRetryPrompt(r.Cfg.PreferredTool, resultFile, zh)
+			notify(fmt.Sprintf("检测到 %s 暂时未挂载（可能刚触发上下文压缩），正在同一会话自动重试一次...", liveCfg.PreferredTool))
+			currentPrompt = buildMCPRetryPrompt(liveCfg.PreferredTool, resultFile, zh)
 			continue
 		}
 		appendTranscript(stateDir, req.SessionID, priorContextText, actualUserPrompt, resp.Text)
@@ -706,13 +778,19 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 
 func (r *Runner) executeAttempt(
 	turnCtx context.Context,
+	cfg Config,
 	req Request,
 	mode, cwd, convID, payloadPrompt, resultFile, stateDir string,
 	notify func(string),
 ) (*Response, error) {
+	// Respect takeover pause before acquiring dispatch lock.
+	if err := r.waitIfPaused(turnCtx, notify); err != nil {
+		return nil, err
+	}
+
 	// Acquire instant dispatch lock ONLY for cooldown pacing + model switch + UI submission.
 	notify("Acquiring Gemini.app dispatch lock...")
-	lockCtx, lockCancel := context.WithTimeout(turnCtx, r.Cfg.DispatchLock)
+	lockCtx, lockCancel := context.WithTimeout(turnCtx, cfg.DispatchLock)
 	fl, err := lock.Acquire(lockCtx, r.Store.DispatchLockPath())
 	lockCancel()
 	if err != nil {
@@ -721,11 +799,11 @@ func (r *Runner) executeAttempt(
 
 	// Enforce minimum pacing between UI dispatches across all processes.
 	lastDispatchFile := filepath.Join(stateDir, "last_dispatch.ts")
-	if r.Cfg.DispatchCooldown > 0 {
+	if cfg.DispatchCooldown > 0 {
 		if raw, rerr := os.ReadFile(lastDispatchFile); rerr == nil {
 			if prevMs, perr := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); perr == nil {
 				elapsed := time.Since(time.UnixMilli(prevMs))
-				if wait := r.Cfg.DispatchCooldown - elapsed; wait > 0 {
+				if wait := cfg.DispatchCooldown - elapsed; wait > 0 {
 					select {
 					case <-turnCtx.Done():
 						_ = fl.Release()
@@ -754,7 +832,7 @@ func (r *Runner) executeAttempt(
 				fallbackLabel = swRes.Model
 			}
 			notify(fmt.Sprintf("模型 %s 未解锁或触发跳转浏览器，已自动降级回上一个模型：%s", req.Model, swRes.Model))
-			dispatchPrompt = buildModelFallbackPrompt(req.Model, fallbackLabel, swRes.Model, payloadPrompt, useChinesePrompt(r.Cfg.PromptLang))
+			dispatchPrompt = buildModelFallbackPrompt(req.Model, fallbackLabel, swRes.Model, payloadPrompt, useChinesePrompt(cfg.PromptLang))
 		}
 	}
 
@@ -764,10 +842,17 @@ func (r *Runner) executeAttempt(
 		submitRes, err = r.Driver.ContinueConv(turnCtx, convID, dispatchPrompt)
 	} else {
 		mountDir := ""
-		if mode == ModeTask {
-			mountDir = r.Cfg.HubDir
-			if strings.TrimSpace(mountDir) == "" {
-				mountDir = defaultHubDir()
+		hub := cfg.HubDir
+		if strings.TrimSpace(hub) == "" {
+			hub = defaultHubDir()
+		}
+		// Never open Gemini's folder-picker NSPopover when HubDir is inside Gemini's
+		// native writable user workspace (~/.gemini/users/...) — works uniformly for both
+		// text and multimodal attachments with zero cross-Space popover interruption.
+		if mode == ModeTask && !isNativeGeminiUserDir(hub) {
+			needNativeHub := strings.TrimSpace(cfg.PreferredTool) == "" || len(req.Attachments) > 0
+			if needNativeHub {
+				mountDir = hub
 			}
 		}
 		submitRes, err = r.Driver.Dispatch(turnCtx, "", dispatchPrompt, mode == ModeTask, mountDir)
@@ -789,7 +874,7 @@ func (r *Runner) executeAttempt(
 
 	// Wait for Gemini.app to finish generating (without holding dispatch.lock).
 	notify(fmt.Sprintf("Waiting for Gemini.app response (conv=%s)...", convID))
-	ticker := time.NewTicker(r.Cfg.PollInterval)
+	ticker := time.NewTicker(cfg.PollInterval)
 	defer ticker.Stop()
 
 	seenSteps := make(map[string]struct{})
@@ -836,7 +921,10 @@ func (r *Runner) executeAttempt(
 			return nil, turnCtx.Err()
 
 		case <-ticker.C:
-			st, serr := r.Driver.ConvStatus(turnCtx, convID, r.Cfg.AutoApprove, false)
+			if err := r.waitIfPaused(turnCtx, notify); err != nil {
+				return nil, err
+			}
+			st, serr := r.Driver.ConvStatus(turnCtx, convID, cfg.AutoApprove, false)
 			if serr != nil {
 				consecutiveErrs++
 				notify(fmt.Sprintf("conv-status poll error (%d/5): %v", consecutiveErrs, serr))
@@ -854,14 +942,14 @@ func (r *Runner) executeAttempt(
 			isCurrentConv := convID == "" || st.ActiveConvID == "" || st.ActiveConvID == convID
 			if isCurrentConv {
 				lastActiveOrInspect = time.Now()
-			} else if r.Cfg.BgInspectInterval > 0 && time.Since(lastActiveOrInspect) >= r.Cfg.BgInspectInterval {
+			} else if cfg.BgInspectInterval > 0 && time.Since(lastActiveOrInspect) >= cfg.BgInspectInterval {
 				// Low-frequency background inspection: briefly acquire dispatch.lock, switch to this
 				// conversation to check/approve any waiting confirmation card and sync progress steps.
 				inspectCtx, inspectCancel := context.WithTimeout(turnCtx, 10*time.Second)
 				ifl, ilerr := lock.Acquire(inspectCtx, r.Store.DispatchLockPath())
 				inspectCancel()
 				if ilerr == nil {
-					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, r.Cfg.AutoApprove, true)
+					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, cfg.AutoApprove, true)
 					_ = ifl.Release()
 					lastActiveOrInspect = time.Now()
 					if iserr == nil && ist != nil {
@@ -915,7 +1003,7 @@ func (r *Runner) executeAttempt(
 				ifl, ilerr := lock.Acquire(inspectCtx, r.Store.DispatchLockPath())
 				inspectCancel()
 				if ilerr == nil {
-					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, r.Cfg.AutoApprove, true)
+					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, cfg.AutoApprove, true)
 					_ = ifl.Release()
 					lastActiveOrInspect = time.Now()
 					if iserr == nil && ist != nil {
