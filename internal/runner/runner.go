@@ -244,7 +244,13 @@ type Runner struct {
 	Store    *pool.Store
 	Cfg      Config
 	Takeover *takeover.Controller
+
+	// Optional overrides for unit tests (defaults: 3 retries x 2s).
+	resultRetryCount    int
+	resultRetryInterval time.Duration
 }
+
+const taskOwnerMarkerFile = ".task-owner"
 
 func (r *Runner) waitIfPaused(ctx context.Context, notify func(string)) error {
 	if r.Takeover == nil {
@@ -470,7 +476,7 @@ func buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, userProm
 		sb.WriteString(fmt.Sprintf("任务 ID：%s\n", taskID))
 		sb.WriteString("请先严格按下方「当前用户请求」完成任务，然后将完整、可直接展示给用户的最终 Markdown 回复写入绝对路径 ")
 		sb.WriteString(resultFile)
-		sb.WriteString("（仅当用户明确要求修改代码或执行操作时才改动业务项目文件）。\n")
+		sb.WriteString("（请逐字核对本回合任务 ID，切勿沿用或拼接历史回合的任务路径；仅当用户明确要求修改代码或执行操作时才改动业务项目文件）。\n")
 		sb.WriteString("【回复防重复要求】确认 ")
 		sb.WriteString(resultFile)
 		sb.WriteString(" 写入成功后，在当前聊天界面只需极简回复 `DONE`（不要在聊天界面重复复述正文，以节省时间与 Token）；如果因任何原因未能写入 result.md，请直接在聊天界面输出完整最终回复。\n\n")
@@ -513,7 +519,7 @@ func buildTaskPrompt(cwd, hubDir, taskID, resultFile, priorContextFile, userProm
 	sb.WriteString(fmt.Sprintf("Task ID: %s\n", taskID))
 	sb.WriteString("Complete the Current User Request below, then write the complete, user-ready final Markdown reply to the absolute path ")
 	sb.WriteString(resultFile)
-	sb.WriteString(" (only modify project files when explicitly requested).\n")
+	sb.WriteString(" (copy this exact path character-for-character; never reuse or splice task IDs from earlier turns; only modify project files when explicitly requested).\n")
 	sb.WriteString("[Avoid Duplicate Output] Once ")
 	sb.WriteString(resultFile)
 	sb.WriteString(" is written successfully, reply only with `DONE` in chat (do not repeat the full answer in chat). If writing result.md fails for any reason, output the complete final reply directly in chat.\n\n")
@@ -684,6 +690,10 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		if err := os.MkdirAll(taskDir, 0o755); err != nil {
 			return nil, fmt.Errorf("create task dir %s: %w", taskDir, err)
 		}
+		// Mark legitimate runner-owned task directories with the session ID so
+		// sibling recovery can safely distinguish hallucinated model-created dirs
+		// from concurrent turns belonging to other sessions.
+		_ = os.WriteFile(filepath.Join(taskDir, taskOwnerMarkerFile), []byte(strings.TrimSpace(req.SessionID)), 0o600)
 		resultFile = filepath.Join(taskDir, "result.md")
 		if len(req.Attachments) > 0 {
 			var aerr error
@@ -841,6 +851,7 @@ func (r *Runner) executeAttempt(
 	}
 
 	notify("Dispatching prompt to Gemini.app in background...")
+	attemptStartedAt := time.Now()
 	var submitRes *ax.Result
 	if convID != "" {
 		submitRes, err = r.Driver.ContinueConv(turnCtx, convID, dispatchPrompt)
@@ -1074,7 +1085,7 @@ func (r *Runner) executeAttempt(
 				return nil, fmt.Errorf("read reply from Gemini.app: %w", rerr)
 			}
 			replyText := strings.TrimSpace(replyRes.ReplyText)
-			if strings.EqualFold(replyText, "DONE") {
+			if mode == ModeTask && resultFile != "" && isBareDoneReply(replyText) {
 				if text, ok := readResultFile(); ok {
 					return &Response{
 						ConvID:          convID,
@@ -1084,6 +1095,51 @@ func (r *Runner) executeAttempt(
 						FallbackModelID: fallbackModelID,
 					}, nil
 				}
+				retryCount := r.resultRetryCount
+				if retryCount <= 0 {
+					retryCount = 3
+				}
+				retryInterval := r.resultRetryInterval
+				if retryInterval <= 0 {
+					retryInterval = 2 * time.Second
+				}
+				for i := 1; i <= retryCount; i++ {
+					notify(fmt.Sprintf("Gemini replied DONE before result.md appeared; retrying read (%d/%d)...", i, retryCount))
+					select {
+					case <-turnCtx.Done():
+						return nil, turnCtx.Err()
+					case <-time.After(retryInterval):
+					}
+					if text, ok := readResultFile(); ok {
+						return &Response{
+							ConvID:          convID,
+							Text:            text,
+							ResultFile:      resultFile,
+							Source:          "result.md",
+							FallbackModelID: fallbackModelID,
+						}, nil
+					}
+				}
+				// Last-resort recovery: check if Gemini hallucinated/spliced the task ID
+				// (creating an unmarked sibling dir) or overwrote an earlier dir owned by
+				// this exact same session during this attempt.
+				if recoveredText, recoveredPath, ok := recoverMismatchedResultFile(resultFile, req.SessionID, attemptStartedAt); ok {
+					notify(fmt.Sprintf("Recovered result.md from mismatched task path %s (expected %s)", recoveredPath, resultFile))
+					return &Response{
+						ConvID:          convID,
+						Text:            recoveredText,
+						ResultFile:      recoveredPath,
+						Source:          "result.md",
+						FallbackModelID: fallbackModelID,
+					}, nil
+				}
+				return &Response{
+					ConvID:          convID,
+					Text:            fmt.Sprintf("[gemini-desktop-acp] Warning: Gemini replied DONE, but expected result file was not found at %s (after %d retries). Please check the conversation in Gemini.app or retry.", resultFile, retryCount),
+					ResultFile:      resultFile,
+					Source:          "copy-button",
+					FallbackModelID: fallbackModelID,
+				}, nil
 			}
 			return &Response{
 				ConvID:          convID,
@@ -1094,4 +1150,112 @@ func (r *Runner) executeAttempt(
 			}, nil
 		}
 	}
+}
+
+func isBareDoneReply(text string) bool {
+	s := strings.TrimSpace(text)
+	s = strings.Trim(s, "`*_~\"' \t\r\n")
+	s = strings.TrimRight(s, ".!。！")
+	return strings.EqualFold(strings.TrimSpace(s), "DONE")
+}
+
+func commonPrefixLen(a, b string) int {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	for i := 0; i < n; i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return n
+}
+
+// recoverMismatchedResultFile safely recovers a result.md written during the current
+// attempt when the LLM hallucinated/spliced the task directory ID (producing an unmarked
+// sibling t-* directory without .task-owner) or overwrote a previous task directory owned
+// by the exact same sessionID. Task directories belonging to other concurrent sessions
+// (with a differing .task-owner) are strictly skipped.
+func recoverMismatchedResultFile(expectedResultFile, sessionID string, attemptStartedAt time.Time) (string, string, bool) {
+	expectedTaskDir := filepath.Dir(expectedResultFile)
+	expectedTaskID := filepath.Base(expectedTaskDir)
+	tasksRoot := filepath.Dir(expectedTaskDir)
+
+	entries, err := os.ReadDir(tasksRoot)
+	if err != nil {
+		return "", "", false
+	}
+
+	cutoff := attemptStartedAt.Add(-2 * time.Second)
+	wantSess := strings.TrimSpace(sessionID)
+
+	type candidate struct {
+		path      string
+		text      string
+		unowned   bool
+		prefixLen int
+		modTime   time.Time
+	}
+	var best *candidate
+
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "t-") || e.Name() == expectedTaskID {
+			continue
+		}
+		dirPath := filepath.Join(tasksRoot, e.Name())
+		candResult := filepath.Join(dirPath, "result.md")
+		fi, serr := os.Stat(candResult)
+		if serr != nil || fi.IsDir() || fi.Size() == 0 {
+			continue
+		}
+		if fi.ModTime().Before(cutoff) {
+			continue
+		}
+
+		unowned := false
+		ownerRaw, oerr := os.ReadFile(filepath.Join(dirPath, taskOwnerMarkerFile))
+		if oerr != nil {
+			if !os.IsNotExist(oerr) {
+				continue
+			}
+			// No .task-owner marker -> directory was created by the model itself (not runner.go).
+			unowned = true
+		} else {
+			// Legitimate runner-created dir: only recover if owned by this exact session.
+			ownerSess := strings.TrimSpace(string(ownerRaw))
+			if wantSess == "" || ownerSess != wantSess {
+				continue
+			}
+		}
+
+		raw, rerr := os.ReadFile(candResult)
+		if rerr != nil {
+			continue
+		}
+		text := strings.TrimSpace(string(raw))
+		if text == "" {
+			continue
+		}
+
+		c := candidate{
+			path:      candResult,
+			text:      text,
+			unowned:   unowned,
+			prefixLen: commonPrefixLen(e.Name(), expectedTaskID),
+			modTime:   fi.ModTime(),
+		}
+		if best == nil ||
+			(c.unowned && !best.unowned) ||
+			(c.unowned == best.unowned && c.prefixLen > best.prefixLen) ||
+			(c.unowned == best.unowned && c.prefixLen == best.prefixLen && c.modTime.After(best.modTime)) {
+			cp := c
+			best = &cp
+		}
+	}
+
+	if best == nil {
+		return "", "", false
+	}
+	return best.text, best.path, true
 }
