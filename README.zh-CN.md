@@ -47,3 +47,7 @@ open bin/release/GeminiACPConfig-0.1.0-macos-arm64.dmg
 ## 开发者文档
 
 架构分层、环境变量、命令行调试、发版打包流程与架构决策记录（ADR）请见 [docs/development.md](./docs/development.md) 与 [docs/adr/README.md](./docs/adr/README.md)。
+
+## 免责声明
+
+本项目为第三方独立开发工具，与 Google 及其 Gemini 产品无任何隶属、赞助或官方关联关系。Gemini 与 Google 为 Google LLC 的注册商标，此处仅用于指代本工具所交互的产品。

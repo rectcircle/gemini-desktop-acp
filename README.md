@@ -47,3 +47,7 @@ Open **Gemini Config** (`GeminiACPConfig.app`, supports English and Simplified C
 ## For Developers
 
 Architecture, environment variables, CLI debug commands, release packaging scripts, and ADR records are documented in [docs/development.md](./docs/development.md) and [docs/adr/README.md](./docs/adr/README.md).
+
+## Disclaimer
+
+This project is an independent third-party tool and is not affiliated with, sponsored by, or officially associated with Google or its Gemini products. "Gemini" and "Google" are trademarks of Google LLC and are used here solely to identify the product this tool interacts with.

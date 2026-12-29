@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,5 +166,33 @@ func TestDiscoverModels_FollowsDynamicListChangeAndPreservesCustomModelConfig(t 
 	cached := LoadCachedModelsResult(stateDir)
 	if cached.Models[0].ID != "gemini-b" {
 		t.Fatalf("expected cache updated to gemini-b, got %+v", cached.Models)
+	}
+}
+
+func TestLoadCachedModelsSanitizesPollutedSidebarEntries(t *testing.T) {
+	dir := t.TempDir()
+	polluted := `{
+  "updated_at": "2026-12-29T03:11:43.87047Z",
+  "models": [
+    {"id": "gemini-gemini-gemini", "name": "Gemini"},
+    {"id": "gemini-gemini-orca-gemini-orca", "name": "【完成】Gemini 桌面端 Orca 接入，已固定"},
+    {"id": "gemini-gemini-acp-gemini-acp", "name": "“Gemini ACP 配置状态修正”，准备就绪"},
+    {"id": "gemini-pro", "name": "AI Pro家庭组共享额度"},
+    {"id": "gemini-4-helium", "name": "日常帮助、Helium"},
+    {"id": "gemini-4-neon", "name": "更深入的分析、Neon"},
+    {"id": "gemini-4-carbon", "name": "代码和复杂工作、Carbon"}
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(polluted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := LoadCachedModelsResult(dir)
+	if len(res.Models) != 4 {
+		t.Fatalf("expected 3 real models + gemini-auto (4 total), got %d: %+v", len(res.Models), res.Models)
+	}
+	for _, m := range res.Models {
+		if strings.HasPrefix(m.ID, "gemini-gemini-") || strings.Contains(m.Name, "Orca") || strings.Contains(m.Name, "家庭组") || m.Name == "Gemini" {
+			t.Fatalf("polluted entry should have been filtered out: %+v", m)
+		}
 	}
 }

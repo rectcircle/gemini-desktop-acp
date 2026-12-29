@@ -133,6 +133,15 @@ func (s *ConfigService) attachMainWindow(w *mygo.Window) {
 	}
 }
 
+// SetWindowTitle updates the native macOS window title to stay in sync with UI locale.
+func (s *ConfigService) SetWindowTitle(title string) {
+	title = strings.TrimSpace(title)
+	if title == "" || s.mainWin == nil {
+		return
+	}
+	s.mainWin.SetTitle(title)
+}
+
 func buildZedSnippet(acpBinPath, _ string) string {
 	// Zero env vars by default: gemini-desktop-acp reads ~/.local/share/gemini-desktop-acp/config.json live on every turn.
 	doc := map[string]any{

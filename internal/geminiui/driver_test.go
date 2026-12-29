@@ -807,3 +807,44 @@ func TestSelectConversationFailureReturnsRichDiagnosticsWithoutPromptLeak(t *tes
 		t.Fatalf("prompt must NOT be written into composer when sidebar switch fails")
 	}
 }
+
+func TestListModelsExcludesSidebarConversationsAndNewChatButton(t *testing.T) {
+	m := newMockTransport()
+	// Two windows: primary window + a secondary Gemini window containing a sidebar AXOutline
+	// with conversation titles that include "Gemini" / "Pro", plus the real model popover.
+	m.windows = []string{"mw", "win2"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "toolbar", Role: "AXGroup", Enabled: true})
+	m.addNode("toolbar", ax.NodeInfo{Ref: "model_sel", Role: "AXButton", ID: "tab_stop_model_selector", Desc: "Neon，选择模型", Enabled: true})
+
+	m.addNode("", ax.NodeInfo{Ref: "win2", Role: "AXWindow", Enabled: true})
+	m.addNode("win2", ax.NodeInfo{Ref: "new_chat_btn", Role: "AXButton", Desc: "Gemini", Help: "发起新对话", Enabled: true})
+	m.addNode("win2", ax.NodeInfo{Ref: "sb_outline", Role: "AXOutline", Enabled: true})
+	m.addNode("sb_outline", ax.NodeInfo{Ref: "sb_row1", Role: "AXRow", Enabled: false})
+	m.addNode("sb_row1", ax.NodeInfo{Ref: "sb_c1", Role: "AXButton", ID: "sidebar.conversation.c_1", Desc: "【完成】Gemini 桌面端 Orca 接入，已固定", Enabled: true})
+	m.addNode("sb_outline", ax.NodeInfo{Ref: "sb_row2", Role: "AXRow", Enabled: false})
+	m.addNode("sb_row2", ax.NodeInfo{Ref: "sb_c2", Role: "AXButton", ID: "sidebar.conversation.c_2", Desc: "AI Pro家庭组共享额度", Enabled: true})
+
+	m.onPress = func(ref string) {
+		if ref == "model_sel" {
+			m.addNode("toolbar", ax.NodeInfo{Ref: "pop", Role: "AXPopover", Enabled: true})
+			m.addNode("pop", ax.NodeInfo{Ref: "m_helium", Role: "AXButton", Desc: "日常帮助、Helium", Enabled: true})
+			m.addNode("pop", ax.NodeInfo{Ref: "m_neon", Role: "AXButton", Desc: "更深入的分析、Neon", Enabled: true})
+			m.addNode("pop", ax.NodeInfo{Ref: "m_carbon", Role: "AXButton", Desc: "代码和复杂工作、Carbon", Enabled: true})
+		}
+	}
+
+	d := newFastDriver(m)
+	res, err := d.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if len(res.Models) != 3 {
+		t.Fatalf("expected exactly 3 real models (no sidebar conversations or Gemini button), got %d: %+v", len(res.Models), res.Models)
+	}
+	for _, mod := range res.Models {
+		if strings.Contains(mod.Name, "Orca") || strings.Contains(mod.Name, "家庭组") || mod.Name == "Gemini" {
+			t.Fatalf("polluted non-model item leaked into ListModels: %+v", mod)
+		}
+	}
+}

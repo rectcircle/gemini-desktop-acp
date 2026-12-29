@@ -984,6 +984,33 @@ type popoverModelEntry struct {
 	id    string
 }
 
+func isNonModelUIElement(n ax.NodeInfo, displayName, combinedMeta string) bool {
+	id := strings.TrimSpace(n.ID)
+	if id == "tab_stop_model_selector" ||
+		id == "sidebar_toggle" ||
+		id == "sidebar_header_search" ||
+		id == "newNotebookButton" ||
+		strings.HasPrefix(id, "sidebar.") {
+		return true
+	}
+	if isNewChatNode(n) {
+		return true
+	}
+	trimmed := strings.TrimSpace(displayName)
+	if strings.EqualFold(trimmed, "Gemini") {
+		return true
+	}
+	low := strings.ToLower(combinedMeta)
+	for _, marker := range []string{"，已固定", "，准备就绪", ", pinned", ", ready", "【", "】", "“", "”"} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+var pruneModelPopoverRoles = []string{"AXOutline", "AXTable", "AXWebArea"}
+
 func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, selRef string) []popoverModelEntry {
 	roots := d.popoverCandidateRoots(ctx, appRef, mwRef, selRef)
 	var collected []ax.NodeInfo
@@ -991,6 +1018,7 @@ func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, 
 		nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
 			RootRef:            r,
 			MaxDepth:           10,
+			PruneRoles:         pruneModelPopoverRoles,
 			IncludeStaticTexts: true,
 			Match:              ax.QueryMatch{Roles: menuItemRoles},
 		})
@@ -999,11 +1027,11 @@ func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, 
 	var items []popoverModelEntry
 	seen := map[string]bool{}
 	for _, n := range collected {
-		if n.ID == "tab_stop_model_selector" {
-			continue
-		}
 		parts := nonEmptyTrimmed(n.Title, n.Desc, n.Value, strings.Join(n.StaticTexts, " "))
 		label := strings.Join(parts, " ")
+		if isNonModelUIElement(n, label, label) {
+			continue
+		}
 		if len(label) < 2 || len(label) > 200 || !looksLikeModelLabel(label) {
 			continue
 		}
@@ -1084,6 +1112,7 @@ func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Resul
 			nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
 				RootRef:            r,
 				MaxDepth:           12,
+				PruneRoles:         pruneModelPopoverRoles,
 				IncludeStaticTexts: true,
 				Match:              ax.QueryMatch{Roles: menuItemRoles},
 			})
@@ -1100,20 +1129,20 @@ func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Resul
 			collected = append(collected, nodes...)
 		}
 		for _, n := range collected {
-			if n.ID == "tab_stop_model_selector" {
-				continue
-			}
 			metaParts := append(nonEmptyTrimmed(n.Title, n.Desc), n.StaticTexts...)
 			combinedMeta := strings.Join(metaParts, " · ")
+			displayName := strings.Join(nonEmptyTrimmed(n.Title, n.Desc), " · ")
+			if len(n.StaticTexts) > 0 {
+				displayName = strings.Join(n.StaticTexts, " · ")
+			}
+			if isNonModelUIElement(n, displayName, combinedMeta) {
+				continue
+			}
 			if len(combinedMeta) < 2 || len(combinedMeta) > 200 || !looksLikeModelLabel(combinedMeta) {
 				continue
 			}
 			if !n.Enabled || isLockedModelLabel(combinedMeta) {
 				continue
-			}
-			displayName := strings.Join(nonEmptyTrimmed(n.Title, n.Desc), " · ")
-			if len(n.StaticTexts) > 0 {
-				displayName = strings.Join(n.StaticTexts, " · ")
 			}
 			id := normalizeModelID(displayName + " " + combinedMeta)
 			if !seen[id] {

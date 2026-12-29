@@ -47,7 +47,24 @@ type cliModelsOutput struct {
 	} `json:"models"`
 }
 
-// NormalizeModelOptions trims, deduplicates, and ensures gemini-auto is always available.
+func isPollutedModelOption(id, name string) bool {
+	lowID := strings.ToLower(strings.TrimSpace(id))
+	trimmedName := strings.TrimSpace(name)
+	lowName := strings.ToLower(trimmedName)
+	// Double-prefixed IDs (e.g. "gemini-gemini-orca-...") come from scraping sidebar
+	// conversation titles or the "Gemini" new-chat header button.
+	if strings.HasPrefix(lowID, "gemini-gemini-") || strings.EqualFold(trimmedName, "Gemini") {
+		return true
+	}
+	for _, marker := range []string{"【", "】", "“", "”", "，已固定", "，准备就绪", ", pinned", ", ready", "家庭组", "共享额度"} {
+		if strings.Contains(lowName, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeModelOptions trims, deduplicates, filters polluted entries, and ensures gemini-auto is always available.
 func NormalizeModelOptions(in []ModelOption) []ModelOption {
 	seen := make(map[string]struct{}, len(in)+1)
 	out := make([]ModelOption, 0, len(in)+1)
@@ -56,14 +73,17 @@ func NormalizeModelOptions(in []ModelOption) []ModelOption {
 		if id == "" {
 			continue
 		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
 		name := strings.TrimSpace(m.Name)
 		if name == "" {
 			name = id
 		}
+		if isPollutedModelOption(id, name) {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
 		out = append(out, ModelOption{
 			ID:          id,
 			Name:        name,

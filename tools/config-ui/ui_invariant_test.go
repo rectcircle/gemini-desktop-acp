@@ -562,8 +562,8 @@ func TestInvariant_BilingualI18nAndDisposableNote(t *testing.T) {
 		t.Errorf("frontend/index.html must not contain misleading copy \"关闭即退出\"")
 	}
 	for _, mustHave := range []string{
-		"配置完即可退出 · 不常驻",
-		"Quit after setup · No residency",
+		"配完可完全退出",
+		"Safe to quit after setup",
 		`id="btnLangToggle"`,
 		"const I18N = {",
 		"navigator.language",
@@ -574,6 +574,7 @@ func TestInvariant_BilingualI18nAndDisposableNote(t *testing.T) {
 		"chipMcpWritten:",
 		"chipOrcaConnected:",
 		"renderReport(state.report)",
+		"SetWindowTitle",
 	} {
 		if !strings.Contains(s, mustHave) {
 			t.Errorf("frontend/index.html missing required i18n/copy marker %q", mustHave)
