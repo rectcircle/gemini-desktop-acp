@@ -12,3 +12,4 @@
 | [0006](./0006-sidebar-virtualized-conversation-switching.md) | 侧边栏老会话切换五级策略 + 自顶向下 `AXOutline` 解析与渐进滚动 | Accepted | `internal/geminiui/driver.go` |
 | [0007](./0007-reset-config-mcp-alignment-scheme-a.md) | 恢复默认配置与已安装 MCP 双向对齐（Scheme A） | Accepted | `tools/config-ui/service.go` |
 | [0008](./0008-takeover-auto-pause-and-resume-ux.md) | 产品级人工接管自动暂停与恢复接管入口设计 | Accepted | `internal/takeover`, `tools/config-ui` |
+| [0009](./0009-task-done-retry-and-owner-recovery.md) | Task 模式裸 `DONE` 回退防护（延迟重试与 `.task-owner` 安全恢复） | Accepted | `internal/runner/runner.go` |
