@@ -116,7 +116,7 @@ tar -czf "$ARCHIVE" -C "$DMG_STAGE" GeminiACPConfig.app
 
 ln -s /Applications "$DMG_STAGE/Applications"
 hdiutil create \
-  -volname "Gemini Config ${VERSION}" \
+  -volname "Gemini ACP ${VERSION}" \
   -srcfolder "$DMG_STAGE" \
   -format UDZO \
   -ov \

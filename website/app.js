@@ -1,13 +1,13 @@
 (function () {
   var MESSAGES = {
     zh: {
-      pageTitle: "Gemini 配置 — 在 Orca 中直接使用桌面端 Gemini",
-      brand: "Gemini 配置",
+      pageTitle: "Gemini ACP — 在 Orca 中直接使用桌面端 Gemini",
+      brand: "Gemini ACP",
       navSteps: "使用步骤",
       navFeatures: "核心特性",
       navFaq: "常见问题",
       heroTitle: "在 Orca 中直接使用 macOS 桌面端 Gemini",
-      heroSub: "打开「Gemini 配置」按 4 步引导完成授权与接入；配置完成后即可完全退出配置工具，无需常驻后台。",
+      heroSub: "打开「Gemini ACP 配置」按 4 步引导完成授权与接入；配置完成后即可完全退出配置工具，无需常驻后台。",
       downloadBtn: "下载 macOS 安装包 (DMG)",
       githubBtn: "查看源码与文档",
       heroMeta: "适用于 Apple Silicon Mac · macOS 15 或更新版本 · 支持简体中文与英文",
@@ -33,16 +33,16 @@
       faq1A: "当前安装包使用本地签名，未经 Apple 公证。确认信任后，可在终端执行 /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app 再打开。",
       faq2Q: "关闭配置工具后，Orca 还能继续使用 Gemini 吗？",
       faq2A: "可以。配置工具只负责初始设置与状态检查，配置完成后可随时完全退出，不影响 Orca 正常对话。",
-      footerNote: "Gemini 配置 · macOS 桌面端配置与接入助手"
+      footerNote: "Gemini ACP · macOS 桌面端配置与接入助手"
     },
     en: {
-      pageTitle: "Gemini Config — Use macOS Gemini Desktop in Orca",
-      brand: "Gemini Config",
+      pageTitle: "Gemini ACP — Use macOS Gemini Desktop in Orca",
+      brand: "Gemini ACP",
       navSteps: "How It Works",
       navFeatures: "Features",
       navFaq: "FAQ",
       heroTitle: "Use macOS Gemini Desktop Directly Inside Orca",
-      heroSub: "Open Gemini Config and follow the 4-step guide. Once setup finishes, you can completely quit the config app with zero background residency.",
+      heroSub: "Open Gemini ACP Config and follow the 4-step guide. Once setup finishes, you can completely quit the config app with zero background residency.",
       downloadBtn: "Download for macOS (DMG)",
       githubBtn: "Source & Docs",
       heroMeta: "Apple Silicon Mac · macOS 15 or later · English & Simplified Chinese",
@@ -58,7 +58,7 @@
       step4Desc: "Connect to Orca in one click, verify in Chat Test, then quit the config app completely.",
       featuresTitle: "Built for Daily Coding Workflows",
       feat1Title: "Quit After Setup, Zero Residency",
-      feat1Desc: "Open Gemini Config only when setting up or changing preferences. Clients launch the bridge on demand.",
+      feat1Desc: "Open Gemini ACP Config only when setting up or changing preferences. Clients launch the bridge on demand.",
       feat2Title: "Automatic Pause on Manual Activity",
       feat2Desc: "Moving your mouse or typing in Gemini automatically pauses automation and resumes smoothly once idle.",
       feat3Title: "Built-in Chat Test & Long Tasks",
@@ -66,9 +66,9 @@
       faqTitle: "FAQ",
       faq1Q: "macOS says the developer cannot be verified on first launch?",
       faq1A: "The release bundle uses ad-hoc signing without Apple notarization. After verifying you trust the release, run: /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app",
-      faq2Q: "Can Orca still use Gemini after I quit Gemini Config?",
-      faq2A: "Yes. Gemini Config is only for initial setup and diagnostics. Once configured, you can quit it completely.",
-      footerNote: "Gemini Config · macOS Desktop Setup Assistant"
+      faq2Q: "Can Orca still use Gemini after I quit Gemini ACP Config?",
+      faq2A: "Yes. Gemini ACP Config is only for initial setup and diagnostics. Once configured, you can quit it completely.",
+      footerNote: "Gemini ACP · macOS Desktop Setup Assistant"
     }
   };
 
