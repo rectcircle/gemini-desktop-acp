@@ -549,3 +549,34 @@ func TestInvariant_AccessibilityChainCheck(t *testing.T) {
 		t.Errorf("frontend/index.html must re-run chain health check on window-focused")
 	}
 }
+
+// TestInvariant_BilingualI18nAndDisposableNote enforces accurate disposable-app wording
+// (replacing "关闭即退出 · 不驻留") and presence of bilingual zh/en i18n with system-language detection.
+func TestInvariant_BilingualI18nAndDisposableNote(t *testing.T) {
+	raw, err := os.ReadFile("frontend/index.html")
+	if err != nil {
+		t.Fatalf("read frontend/index.html: %v", err)
+	}
+	s := string(raw)
+	if strings.Contains(s, "关闭即退出") {
+		t.Errorf("frontend/index.html must not contain misleading copy \"关闭即退出\"")
+	}
+	for _, mustHave := range []string{
+		"配置完即可退出 · 不常驻",
+		"Quit after setup · No residency",
+		`id="btnLangToggle"`,
+		"const I18N = {",
+		"navigator.language",
+		"initLocale()",
+		"toggleLocale()",
+		"chipGranted:",
+		"chipGeminiRunning:",
+		"chipMcpWritten:",
+		"chipOrcaConnected:",
+		"renderReport(state.report)",
+	} {
+		if !strings.Contains(s, mustHave) {
+			t.Errorf("frontend/index.html missing required i18n/copy marker %q", mustHave)
+		}
+	}
+}

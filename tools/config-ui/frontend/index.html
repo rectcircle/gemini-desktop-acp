@@ -1370,24 +1370,25 @@
 <div class="mac-window" id="macWindow" role="application" aria-label="Gemini 配置">
   <aside class="sidebar">
     <div class="sb-titlebar">
-      <button class="btn btn-ghost btn-xs" title="切换浅色或深色外观" onclick="toggleTheme()">
+      <button class="btn btn-ghost btn-xs" id="btnThemeToggle" title="切换浅色或深色外观" data-i18n-title="themeToggleTitle" onclick="toggleTheme()">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <span id="sbThemeName">浅色</span>
       </button>
+      <button class="btn btn-ghost btn-xs" id="btnLangToggle" title="切换中英文界面" data-i18n-title="langToggleTitle" onclick="toggleLocale()">EN</button>
     </div>
 
     <div class="sb-brand">
       <div class="brand-icon" aria-hidden="true">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.9 9.1L22 12L14.9 14.9L12 22L9.1 14.9L2 12L9.1 9.1L12 2Z"/></svg>
       </div>
-      <div class="brand-name">Gemini 配置</div>
+      <div class="brand-name" data-i18n="brandName">Gemini 配置</div>
     </div>
 
     <nav class="nav-list" aria-label="主导航">
       <button class="nav-item active" data-pane="setup" onclick="switchPane('setup', this)">
         <span class="nav-left">
           <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
-          快速设置
+          <span data-i18n="navSetup">快速设置</span>
         </span>
         <span class="dot dot-neutral" id="dot-setup"></span>
       </button>
@@ -1395,7 +1396,7 @@
       <button class="nav-item" data-pane="chat" onclick="switchPane('chat', this)">
         <span class="nav-left">
           <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-          聊天测试
+          <span data-i18n="navChat">聊天测试</span>
         </span>
         <span class="dot dot-hidden" id="dot-chat"></span>
       </button>
@@ -1403,7 +1404,7 @@
       <button class="nav-item" data-pane="clients" onclick="switchPane('clients', this)">
         <span class="nav-left">
           <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
-          客户端接入
+          <span data-i18n="navClients">客户端接入</span>
         </span>
         <span class="dot dot-hidden" id="dot-clients"></span>
       </button>
@@ -1411,17 +1412,17 @@
       <button class="nav-item" data-pane="config" onclick="switchPane('config', this)">
         <span class="nav-left">
           <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
-          偏好设置
+          <span data-i18n="navConfig">偏好设置</span>
         </span>
         <span class="dot dot-hidden" id="dot-config"></span>
       </button>
     </nav>
 
     <div class="sb-footer">
-      <span class="sb-disposable-note">关闭即退出 · 不驻留</span>
+      <span class="sb-disposable-note" data-i18n="disposableNote">配置完即可退出 · 不常驻</span>
       <button class="btn btn-ghost btn-xs" onclick="triggerExit()">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        退出
+        <span data-i18n="btnExit">退出</span>
       </button>
     </div>
   </aside>
@@ -1430,14 +1431,14 @@
     <header class="toolbar">
       <h1 class="toolbar-title" id="toolbarTitle">快速设置</h1>
       <div class="toolbar-actions">
-        <button class="btn btn-ghost" id="toolbarReset" style="display:none;" onclick="resetConfig()">恢复默认</button>
+        <button class="btn btn-ghost" id="toolbarReset" style="display:none;" onclick="resetConfig()" data-i18n="btnReset">恢复默认</button>
         <button class="btn" id="toolbarRecheck" onclick="runRecheck()">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          重新检查
+          <span data-i18n="btnRecheck">重新检查</span>
         </button>
         <button class="btn btn-primary" id="toolbarSave" style="display:none;" onclick="saveConfig()">
           <span class="dirty-dot"></span>
-          保存更改
+          <span data-i18n="btnSave">保存更改</span>
         </button>
       </div>
     </header>
@@ -1445,9 +1446,9 @@
     <div id="globalTakeoverBanner" style="display:none; align-items:center; justify-content:space-between; gap:12px; padding:8px 18px; background:var(--warn-bg, rgba(245,158,11,0.12)); border-bottom:1px solid var(--border); font-size:12px; color:var(--text-primary); flex-shrink:0;">
       <span style="display:inline-flex; align-items:center; gap:8px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
-        <span id="globalTakeoverBannerText">自动接管已暂停，所有客户端请求将被拦截</span>
+        <span id="globalTakeoverBannerText" data-i18n="takeoverBanner">自动接管已暂停，所有客户端请求将被拦截</span>
       </span>
-      <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()">恢复接管</button>
+      <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()" data-i18n="btnResumeTakeover">恢复接管</button>
     </div>
 
     <div class="pane-scroll">
@@ -1464,12 +1465,12 @@
               <div class="step-box">
                 <div class="step-header" onclick="toggleDoneStep(1)">
                   <div class="row-main">
-                    <div class="row-title">授予辅助功能权限</div>
-                    <div class="row-sub step-sub">打开系统设置与置顶拖拽浮窗，将组件图标拖入列表即可完成授权</div>
+                    <div class="row-title" data-i18n="step1Title">授予辅助功能权限</div>
+                    <div class="row-sub step-sub" data-i18n="step1Sub">打开系统设置与置顶拖拽浮窗，将组件图标拖入列表即可完成授权</div>
                   </div>
                   <div class="row-right">
-                    <span id="axStatePill" class="badge badge-neutral step-badge">检测中</span>
-                    <span class="step-upcoming-hint">下一步</span>
+                    <span id="axStatePill" class="badge badge-neutral step-badge" data-i18n="chipChecking">检测中</span>
+                    <span class="step-upcoming-hint" data-i18n="nextStep">下一步</span>
                     <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
                   </div>
                 </div>
@@ -1483,9 +1484,9 @@
                   </div>
                   <div class="row row-subtle">
                     <div class="row-right">
-                      <button class="btn btn-primary" id="btnStartAxGuide" onclick="startAxGuide()">去授权</button>
-                      <button class="btn" id="btnRecheckAx" onclick="checkAxOnce(true)">立即复查</button>
-                      <button class="btn btn-ghost" onclick="revealHelper()">在访达中显示</button>
+                      <button class="btn btn-primary" id="btnStartAxGuide" onclick="startAxGuide()" data-i18n="btnAuthorize">去授权</button>
+                      <button class="btn" id="btnRecheckAx" onclick="checkAxOnce(true)" data-i18n="btnRecheckNow">立即复查</button>
+                      <button class="btn btn-ghost" onclick="revealHelper()" data-i18n="btnRevealFinder">在访达中显示</button>
                     </div>
                     <span class="hint-note" style="padding:0;" id="axHelperPathDisplay"></span>
                   </div>
@@ -1504,20 +1505,20 @@
               <div class="step-box">
                 <div class="step-header" onclick="toggleDoneStep(2)">
                   <div class="row-main">
-                    <div class="row-title">确认 Gemini 应用已打开</div>
-                    <div class="row-sub step-sub" id="step2Sub">仅检测桌面端 Gemini 应用是否已在运行（本地工具关联在下一步配置）</div>
+                    <div class="row-title" data-i18n="step2Title">确认 Gemini 应用已打开</div>
+                    <div class="row-sub step-sub" id="step2Sub" data-i18n="step2Sub">仅检测桌面端 Gemini 应用是否已在运行（本地工具关联在下一步配置）</div>
                   </div>
                   <div class="row-right">
-                    <span id="step2Badge" class="badge badge-neutral step-badge">待检查</span>
-                    <span class="step-upcoming-hint">下一步</span>
+                    <span id="step2Badge" class="badge badge-neutral step-badge" data-i18n="chipPending">待检查</span>
+                    <span class="step-upcoming-hint" data-i18n="nextStep">下一步</span>
                     <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
                   </div>
                 </div>
                 <div class="step-body">
                   <div class="row row-subtle">
                     <div class="row-right">
-                      <button class="btn btn-primary" id="btnLaunchGemini" onclick="launchGeminiAndCheck()">打开 Gemini</button>
-                      <button class="btn" onclick="runRecheck()">刷新状态</button>
+                      <button class="btn btn-primary" id="btnLaunchGemini" onclick="launchGeminiAndCheck()" data-i18n="btnOpenGemini">打开 Gemini</button>
+                      <button class="btn" onclick="runRecheck()" data-i18n="btnRefreshStatus">刷新状态</button>
                     </div>
                   </div>
                 </div>
@@ -1535,21 +1536,21 @@
               <div class="step-box">
                 <div class="step-header" onclick="toggleDoneStep(3)">
                   <div class="row-main">
-                    <div class="row-title">启用完全访问 MCP 工具</div>
-                    <div class="row-sub step-sub">注入免授权的完全访问的文件读写命令执行工具，绕过 Gemini 关联文件夹权限机制</div>
+                    <div class="row-title" data-i18n="step3Title">启用完全访问 MCP 工具</div>
+                    <div class="row-sub step-sub" data-i18n="step3Sub">注入免授权的完全访问的文件读写命令执行工具，绕过 Gemini 关联文件夹权限机制</div>
                   </div>
                   <div class="row-right">
-                    <span id="mcpBadge" class="badge badge-neutral step-badge">未启用</span>
-                    <span class="step-upcoming-hint">下一步</span>
+                    <span id="mcpBadge" class="badge badge-neutral step-badge" data-i18n="chipDisabled">未启用</span>
+                    <span class="step-upcoming-hint" data-i18n="nextStep">下一步</span>
                     <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
                   </div>
                 </div>
                 <div class="step-body">
                   <div class="row row-subtle">
-                    <span class="hint-note" style="padding:0;" id="mcpHintText">写入本机配置文件并校验权限（无需切换窗口）</span>
+                    <span class="hint-note" style="padding:0;" id="mcpHintText" data-i18n="mcpHintText">写入本机配置文件并校验权限（无需切换窗口）</span>
                     <div class="row-right">
-                      <button class="btn btn-danger" id="btnDisableMcp" style="display:none;" onclick="disableLocalTool()">停用工具</button>
-                      <button class="btn btn-primary" id="btnMcp" onclick="openMcpModal()">一键启用</button>
+                      <button class="btn btn-danger" id="btnDisableMcp" style="display:none;" onclick="disableLocalTool()" data-i18n="btnDisableMcp">停用工具</button>
+                      <button class="btn btn-primary" id="btnMcp" onclick="openMcpModal()" data-i18n="btnEnableMcp">一键启用</button>
                     </div>
                   </div>
                   <div class="mcp-flow" id="mcpFlow"></div>
@@ -1568,12 +1569,12 @@
               <div class="step-box">
                 <div class="step-header" onclick="toggleDoneStep(4)">
                   <div class="row-main">
-                    <div class="row-title">配置 Orca 接入</div>
-                    <div class="row-sub step-sub" id="step4Sub">将当前环境一键接入 Orca 目标位置</div>
+                    <div class="row-title" data-i18n="step4Title">配置 Orca 接入</div>
+                    <div class="row-sub step-sub" id="step4Sub" data-i18n="step4Sub">将当前环境一键接入 Orca 目标位置</div>
                   </div>
                   <div class="row-right">
-                    <span id="step4Badge" class="badge badge-neutral step-badge">未配置</span>
-                    <span class="step-upcoming-hint">下一步</span>
+                    <span id="step4Badge" class="badge badge-neutral step-badge" data-i18n="chipNotConfigured">未配置</span>
+                    <span class="step-upcoming-hint" data-i18n="nextStep">下一步</span>
                     <span class="step-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg></span>
                   </div>
                 </div>
@@ -1585,8 +1586,8 @@
                         <option value="grok">grok</option>
                         <option value="kiro">kiro</option>
                       </select>
-                      <button class="btn" onclick="copyOrcaCmd()">复制命令</button>
-                      <button class="btn btn-primary" id="btnSetupApplyOrca" onclick="applyOrca()">一键配置 Orca</button>
+                      <button class="btn" onclick="copyOrcaCmd()" data-i18n="btnCopyCmd">复制命令</button>
+                      <button class="btn btn-primary" id="btnSetupApplyOrca" onclick="applyOrca()" data-i18n="btnApplyOrca">一键配置 Orca</button>
                     </div>
                   </div>
                 </div>
@@ -1596,8 +1597,8 @@
         </div>
 
         <div class="setup-done-banner" id="setupDoneBanner">
-          <span>全部 4 步已完成，当前环境已就绪。</span>
-          <button class="btn btn-primary btn-xs" onclick="switchPane('chat')">前往聊天测试体验</button>
+          <span data-i18n="setupDoneText">全部 4 步已完成，当前环境已就绪，完成后可随时完全退出本工具。</span>
+          <button class="btn btn-primary btn-xs" onclick="switchPane('chat')" data-i18n="btnGoChat">前往聊天测试体验</button>
         </div>
       </section>
 
@@ -1608,7 +1609,7 @@
             <div class="chat-sb-head">
               <button class="btn btn-primary btn-xs" id="btnChatNew" onclick="chatNewSession()">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                新建对话
+                <span data-i18n="btnNewChat">新建对话</span>
               </button>
             </div>
             <div class="chat-session-list" id="chatSessionList"></div>
@@ -1616,25 +1617,25 @@
 
           <div class="chat-main">
             <div class="chat-messages" id="chatMessages">
-              <div class="chat-empty">发送消息或粘贴图片，测试本地对话链路</div>
+              <div class="chat-empty" data-i18n="chatEmpty">发送消息或粘贴图片，测试本地对话链路</div>
             </div>
             <div id="chatPausedBanner" style="display:none; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin:0 12px 8px; border-radius:8px; background:var(--warn-bg, rgba(245,158,11,0.12)); border:1px solid var(--border); font-size:12px; color:var(--text-primary);">
-              <span>当前已暂停接管，发送消息会被拦截</span>
-              <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()">恢复接管</button>
+              <span data-i18n="chatPausedBanner">当前已暂停接管，发送消息会被拦截</span>
+              <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()" data-i18n="btnResumeTakeover">恢复接管</button>
             </div>
             <div class="chat-composer">
               <div class="chat-composer-box">
                 <div class="chat-paste-strip" id="chatPasteStrip"></div>
-                <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="输入消息，或直接粘贴图片（回车发送，Shift+回车换行）" oninput="chatAutoResizeInput(this)" onkeydown="chatHandleKeydown(event)" oncompositionstart="chatHandleCompStart()" oncompositionend="chatHandleCompEnd()" onpaste="chatHandlePaste(event)"></textarea>
+                <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="输入消息，或直接粘贴图片（回车发送，Shift+回车换行）" data-i18n-placeholder="chatPlaceholder" oninput="chatAutoResizeInput(this)" onkeydown="chatHandleKeydown(event)" oncompositionstart="chatHandleCompStart()" oncompositionend="chatHandleCompEnd()" onpaste="chatHandlePaste(event)"></textarea>
                 <div class="chat-composer-bar">
                   <div class="chat-composer-tools">
                     <input type="file" id="chatImgInput" accept="image/*" style="display:none;" onchange="chatHandleFileInput(this)" />
-                    <button class="chat-icon-btn" title="添加图片" onclick="document.getElementById('chatImgInput').click()">
+                    <button class="chat-icon-btn" title="添加图片" data-i18n-title="btnAddImage" onclick="document.getElementById('chatImgInput').click()">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </button>
                     <select class="chat-model-sel" id="chatModelSelect" title="选择模型" onchange="chatChangeModel(this.value)"></select>
                   </div>
-                  <button class="btn btn-primary btn-xs" id="btnChatSend" style="height:28px; padding:0 14px; border-radius:7px;" onclick="chatSendOrCancel()">发送</button>
+                  <button class="btn btn-primary btn-xs" id="btnChatSend" style="height:28px; padding:0 14px; border-radius:7px;" onclick="chatSendOrCancel()" data-i18n="btnSend">发送</button>
                 </div>
               </div>
             </div>
@@ -1645,45 +1646,45 @@
       <!-- PANE 3: 偏好设置 -->
       <section class="pane" id="pane-config">
         <div class="group-header">
-          <span class="group-label">常用设置</span>
+          <span class="group-label" data-i18n="prefCommon">常用设置</span>
         </div>
         <div class="card">
           <div class="row">
-            <div class="row-main"><div class="row-title">默认模式</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="prefDefaultMode">默认模式</div></div>
             <div class="seg disabled" id="segMode" aria-disabled="true">
-              <button data-val="task" class="active" disabled>任务</button>
-              <button data-val="ask" disabled>问答</button>
+              <button data-val="task" class="active" disabled data-i18n="modeTask">任务</button>
+              <button data-val="ask" disabled data-i18n="modeAsk">问答</button>
             </div>
           </div>
           <div class="row">
             <div class="row-main">
-              <div class="row-title">默认模型</div>
+              <div class="row-title" data-i18n="prefDefaultModel">默认模型</div>
               <div class="row-sub" id="cfgModelSub">正在加载可用模型列表...</div>
             </div>
             <div class="row-right">
               <select class="cfg-sel" id="cfgModel" onchange="onModelSelectChange()"></select>
-              <button class="btn btn-xs" id="btnRefreshModels" onclick="refreshModels(true)">刷新列表</button>
+              <button class="btn btn-xs" id="btnRefreshModels" onclick="refreshModels(true)" data-i18n="btnRefreshModels">刷新列表</button>
             </div>
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">自动确认操作</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="prefAutoApprove">自动确认操作</div></div>
             <button class="switch on" id="cfgApprove" role="switch" aria-checked="true" onclick="toggleSwitch(this)"></button>
           </div>
           <div class="row row-no-border">
             <div class="row-main">
-              <div class="row-title">优先本地工具</div>
-              <div class="row-sub" id="prefToolModeSub">使用内置完全访问 MCP 或填写自行安装的 MCP</div>
+              <div class="row-title" data-i18n="prefLocalTool">优先本地工具</div>
+              <div class="row-sub" id="prefToolModeSub" data-i18n="prefLocalToolSub">使用内置完全访问 MCP 或填写自行安装的 MCP</div>
             </div>
             <div class="seg" id="segToolMode">
-              <button data-val="builtin" class="active" onclick="pickToolMode('builtin')">内置 MCP</button>
-              <button data-val="custom" onclick="pickToolMode('custom')">自定义 MCP</button>
+              <button data-val="builtin" class="active" onclick="pickToolMode('builtin')" data-i18n="toolBuiltin">内置 MCP</button>
+              <button data-val="custom" onclick="pickToolMode('custom')" data-i18n="toolCustom">自定义 MCP</button>
             </div>
           </div>
           <div style="border-bottom: 1px solid var(--border);">
             <div class="tool-subpanel" id="prefBuiltinMcpRow">
               <div class="tool-subpanel-main">
                 <span class="tool-status-dot" id="prefMcpDot"></span>
-                <span class="tool-subpanel-text" id="prefMcpSub">未启用内置 @gemini-local-mcp</span>
+                <span class="tool-subpanel-text" id="prefMcpSub" data-i18n="prefMcpDisabled">未启用内置 @gemini-local-mcp</span>
               </div>
               <div class="tool-subpanel-actions">
                 <button class="btn btn-ghost btn-xs btn-subtle-danger" id="prefBtnDisableMcp" style="display:none;" onclick="disableLocalTool()">停用</button>
@@ -1702,42 +1703,42 @@
             </div>
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">提示语言</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="prefPromptLang">提示语言</div></div>
             <div class="seg" id="segLang">
-              <button data-val="auto" class="active" onclick="pickSeg('segLang', this)">自动</button>
+              <button data-val="auto" class="active" onclick="pickSeg('segLang', this)" data-i18n="langAuto">自动</button>
               <button data-val="zh" onclick="pickSeg('segLang', this)">中文</button>
               <button data-val="en" onclick="pickSeg('segLang', this)">EN</button>
             </div>
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">共享工作目录</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="prefHubDir">共享工作目录</div></div>
             <input type="text" class="cfg-text" id="cfgHubDir" disabled />
           </div>
         </div>
 
         <button class="group-toggle" id="advToggleBtn" onclick="toggleAdv()" aria-expanded="false">
-          <span class="group-label">高级设置（4 项）</span>
+          <span class="group-label" data-i18n="prefAdvTitle">高级设置（4 项）</span>
           <span class="group-toggle-action">
-            <span id="advLabel">展开</span>
+            <span id="advLabel" data-i18n="advExpand">展开</span>
             <svg class="chev" id="advChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
           </span>
         </button>
 
         <div class="card" id="advCard" style="display:none;">
           <div class="row">
-            <div class="row-main"><div class="row-title">最大并发数</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="advMaxConc">最大并发数</div></div>
             <input type="number" class="cfg-num" id="cfgMaxConc" value="10" min="1" max="20" oninput="markDirty()" />
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">单轮超时 (秒)</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="advTurnTimeout">单轮超时 (秒)</div></div>
             <input type="number" class="cfg-num" id="cfgTurnTimeoutSec" value="7200" step="60" min="30" max="86400" oninput="markDirty()" />
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">操作间隔 (ms)</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="advCooldown">操作间隔 (ms)</div></div>
             <input type="number" class="cfg-num" id="cfgCooldown" value="2500" step="100" min="100" max="60000" oninput="markDirty()" />
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">状态检查间隔 (秒)</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="advBgSec">状态检查间隔 (秒)</div></div>
             <input type="number" class="cfg-num" id="cfgBgSec" value="18" min="3" max="300" oninput="markDirty()" />
           </div>
         </div>
@@ -1746,11 +1747,11 @@
       <!-- PANE 4: 客户端接入 -->
       <section class="pane" id="pane-clients">
         <div class="group-header">
-          <span class="group-label">Orca 接入</span>
+          <span class="group-label" data-i18n="clientsOrcaTitle">Orca 接入</span>
         </div>
         <div class="card">
           <div class="row">
-            <div class="row-main"><div class="row-title">目标位置</div></div>
+            <div class="row-main"><div class="row-title" data-i18n="clientsTargetSlot">目标位置</div></div>
             <select class="cfg-sel" id="orcaSlot" onchange="syncOrcaSlot(this.value)">
               <option value="gemini" selected>gemini</option>
               <option value="grok">grok</option>
@@ -1758,29 +1759,29 @@
             </select>
           </div>
           <div class="row">
-            <div class="row-main"><div class="row-title">Orca 运行状态</div></div>
-            <span class="badge badge-ok" id="orcaRunBadge">未运行</span>
+            <div class="row-main"><div class="row-title" data-i18n="clientsOrcaStatus">Orca 运行状态</div></div>
+            <span class="badge badge-ok" id="orcaRunBadge" data-i18n="chipNotRunning">未运行</span>
           </div>
           <div class="row row-subtle" style="display:block;">
             <div class="status-banner" id="orcaBanner" style="margin-bottom:10px;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-              <span id="orcaBannerText">写入前自动备份原配置，失败时自动恢复。</span>
+              <span id="orcaBannerText" data-i18n="clientsBackupHint">写入前自动备份原配置，失败时自动恢复。</span>
             </div>
             <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px;">
-              <button class="btn" id="btnCopyOrca" onclick="copyOrcaCmd()">复制命令</button>
-              <button class="btn btn-primary" id="btnApplyOrca" onclick="applyOrca()">一键配置 Orca</button>
+              <button class="btn" id="btnCopyOrca" onclick="copyOrcaCmd()" data-i18n="btnCopyCmd">复制命令</button>
+              <button class="btn btn-primary" id="btnApplyOrca" onclick="applyOrca()" data-i18n="btnApplyOrca">一键配置 Orca</button>
             </div>
           </div>
         </div>
 
         <div class="group-header">
-          <span class="group-label">其他客户端配置</span>
+          <span class="group-label" data-i18n="clientsOtherTitle">其他客户端配置</span>
         </div>
         <div class="card" style="padding:12px 14px;">
           <div class="code-block" id="zedSnippet">{}</div>
           <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
-            <span class="hint-note" style="padding:0;">适用于 Zed 等支持自定义配置的外部工具</span>
-            <button class="btn" onclick="copyZedSnippet()">复制配置</button>
+            <span class="hint-note" style="padding:0;" data-i18n="clientsOtherHint">适用于 Zed 等支持自定义配置的外部工具</span>
+            <button class="btn" onclick="copyZedSnippet()" data-i18n="btnCopyConfig">复制配置</button>
           </div>
         </div>
       </section>
@@ -1842,14 +1843,291 @@
 </div>
 
 <script>
-  const PANE_TITLES = {
-    setup: '快速设置',
-    chat: '聊天测试',
-    config: '偏好设置',
-    clients: '客户端接入'
+  const I18N = {
+    zh: {
+      brandName: 'Gemini 配置',
+      navSetup: '快速设置',
+      navChat: '聊天测试',
+      navClients: '客户端接入',
+      navConfig: '偏好设置',
+      disposableNote: '配置完即可退出 · 不常驻',
+      btnExit: '退出',
+      btnReset: '恢复默认',
+      btnRecheck: '重新检查',
+      btnSave: '保存更改',
+      themeLight: '浅色',
+      themeDark: '深色',
+      themeToggleTitle: '切换浅色或深色外观',
+      langToggleTitle: '切换中英文界面',
+      takeoverBanner: '自动接管已暂停，所有客户端请求将被拦截',
+      btnResumeTakeover: '恢复接管',
+      nextStep: '下一步',
+      step1Title: '授予辅助功能权限',
+      step1Sub: '打开系统设置与置顶拖拽浮窗，将组件图标拖入列表即可完成授权',
+      btnAuthorize: '去授权',
+      btnRecheckNow: '立即复查',
+      btnRevealFinder: '在访达中显示',
+      step2Title: '确认 Gemini 应用已打开',
+      step2Sub: '仅检测桌面端 Gemini 应用是否已在运行（本地工具关联在下一步配置）',
+      btnOpenGemini: '打开 Gemini',
+      btnRefreshStatus: '刷新状态',
+      step3Title: '启用完全访问 MCP 工具',
+      step3Sub: '注入免授权的完全访问的文件读写命令执行工具，绕过 Gemini 关联文件夹权限机制',
+      mcpHintText: '写入本机配置文件并校验权限（无需切换窗口）',
+      btnDisableMcp: '停用工具',
+      btnEnableMcp: '一键启用',
+      step4Title: '配置 Orca 接入',
+      step4Sub: '将当前环境一键接入 Orca 目标位置',
+      btnCopyCmd: '复制命令',
+      btnApplyOrca: '一键配置 Orca',
+      setupDoneText: '全部 4 步已完成，当前环境已就绪，完成后可随时完全退出本工具。',
+      btnGoChat: '前往聊天测试体验',
+      btnNewChat: '新建对话',
+      chatEmpty: '发送消息或粘贴图片，测试本地对话链路',
+      chatPausedBanner: '当前已暂停接管，发送消息会被拦截',
+      chatPlaceholder: '输入消息，或直接粘贴图片（回车发送，Shift+回车换行）',
+      btnAddImage: '添加图片',
+      btnSend: '发送',
+      prefCommon: '常用设置',
+      prefDefaultMode: '默认模式',
+      modeTask: '任务',
+      modeAsk: '问答',
+      prefDefaultModel: '默认模型',
+      btnRefreshModels: '刷新列表',
+      prefAutoApprove: '自动确认操作',
+      prefLocalTool: '优先本地工具',
+      prefLocalToolSub: '使用内置完全访问 MCP 或填写自行安装的 MCP',
+      toolBuiltin: '内置 MCP',
+      toolCustom: '自定义 MCP',
+      prefPromptLang: '提示语言',
+      langAuto: '自动',
+      prefHubDir: '共享工作目录',
+      prefAdvTitle: '高级设置（4 项）',
+      advExpand: '展开',
+      advCollapse: '收起',
+      advMaxConc: '最大并发数',
+      advTurnTimeout: '单轮超时 (秒)',
+      advCooldown: '操作间隔 (ms)',
+      advBgSec: '状态检查间隔 (秒)',
+      clientsOrcaTitle: 'Orca 接入',
+      clientsTargetSlot: '目标位置',
+      clientsOrcaStatus: 'Orca 运行状态',
+      clientsBackupHint: '写入前自动备份原配置，失败时自动恢复。',
+      clientsOtherTitle: '其他客户端配置',
+      clientsOtherHint: '适用于 Zed 等支持自定义配置的外部工具',
+      btnCopyConfig: '复制配置',
+      chipChecking: '检测中',
+      chipGranted: '已授权',
+      chipNotGranted: '未授权',
+      chipPending: '待检查',
+      chipGeminiRunning: 'Gemini 已在运行',
+      chipNotRunning: '未运行',
+      chipRunning: '运行中',
+      chipMcpWritten: '已写入配置',
+      chipMcpPartial: '部分完成 · 待写入应用配置',
+      chipDisabled: '未启用',
+      chipOrcaConnected: '已接入',
+      chipOrcaStale: '配置过旧',
+      chipNotConfigured: '未配置',
+      btnRewrite: '重新写入',
+      btnPatchConfig: '补写应用配置',
+      btnPatchShort: '补写配置',
+      btnEnableShort: '启用',
+      step2SubModelPrefix: '仅检测进程运行状态 · 当前模型：',
+      step2SubModelSuffix: '（本地工具关联在下一步）',
+      step2SubRunningOnly: '仅检测到应用进程已在运行（不含本地工具关联状态）',
+      step2SubNotRunning: '请先打开桌面端 Gemini 应用并确认已登录',
+      mcpHintEnabled: '已写入 Gemini 配置文件（0600 权限），请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp',
+      mcpHintPartial: '仅命令行配置已写入，尚未写入 Gemini 配置文件，请点击右侧按钮补写',
+      prefMcpEnabled: '已启用 @gemini-local-mcp，可在 Gemini 输入框 @ 使用',
+      prefMcpPartial: '尚未写入 Gemini 配置文件，请点击补写',
+      prefMcpDisabled: '未启用内置 @gemini-local-mcp',
+      step4SubConnRunning: '已接入 Orca（如刚修改配置，请重启 Orca 使其生效）',
+      step4SubConnIdle: '已接入 Orca，可切换位置或随时重新同步',
+      step4SubStaleDefault: '检测到旧版配置，请点击「一键配置 Orca」更新',
+      step4SubStaleRestartSuffix: '（写入后重启 Orca 生效）',
+      step4SubRunningIdle: 'Orca 运行中也可直接写入配置，完成后重启 Orca 生效',
+      step4SubIdle: '写入前自动备份原配置，失败时自动恢复',
+      orcaBannerConnRunningPrefix: '已接入当前位置（',
+      orcaBannerConnRunningSuffix: '），如刚更新配置请重启 Orca 使其生效。',
+      orcaBannerConnIdleSuffix: '），可随时重新同步或切换位置。',
+      orcaBannerStaleDefault: '检测到旧版配置，请点击下方「一键配置 Orca」重新同步。',
+      orcaBannerStaleRestartSuffix: ' 写入完成后重启 Orca 生效。',
+      orcaBannerRunningHint: 'Orca 运行中也可直接点击「一键配置 Orca」写入，完成后重启 Orca 生效（也可复制命令手动添加）。',
+      axTargetHelper: '目标组件：gemini-ax-helper'
+    },
+    en: {
+      brandName: 'Gemini Config',
+      navSetup: 'Quick Setup',
+      navChat: 'Chat Test',
+      navClients: 'Clients',
+      navConfig: 'Preferences',
+      disposableNote: 'Quit after setup · No residency',
+      btnExit: 'Quit',
+      btnReset: 'Reset',
+      btnRecheck: 'Recheck',
+      btnSave: 'Save Changes',
+      themeLight: 'Light',
+      themeDark: 'Dark',
+      themeToggleTitle: 'Switch light or dark appearance',
+      langToggleTitle: 'Switch interface language (ZH / EN)',
+      takeoverBanner: 'Automation paused; incoming client requests will wait until resumed',
+      btnResumeTakeover: 'Resume',
+      nextStep: 'Next',
+      step1Title: 'Grant Accessibility Permission',
+      step1Sub: 'Open System Settings and drag the helper icon into the Accessibility list',
+      btnAuthorize: 'Authorize',
+      btnRecheckNow: 'Recheck Now',
+      btnRevealFinder: 'Show in Finder',
+      step2Title: 'Confirm Gemini App Is Running',
+      step2Sub: 'Checks whether the macOS Gemini desktop app is running (local tools are in step 3)',
+      btnOpenGemini: 'Open Gemini',
+      btnRefreshStatus: 'Refresh',
+      step3Title: 'Enable Built-in Local MCP Tools',
+      step3Sub: 'Enable local file and shell tools to avoid repeated folder permission prompts',
+      mcpHintText: 'Writes local config file with 0600 permissions (no window switching)',
+      btnDisableMcp: 'Disable',
+      btnEnableMcp: 'Enable',
+      step4Title: 'Connect Orca',
+      step4Sub: 'Connect this environment to the selected Orca slot in one click',
+      btnCopyCmd: 'Copy Command',
+      btnApplyOrca: 'Connect Orca',
+      setupDoneText: 'All 4 steps are complete. You can safely quit this config app anytime.',
+      btnGoChat: 'Open Chat Test',
+      btnNewChat: 'New Chat',
+      chatEmpty: 'Send a message or paste an image to verify your local setup',
+      chatPausedBanner: 'Automation is paused; sending is blocked until resumed',
+      chatPlaceholder: 'Type a message or paste an image (Enter to send, Shift+Enter for newline)',
+      btnAddImage: 'Attach Image',
+      btnSend: 'Send',
+      prefCommon: 'General',
+      prefDefaultMode: 'Default Mode',
+      modeTask: 'Task',
+      modeAsk: 'Ask',
+      prefDefaultModel: 'Default Model',
+      btnRefreshModels: 'Refresh List',
+      prefAutoApprove: 'Auto-Approve Actions',
+      prefLocalTool: 'Preferred Local Tool',
+      prefLocalToolSub: 'Use the built-in local tool or specify a custom tool installed in Gemini',
+      toolBuiltin: 'Built-in',
+      toolCustom: 'Custom',
+      prefPromptLang: 'Prompt Language',
+      langAuto: 'Auto',
+      prefHubDir: 'Shared Workspace Directory',
+      prefAdvTitle: 'Advanced (4 items)',
+      advExpand: 'Expand',
+      advCollapse: 'Collapse',
+      advMaxConc: 'Max Concurrency',
+      advTurnTimeout: 'Turn Timeout (s)',
+      advCooldown: 'Dispatch Cooldown (ms)',
+      advBgSec: 'Background Check Interval (s)',
+      clientsOrcaTitle: 'Orca Integration',
+      clientsTargetSlot: 'Target Slot',
+      clientsOrcaStatus: 'Orca Status',
+      clientsBackupHint: 'Automatically backs up existing config before writing and rolls back on failure.',
+      clientsOtherTitle: 'Other Clients',
+      clientsOtherHint: 'For Zed and other external tools supporting custom agent commands',
+      btnCopyConfig: 'Copy Config',
+      chipChecking: 'Checking',
+      chipGranted: 'Authorized',
+      chipNotGranted: 'Not Authorized',
+      chipPending: 'Pending',
+      chipGeminiRunning: 'Gemini Running',
+      chipNotRunning: 'Not Running',
+      chipRunning: 'Running',
+      chipMcpWritten: 'Configured',
+      chipMcpPartial: 'Partial · Pending App Config',
+      chipDisabled: 'Not Enabled',
+      chipOrcaConnected: 'Connected',
+      chipOrcaStale: 'Outdated Config',
+      chipNotConfigured: 'Not Configured',
+      btnRewrite: 'Rewrite',
+      btnPatchConfig: 'Complete Config',
+      btnPatchShort: 'Complete',
+      btnEnableShort: 'Enable',
+      step2SubModelPrefix: 'Process check only · Current model: ',
+      step2SubModelSuffix: ' (local tools are in step 3)',
+      step2SubRunningOnly: 'Gemini app process is running (local tools are configured in step 3)',
+      step2SubNotRunning: 'Please open the macOS Gemini desktop app and make sure you are signed in',
+      mcpHintEnabled: 'Written to Gemini config (0600). Type @ in Gemini chat to use @gemini-local-mcp',
+      mcpHintPartial: 'CLI config written, but Gemini app config is missing. Click to complete.',
+      prefMcpEnabled: '@gemini-local-mcp enabled; type @ in Gemini chat to use it',
+      prefMcpPartial: 'Gemini app config not written yet; click to complete',
+      prefMcpDisabled: 'Built-in @gemini-local-mcp not enabled',
+      step4SubConnRunning: 'Connected to Orca (restart Orca if you just updated settings)',
+      step4SubConnIdle: 'Connected to Orca; switch slot or re-sync anytime',
+      step4SubStaleDefault: 'Outdated config detected; click Connect Orca to update',
+      step4SubStaleRestartSuffix: ' (restart Orca after saving)',
+      step4SubRunningIdle: 'Safe to write while Orca is running; restart Orca to apply',
+      step4SubIdle: 'Automatically backs up existing config before writing and rolls back on failure',
+      orcaBannerConnRunningPrefix: 'Connected to slot (',
+      orcaBannerConnRunningSuffix: '). Restart Orca if you just updated settings.',
+      orcaBannerConnIdleSuffix: '). Re-sync or switch slot anytime.',
+      orcaBannerStaleDefault: 'Outdated config detected; click Connect Orca below to re-sync.',
+      orcaBannerStaleRestartSuffix: ' Restart Orca after saving.',
+      orcaBannerRunningHint: 'You can click Connect Orca while Orca is running, then restart Orca to apply (or copy the command manually).',
+      axTargetHelper: 'Target helper: gemini-ax-helper'
+    }
   };
 
+  function detectLocale() {
+    try {
+      const saved = localStorage.getItem('gemini_config_ui_lang');
+      if (saved === 'zh' || saved === 'en') return saved;
+    } catch (_) {}
+    const nav = (navigator.language || '').toLowerCase();
+    return nav.startsWith('zh') ? 'zh' : 'en';
+  }
+
+  function t(key) {
+    const dict = I18N[state.locale] || I18N.zh;
+    return dict[key] || I18N.zh[key] || key;
+  }
+
+  function applyLocale(lang) {
+    state.locale = lang === 'en' ? 'en' : 'zh';
+    try { localStorage.setItem('gemini_config_ui_lang', state.locale); } catch (_) {}
+    document.documentElement.lang = state.locale === 'en' ? 'en' : 'zh-CN';
+    document.title = t('brandName');
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.getAttribute('data-i18n');
+      if (k) el.textContent = t(k);
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+      const k = el.getAttribute('data-i18n-placeholder');
+      if (k) el.setAttribute('placeholder', t(k));
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach(el => {
+      const k = el.getAttribute('data-i18n-title');
+      if (k) el.setAttribute('title', t(k));
+    });
+    const langBtn = document.getElementById('btnLangToggle');
+    if (langBtn) langBtn.textContent = state.locale === 'zh' ? 'EN' : '中文';
+    const titleEl = document.getElementById('toolbarTitle');
+    const paneKey = { setup: 'navSetup', chat: 'navChat', config: 'navConfig', clients: 'navClients' }[state.pane];
+    if (titleEl && paneKey) titleEl.textContent = t(paneKey);
+    const themeEl = document.getElementById('sbThemeName');
+    if (themeEl) themeEl.textContent = state.theme === 'obsidian-dark' ? t('themeDark') : t('themeLight');
+    const advCard = document.getElementById('advCard');
+    const advLabel = document.getElementById('advLabel');
+    if (advCard && advLabel) {
+      advLabel.textContent = advCard.style.display !== 'none' ? t('advCollapse') : t('advExpand');
+    }
+    if (state.report) {
+      renderReport(state.report);
+    }
+  }
+
+  function initLocale() {
+    applyLocale(detectLocale());
+  }
+
+  function toggleLocale() {
+    applyLocale(state.locale === 'zh' ? 'en' : 'zh');
+  }
+
   const state = {
+    locale: 'zh',
     theme: 'aqua-light',
     manualTheme: false,
     pane: 'setup',
@@ -1883,7 +2161,7 @@
   function applyTheme(themeId) {
     state.theme = themeId === 'obsidian-dark' ? 'obsidian-dark' : 'aqua-light';
     document.documentElement.setAttribute('data-theme', state.theme);
-    document.getElementById('sbThemeName').textContent = state.theme === 'obsidian-dark' ? '深色' : '浅色';
+    document.getElementById('sbThemeName').textContent = state.theme === 'obsidian-dark' ? t('themeDark') : t('themeLight');
   }
 
   function initThemeFollow() {
@@ -1921,7 +2199,8 @@
     const targetNav = navEl || document.querySelector('.nav-item[data-pane="' + id + '"]');
     if (targetNav) targetNav.classList.add('active');
 
-    document.getElementById('toolbarTitle').textContent = PANE_TITLES[id] || '';
+    const paneKey = { setup: 'navSetup', chat: 'navChat', config: 'navConfig', clients: 'navClients' }[id];
+    document.getElementById('toolbarTitle').textContent = paneKey ? t(paneKey) : '';
     document.getElementById('toolbarSave').style.display = id === 'config' ? 'inline-flex' : 'none';
     document.getElementById('toolbarReset').style.display = id === 'config' ? 'inline-flex' : 'none';
     const recheckBtn = document.getElementById('toolbarRecheck');
@@ -2000,18 +2279,18 @@
     } else if (rep.accessibility_diagnosis) {
       axPathEl.textContent = rep.accessibility_diagnosis;
     } else {
-      axPathEl.textContent = rep.helper_path ? '目标组件：gemini-ax-helper' : '';
+      axPathEl.textContent = rep.helper_path ? t('axTargetHelper') : '';
     }
     const axPill = document.getElementById('axStatePill');
     if (rep.accessibility_ok) {
       axPill.className = 'badge badge-ok step-badge';
-      axPill.textContent = '已授权';
+      axPill.textContent = t('chipGranted');
     } else if (state.axPolling) {
       axPill.className = 'badge badge-neutral step-badge';
-      axPill.textContent = '检测中';
+      axPill.textContent = t('chipChecking');
     } else {
       axPill.className = 'badge badge-err step-badge';
-      axPill.textContent = '未授权';
+      axPill.textContent = t('chipNotGranted');
     }
     document.getElementById('axPollStrip').classList.toggle('show', state.axPolling && !rep.accessibility_ok);
     syncAutoAxWatch(!rep.accessibility_ok);
@@ -2021,14 +2300,14 @@
     const step2Sub = document.getElementById('step2Sub');
     if (rep.gemini_running) {
       step2Badge.className = 'badge badge-ok step-badge';
-      step2Badge.textContent = 'Gemini 已在运行';
+      step2Badge.textContent = t('chipGeminiRunning');
       step2Sub.textContent = rep.gemini_model
-        ? ('仅检测进程运行状态 · 当前模型：' + rep.gemini_model + '（本地工具关联在下一步）')
-        : '仅检测到应用进程已在运行（不含本地工具关联状态）';
+        ? (t('step2SubModelPrefix') + rep.gemini_model + t('step2SubModelSuffix'))
+        : t('step2SubRunningOnly');
     } else {
       step2Badge.className = 'badge badge-neutral step-badge';
-      step2Badge.textContent = '未运行';
-      step2Sub.textContent = '请先打开桌面端 Gemini 应用并确认已登录';
+      step2Badge.textContent = t('chipNotRunning');
+      step2Sub.textContent = t('step2SubNotRunning');
     }
 
     // Quick Setup Step 3 + Preferences Builtin MCP status
@@ -2043,33 +2322,33 @@
     const prefBtnDisable = document.getElementById('prefBtnDisableMcp');
     if (mcp.enabled) {
       mcpBadge.className = 'badge badge-ok step-badge';
-      mcpBadge.textContent = '已写入配置';
-      btnMcp.textContent = '重新写入';
+      mcpBadge.textContent = t('chipMcpWritten');
+      btnMcp.textContent = t('btnRewrite');
       btnDisable.style.display = 'inline-flex';
-      if (mcpHint) mcpHint.textContent = '已写入 Gemini 配置文件（0600 权限），请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp';
+      if (mcpHint) mcpHint.textContent = t('mcpHintEnabled');
       if (prefMcpDot) prefMcpDot.className = 'tool-status-dot ok';
-      if (prefMcpSub) prefMcpSub.textContent = '已启用 @gemini-local-mcp，可在 Gemini 输入框 @ 使用';
-      if (prefBtnMcp) prefBtnMcp.textContent = '重新写入';
+      if (prefMcpSub) prefMcpSub.textContent = t('prefMcpEnabled');
+      if (prefBtnMcp) prefBtnMcp.textContent = t('btnRewrite');
       if (prefBtnDisable) prefBtnDisable.style.display = 'inline-flex';
     } else if (mcp.partial) {
       mcpBadge.className = 'badge badge-neutral step-badge';
-      mcpBadge.textContent = '部分完成 · 待写入应用配置';
-      btnMcp.textContent = '补写应用配置';
+      mcpBadge.textContent = t('chipMcpPartial');
+      btnMcp.textContent = t('btnPatchConfig');
       btnDisable.style.display = 'inline-flex';
-      if (mcpHint) mcpHint.textContent = '仅命令行配置已写入，尚未写入 Gemini 配置文件，请点击右侧按钮补写';
+      if (mcpHint) mcpHint.textContent = t('mcpHintPartial');
       if (prefMcpDot) prefMcpDot.className = 'tool-status-dot warn';
-      if (prefMcpSub) prefMcpSub.textContent = '尚未写入 Gemini 配置文件，请点击补写';
-      if (prefBtnMcp) prefBtnMcp.textContent = '补写配置';
+      if (prefMcpSub) prefMcpSub.textContent = t('prefMcpPartial');
+      if (prefBtnMcp) prefBtnMcp.textContent = t('btnPatchShort');
       if (prefBtnDisable) prefBtnDisable.style.display = 'inline-flex';
     } else {
       mcpBadge.className = 'badge badge-neutral step-badge';
-      mcpBadge.textContent = '未启用';
-      btnMcp.textContent = '一键启用';
+      mcpBadge.textContent = t('chipDisabled');
+      btnMcp.textContent = t('btnEnableMcp');
       btnDisable.style.display = 'none';
-      if (mcpHint) mcpHint.textContent = '写入本机配置文件并校验权限（无需切换窗口）';
+      if (mcpHint) mcpHint.textContent = t('mcpHintText');
       if (prefMcpDot) prefMcpDot.className = 'tool-status-dot';
-      if (prefMcpSub) prefMcpSub.textContent = '未启用内置 @gemini-local-mcp';
-      if (prefBtnMcp) prefBtnMcp.textContent = '启用';
+      if (prefMcpSub) prefMcpSub.textContent = t('prefMcpDisabled');
+      if (prefBtnMcp) prefBtnMcp.textContent = t('btnEnableShort');
       if (prefBtnDisable) prefBtnDisable.style.display = 'none';
     }
 
@@ -2079,21 +2358,17 @@
     const btnSetupApplyOrca = document.getElementById('btnSetupApplyOrca');
     if (orca.configured) {
       step4Badge.className = 'badge badge-ok step-badge';
-      step4Badge.textContent = '已接入 (' + (orca.slot || 'gemini') + ')';
-      step4Sub.textContent = orca.running
-        ? '已接入 Orca（如刚修改配置，请重启 Orca 使其生效）'
-        : '已接入 Orca，可切换位置或随时重新同步';
+      step4Badge.textContent = t('chipOrcaConnected') + ' (' + (orca.slot || 'gemini') + ')';
+      step4Sub.textContent = orca.running ? t('step4SubConnRunning') : t('step4SubConnIdle');
     } else if (orca.stale_env || orca.stale_path) {
       step4Badge.className = 'badge badge-neutral step-badge';
-      step4Badge.textContent = '配置过旧';
-      const baseReason = orca.stale_reason || '检测到旧版配置，请点击「一键配置 Orca」更新';
-      step4Sub.textContent = orca.running ? (baseReason + '（写入后重启 Orca 生效）') : baseReason;
+      step4Badge.textContent = t('chipOrcaStale');
+      const baseReason = (state.locale === 'zh' && orca.stale_reason) ? orca.stale_reason : t('step4SubStaleDefault');
+      step4Sub.textContent = orca.running ? (baseReason + t('step4SubStaleRestartSuffix')) : baseReason;
     } else {
       step4Badge.className = 'badge badge-neutral step-badge';
-      step4Badge.textContent = '未配置';
-      step4Sub.textContent = orca.running
-        ? 'Orca 运行中也可直接写入配置，完成后重启 Orca 生效'
-        : '写入前自动备份原配置，失败时自动恢复';
+      step4Badge.textContent = t('chipNotConfigured');
+      step4Sub.textContent = orca.running ? t('step4SubRunningIdle') : t('step4SubIdle');
     }
     btnSetupApplyOrca.disabled = false;
 
@@ -2114,26 +2389,24 @@
     applyBtn.disabled = false;
     if (orca.running) {
       runBadge.className = 'badge badge-neutral';
-      runBadge.textContent = '运行中';
+      runBadge.textContent = t('chipRunning');
     } else {
       runBadge.className = 'badge badge-neutral';
-      runBadge.textContent = '未运行';
+      runBadge.textContent = t('chipNotRunning');
     }
     if (orca.configured) {
       banner.className = 'status-banner ok';
-      bannerText.textContent = orca.running
-        ? '已接入当前位置（' + (orca.slot || 'gemini') + '），如刚更新配置请重启 Orca 使其生效。'
-        : '已接入当前位置（' + (orca.slot || 'gemini') + '），可随时重新同步或切换位置。';
+      bannerText.textContent = t('orcaBannerConnRunningPrefix') + (orca.slot || 'gemini') + (orca.running ? t('orcaBannerConnRunningSuffix') : t('orcaBannerConnIdleSuffix'));
     } else if (orca.stale_env || orca.stale_path) {
       banner.className = 'status-banner warn';
-      const staleMsg = orca.stale_reason || '检测到旧版配置，请点击下方「一键配置 Orca」重新同步。';
-      bannerText.textContent = orca.running ? (staleMsg + ' 写入完成后重启 Orca 生效。') : staleMsg;
+      const staleMsg = (state.locale === 'zh' && orca.stale_reason) ? orca.stale_reason : t('orcaBannerStaleDefault');
+      bannerText.textContent = orca.running ? (staleMsg + t('orcaBannerStaleRestartSuffix')) : staleMsg;
     } else if (orca.running) {
       banner.className = 'status-banner';
-      bannerText.textContent = 'Orca 运行中也可直接点击「一键配置 Orca」写入，完成后重启 Orca 生效（也可复制命令手动添加）。';
+      bannerText.textContent = t('orcaBannerRunningHint');
     } else {
       banner.className = 'status-banner';
-      bannerText.textContent = '写入前自动备份原配置，失败时自动恢复。';
+      bannerText.textContent = t('clientsBackupHint');
     }
   }
 
@@ -2337,7 +2610,7 @@
     const card = document.getElementById('advCard');
     const open = card.style.display === 'none';
     card.style.display = open ? 'block' : 'none';
-    document.getElementById('advLabel').textContent = open ? '收起' : '展开';
+    document.getElementById('advLabel').textContent = open ? t('advCollapse') : t('advExpand');
     document.getElementById('advChev').classList.toggle('open', open);
     document.getElementById('advToggleBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
   }
@@ -3201,6 +3474,7 @@
   }
 
   initThemeFollow();
+  initLocale();
   window.addEventListener('DOMContentLoaded', () => {
     if (window.mygo && typeof window.mygo.on === 'function') {
       window.mygo.on('ax-granted', async () => {
