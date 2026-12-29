@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Gemini 配置</title>
+<title>Gemini ACP 配置</title>
 <style>
   :root {
     --sp-1: 4px;
@@ -202,14 +202,12 @@
   .brand-icon {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
-    background: var(--brand-grad);
-    color: #ffffff;
+    border-radius: 7px;
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    box-shadow: 0 2px 8px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
   .brand-name {
     font-size: var(--fs-md);
@@ -1367,7 +1365,7 @@
 </style>
 </head>
 <body>
-<div class="mac-window" id="macWindow" role="application" aria-label="Gemini 配置">
+<div class="mac-window" id="macWindow" role="application" aria-label="Gemini ACP 配置">
   <aside class="sidebar">
     <div class="sb-titlebar">
       <button class="btn btn-ghost btn-xs" id="btnThemeToggle" title="切换浅色或深色外观" data-i18n-title="themeToggleTitle" onclick="toggleTheme()">
@@ -1379,9 +1377,23 @@
 
     <div class="sb-brand">
       <div class="brand-icon" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+        <svg width="30" height="30" viewBox="80 80 864 864" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <clipPath id="sb-brand-clip"><rect x="88" y="88" width="848" height="848" rx="192"/></clipPath>
+            <linearGradient id="sb-brand-blue" x1="0.1" y1="0" x2="0.9" y2="1">
+              <stop offset="0%" stop-color="#38BDF8"/><stop offset="50%" stop-color="#2563EB"/><stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <g clip-path="url(#sb-brand-clip)">
+            <rect x="88" y="88" width="848" height="576" fill="#F8FAFC"/>
+            <rect x="88" y="664" width="848" height="272" fill="#0C2340"/>
+          </g>
+          <rect x="92" y="92" width="840" height="840" rx="188" fill="none" stroke="rgba(15,23,42,0.16)" stroke-width="10"/>
+          <path d="M 500.58 160.62 A 11.88 11.88 0 0 1 523.42 160.62 A 296.95 296.95 0 0 0 727.38 364.58 A 11.88 11.88 0 0 1 727.38 387.42 A 296.95 296.95 0 0 0 523.42 591.38 A 11.88 11.88 0 0 1 500.58 591.38 A 296.95 296.95 0 0 0 296.62 387.42 A 11.88 11.88 0 0 1 296.62 364.58 A 296.95 296.95 0 0 0 500.58 160.62 Z" fill="url(#sb-brand-blue)"/>
+          <g transform="translate(278, 718) scale(2.92)"><path d="M130.75 0c5.428 0 10.297 2.81 13.011 7.512l14.214 24.618-.013-.006c2.599 4.504 2.707 9.933.28 14.514-2.618 4.944-7.862 8.014-13.679 8.014h-31.811c-.452 0-.873-.242-1.103-.636a1.268 1.268 0 0 1 0-1.275l3.919-6.78c.223-.394.65-.636 1.102-.636h28.288a5.622 5.622 0 0 0 4.925-2.848 5.615 5.615 0 0 0 0-5.69L135.669 12.17a5.621 5.621 0 0 0-4.925-2.848 5.621 5.621 0 0 0-4.925 2.848l-14.214 24.618a6.269 6.269 0 0 0-.319.644c-.019.05-.044.096-.069.14l-9.493 16.445-.823 1.312-2.529 4.39a1.27 1.27 0 0 1-1.103.636h-7.83c-.452 0-.873-.241-1.102-.636-.23-.395-.23-.88 0-1.275l2.188-3.79H66.803c-3.32 0-6.454-1.122-8.818-3.168a17.141 17.141 0 0 1-3.394-3.96 1.261 1.261 0 0 1-.091-.136L34.2 12.189a5.622 5.622 0 0 0-4.925-2.85 5.621 5.621 0 0 0-4.924 2.85L10.137 36.806a5.615 5.615 0 0 0 0 5.69 5.63 5.63 0 0 0 4.925 2.84h29.862a1.276 1.276 0 0 1 1.102 1.912l-3.912 6.778a1.27 1.27 0 0 1-1.102.638H14.495c-3.32 0-6.454-1.128-8.817-3.173-5.906-5.103-7.36-12.883-3.62-19.362L16.267 7.505C18.872 3 23.517.198 28.697.007 28.88 0 29.052 0 29.23 0c5.378 0 10.45 3.007 13.246 7.85l12.986 22.373L68.58 7.506C71.186 3 75.83.198 81.01.006 81.196 0 81.369 0 81.547 0c4.453 0 8.71 2.04 11.672 5.588.337.408.388.981.127 1.446l-3.765 6.6a1.268 1.268 0 0 1-2.205.007l-.847-1.465a5.623 5.623 0 0 0-4.926-2.849 5.622 5.622 0 0 0-4.924 2.849L62.464 36.794a5.614 5.614 0 0 0 0 5.69 5.628 5.628 0 0 0 4.925 2.841H95.91L117.76 7.486C120.474 2.804 125.335 0 130.75 0Z" fill="#FFFFFF"/></g>
+        </svg>
       </div>
-      <div class="brand-name" data-i18n="brandName">Gemini 配置</div>
+      <div class="brand-name" data-i18n="brandName">Gemini ACP 配置</div>
     </div>
 
     <nav class="nav-list" aria-label="主导航">
@@ -1845,7 +1857,7 @@
 <script>
   const I18N = {
     zh: {
-      brandName: 'Gemini 配置',
+      brandName: 'Gemini ACP 配置',
       navSetup: '快速设置',
       navChat: '聊天测试',
       navClients: '客户端接入',
@@ -1957,7 +1969,7 @@
       axTargetHelper: '目标组件：gemini-ax-helper'
     },
     en: {
-      brandName: 'Gemini Config',
+      brandName: 'Gemini ACP Config',
       navSetup: 'Quick Setup',
       navChat: 'Chat Test',
       navClients: 'Clients',

@@ -70,7 +70,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Gemini 配置</string>
+	<string>Gemini ACP 配置</string>
 	<key>CFBundleExecutable</key>
 	<string>GeminiACPConfig</string>
 	<key>CFBundleIconFile</key>

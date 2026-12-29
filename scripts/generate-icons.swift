@@ -280,13 +280,13 @@ cg.setFillColor(CGColor(colorSpace: colorSpace, components: [0.973, 0.980, 0.988
 cg.fillPath()
 cg.restoreGState()
 
-// 2. Clipped C2 68/32 dual-tone body: top #F8FAFC (576px), bottom #1E1B4B (272px)
+// 2. Clipped C2 68/32 dual-tone body: top #F8FAFC (576px), bottom pure deep navy #0C2340 (272px)
 cg.saveGState()
 cg.addPath(squircle)
 cg.clip()
 cg.setFillColor(CGColor(colorSpace: colorSpace, components: [0.973, 0.980, 0.988, 1.0])!)
 cg.fill(CGRect(x: 88, y: 88, width: 848, height: 576))
-cg.setFillColor(CGColor(colorSpace: colorSpace, components: [0.118, 0.106, 0.294, 1.0])!)
+cg.setFillColor(CGColor(colorSpace: colorSpace, components: [0.047, 0.137, 0.251, 1.0])!)
 cg.fill(CGRect(x: 88, y: 664, width: 848, height: 272))
 cg.restoreGState()
 
@@ -299,17 +299,17 @@ cg.setLineWidth(6)
 cg.strokePath()
 cg.restoreGState()
 
-// 4. C2-V5-S 4-quarter-circle star with G1-continuous 0.04 tangent tip fillets, cobalt-indigo gradient (#2563EB -> #4F46E5 -> #7C3AED)
+// 4. C2-V5-S 4-quarter-circle star with G1-continuous 0.04 tangent tip fillets, pure blue gradient (#38BDF8 -> #2563EB -> #1D4ED8)
 let starPath = cgPathFromSVG(roundedQuarterCircleStarSVG(cx: 512, cy: 376, rOuter: 224, ratio: 0.04))
 cg.saveGState()
 cg.addPath(starPath)
 cg.clip()
 let starColors = [
-    CGColor(colorSpace: colorSpace, components: [0.145, 0.388, 0.922, 1.0])!, // #2563EB
-    CGColor(colorSpace: colorSpace, components: [0.310, 0.275, 0.898, 1.0])!, // #4F46E5
-    CGColor(colorSpace: colorSpace, components: [0.486, 0.227, 0.929, 1.0])!, // #7C3AED
+    CGColor(colorSpace: colorSpace, components: [0.220, 0.741, 0.973, 1.0])!, // #38BDF8 (bright sky blue)
+    CGColor(colorSpace: colorSpace, components: [0.145, 0.388, 0.922, 1.0])!, // #2563EB (vivid royal blue)
+    CGColor(colorSpace: colorSpace, components: [0.114, 0.306, 0.847, 1.0])!, // #1D4ED8 (deep cobalt blue)
 ] as CFArray
-if let grad = CGGradient(colorsSpace: colorSpace, colors: starColors, locations: [0.0, 0.55, 1.0]) {
+if let grad = CGGradient(colorsSpace: colorSpace, colors: starColors, locations: [0.0, 0.50, 1.0]) {
     let bb = starPath.boundingBox
     cg.drawLinearGradient(
         grad,
