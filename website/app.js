@@ -30,7 +30,7 @@
       feat3Desc: "无需切换客户端即可就地测试对话与模型切换；耗时命令自动转后台执行不中断。",
       faqTitle: "常见问题",
       faq1Q: "首次打开提示“无法验证开发者”怎么办？",
-      faq1A: "当前安装包使用本地签名，未经 Apple 公证。确认信任后，可在终端执行 /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app 再打开。",
+      faq1A: "当前安装包使用本地签名，未经 Apple 公证。确认信任后，可在终端执行 /usr/bin/xattr -dr com.apple.quarantine \"/Applications/Gemini ACP.app\" 再打开。",
       faq2Q: "关闭配置工具后，Orca 还能继续使用 Gemini 吗？",
       faq2A: "可以。配置工具只负责初始设置与状态检查，配置完成后可随时完全退出，不影响 Orca 正常对话。",
       footerNote: "Gemini ACP · macOS 桌面端配置与接入助手"
@@ -65,7 +65,7 @@
       feat3Desc: "Test replies and model switching right inside the app; long-running commands move to background cleanly.",
       faqTitle: "FAQ",
       faq1Q: "macOS says the developer cannot be verified on first launch?",
-      faq1A: "The release bundle uses ad-hoc signing without Apple notarization. After verifying you trust the release, run: /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app",
+      faq1A: "The release bundle uses ad-hoc signing without Apple notarization. After verifying you trust the release, run: /usr/bin/xattr -dr com.apple.quarantine \"/Applications/Gemini ACP.app\"",
       faq2Q: "Can Orca still use Gemini after I quit Gemini ACP Config?",
       faq2A: "Yes. Gemini ACP Config is only for initial setup and diagnostics. Once configured, you can quit it completely.",
       footerNote: "Gemini ACP · macOS Desktop Setup Assistant"

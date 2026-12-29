@@ -13,11 +13,11 @@ Use your local macOS **Gemini** desktop app directly inside **Orca** or other AI
 
 ### Option 1: Download Prebuilt App (Recommended)
 
-1. Download `GeminiACPConfig-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases).
-2. Double-click the DMG and drag **GeminiACPConfig.app** into **Applications**.
+1. Download `GeminiACP-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases).
+2. Double-click the DMG and drag **Gemini ACP.app** into **Applications**.
 3. Current releases use ad-hoc signing (not notarized by Apple). If macOS blocks the first launch and you trust this release, remove quarantine once:
    ```sh
-   /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app
+   /usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
    ```
 
 ### Option 2: Build Locally from Source
@@ -27,12 +27,12 @@ Requires Go and Xcode Command Line Tools (`swiftc`):
 ```sh
 make install
 make package VERSION=0.1.0
-open bin/release/GeminiACPConfig-0.1.0-macos-arm64.dmg
+open bin/release/GeminiACP-0.1.0-macos-arm64.dmg
 ```
 
 ## How to Use (4 Steps)
 
-Open **Gemini Config** (`GeminiACPConfig.app`, supports English and Simplified Chinese) and follow **Quick Setup** from top to bottom:
+Open **Gemini ACP** (`Gemini ACP.app`, supports English and Simplified Chinese) and follow **Quick Setup** from top to bottom:
 
 1. **Grant Accessibility Permission Once**: Click **Authorize** and allow the helper binary in **System Settings → Privacy & Security → Accessibility**.
 2. **Confirm Gemini App Is Running**: Verify Gemini is open and signed in (click **Open Gemini** if not running).

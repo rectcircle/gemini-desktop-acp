@@ -13,11 +13,11 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 从 [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases) 下载 `GeminiACPConfig-<版本>-macos-arm64.dmg`。
-2. 双击打开 DMG，将 **GeminiACPConfig.app** 拖入 **Applications（应用程序）**。
+1. 从 [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases) 下载 `GeminiACP-<版本>-macos-arm64.dmg`。
+2. 双击打开 DMG，将 **Gemini ACP.app** 拖入 **Applications（应用程序）**。
 3. 当前发布包使用本地签名，未经 Apple 公证。若首次打开被系统拦截，请在确认信任后执行一次：
    ```sh
-   /usr/bin/xattr -dr com.apple.quarantine /Applications/GeminiACPConfig.app
+   /usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
    ```
 
 ### 方式二：本地源码构建与打包
@@ -27,12 +27,12 @@
 ```sh
 make install
 make package VERSION=0.1.0
-open bin/release/GeminiACPConfig-0.1.0-macos-arm64.dmg
+open bin/release/GeminiACP-0.1.0-macos-arm64.dmg
 ```
 
 ## 如何使用（4 步完成）
 
-打开 **Gemini 配置**（`GeminiACPConfig.app`，支持简体中文与英文切换），在「快速设置」页自上而下完成 4 步：
+打开 **Gemini ACP**（`Gemini ACP.app`，支持简体中文与英文切换），在「快速设置」页自上而下完成 4 步：
 
 1. **授予一次辅助功能权限**：点击「去授权」，在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许助手组件。
 2. **确认 Gemini 桌面端已启动**：自动检测本机 Gemini 是否在运行，未启动时点击「打开 Gemini」。

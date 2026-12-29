@@ -1,7 +1,7 @@
 {
-  "name": "GeminiACPConfig",
-  "displayName": "Gemini ACP 配置",
-  "slug": "gemini-acp-config",
+  "name": "Gemini ACP",
+  "displayName": "Gemini ACP",
+  "slug": "gemini-acp",
   "identifier": "io.github.gemini-desktop-acp.config-ui",
   "version": "0.1.0",
   "out": "dist",

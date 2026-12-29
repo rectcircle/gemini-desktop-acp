@@ -86,7 +86,7 @@ func DefaultStatePath(stateDir string) string {
 }
 
 // Controller manages the takeover state machine and syncs it to takeover.json
-// so gemini-desktop-acp and GeminiACPConfig.app share a single source of truth.
+// so gemini-desktop-acp and Gemini ACP.app share a single source of truth.
 type Controller struct {
 	mu       sync.Mutex
 	path     string

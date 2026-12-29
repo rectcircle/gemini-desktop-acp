@@ -39,7 +39,7 @@ type LocalMCPStatus struct {
 }
 
 // ChainCheckResult captures the end-to-end runtime Accessibility chain status:
-// GeminiACPConfig.app --(disclaimed posix_spawn)--> gemini-desktop-acp check --> gemini-ax-helper serve.
+// Gemini ACP.app --(disclaimed posix_spawn)--> gemini-desktop-acp check --> gemini-ax-helper serve.
 //
 // GUARDRAIL: Never regress this to a point check that invokes gemini-ax-helper directly.
 // A direct file check cannot detect broken TCC responsibility inheritance, missing disclaim,
@@ -132,7 +132,7 @@ func canonicalPath(p string) string {
 
 // CheckAccessibilityChain verifies Accessibility end-to-end through the exact same
 // runtime spawn chain used by Chat Test:
-//   GeminiACPConfig.app --(disclaimed posix_spawn + GEMINI_DESKTOP_AX_HELPER)--> gemini-desktop-acp check --> gemini-ax-helper serve
+//   Gemini ACP.app --(disclaimed posix_spawn + GEMINI_DESKTOP_AX_HELPER)--> gemini-desktop-acp check --> gemini-ax-helper serve
 //
 // GUARDRAIL: Do NOT bypass gemini-desktop-acp to invoke gemini-ax-helper directly.
 // Any break in binary presence, spawn/disclaim chain, helper path alignment, or TCC trust

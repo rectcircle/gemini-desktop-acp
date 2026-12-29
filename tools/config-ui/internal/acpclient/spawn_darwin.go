@@ -208,7 +208,7 @@ func startExecProcess(bin string, extraEnv []string) (acpProcess, error) {
 
 // startACPProcess launches gemini-desktop-acp with macOS TCC responsibility disclaimed
 // (responsibility_spawnattrs_setdisclaim). Without disclaiming, gemini-desktop-acp and
-// its child gemini-ax-helper inherit GeminiACPConfig.app as their TCC responsible process,
+// its child gemini-ax-helper inherit Gemini ACP.app as their TCC responsible process,
 // causing Accessibility checks to fail even when gemini-ax-helper itself is authorized.
 func startACPProcess(bin string, extraEnv []string) (acpProcess, error) {
 	apis := loadDarwinSpawnAPIs()

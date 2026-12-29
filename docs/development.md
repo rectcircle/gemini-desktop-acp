@@ -12,7 +12,7 @@ This document covers architecture, local source builds, release packaging, envir
   - **Human Takeover**: Auto-pauses background automation on manual keyboard/mouse activity and resumes after idle timeout.
 - **Gemini.app UI Driver (`internal/geminiui`)**: Pure Go Accessibility UI driver (New Chat, Hub folder mounting, model switching with locked-model fallback, virtualized sidebar top-down switching, progress scraping).
 - **Built-in Local MCP (`internal/mcpserver`)**: 8 tools (`read_file`, `write_file`, `replace`, `list_directory`, `grep_search`, `glob`, `run_shell_command`, `manage_shell_task`) hosted on loopback Streamable HTTP (`127.0.0.1:47321/mcp` + `/healthz`) during `acp`/`ask` sessions to bypass Gemini.app's Seatbelt sandbox; also available via `mcp-serve` stdio.
-- **Desktop Config UI (`tools/config-ui`)**: macOS native MyGo desktop app (`GeminiACPConfig.app`) with bilingual (`zh`/`en`) frontend, 4-step Quick Setup, one-click `~/.gemini/config/mcp_config.json` (`0600`) registration, Chat Test, takeover overlay, and Orca slot setup.
+- **Desktop Config UI (`tools/config-ui`)**: macOS native MyGo desktop app (`Gemini ACP.app`) with bilingual (`zh`/`en`) frontend, 4-step Quick Setup, one-click `~/.gemini/config/mcp_config.json` (`0600`) registration, Chat Test, takeover overlay, and Orca slot setup.
 - **Generic macOS AX Executor (`native/ax_helper.swift`)**: Business-agnostic low-level `AXUIElement` RPC executor (`serve` NDJSON RPC + CLI `check`/`frontmost`/`tree`).
 
 See [docs/adr/README.md](./adr/README.md) for architectural decision records.
@@ -35,7 +35,7 @@ make icons
 make package VERSION=0.1.0
 ```
 
-`./scripts/package-release.sh <version> [arch]` builds `gemini-desktop-acp`, `gemini-ax-helper`, and `GeminiACPConfig.app`, embeds `AppIcon.icns` and both binaries into `Contents/Resources/bin/`, ad-hoc signs and verifies with `codesign --verify --deep --strict`, and creates `.tar.gz`, `.dmg` (with `/Applications` symlink), and `.sha256` files under `bin/release/`.
+`./scripts/package-release.sh <version> [arch]` builds `gemini-desktop-acp`, `gemini-ax-helper`, and `Gemini ACP.app`, embeds `AppIcon.icns` and both binaries into `Contents/Resources/bin/`, ad-hoc signs and verifies with `codesign --verify --deep --strict`, and creates `.tar.gz`, `.dmg` (with `/Applications` symlink), and `.sha256` files under `bin/release/`.
 
 ## Website Deployment
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package GeminiACPConfig.app (with embedded gemini-desktop-acp & gemini-ax-helper + AppIcon.icns)
+# Package "Gemini ACP.app" (with embedded gemini-desktop-acp & gemini-ax-helper + AppIcon.icns)
 # into distributable macOS .tar.gz and .dmg artifacts with SHA-256 checksums.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$ROOT/bin/release"
-ARTIFACT_BASE="GeminiACPConfig-${VERSION}-macos-${ARCH_LABEL}"
+ARTIFACT_BASE="GeminiACP-${VERSION}-macos-${ARCH_LABEL}"
 ARCHIVE="$OUT_DIR/${ARTIFACT_BASE}.tar.gz"
 DMG="$OUT_DIR/${ARTIFACT_BASE}.dmg"
 
@@ -47,18 +47,20 @@ mkdir -p "$STAGE_TMP/bin"
 swiftc -O -framework AppKit -framework ApplicationServices "$ROOT/native/ax_helper.swift" -o "$STAGE_TMP/bin/gemini-ax-helper"
 
 # 3. Build MyGo Config UI binary
-APP="$STAGE_TMP/GeminiACPConfig.app"
+APP_NAME="Gemini ACP.app"
+EXEC_NAME="GeminiACP"
+APP="$STAGE_TMP/${APP_NAME}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 (
   cd "$ROOT/tools/config-ui"
-  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w" -o "$APP/Contents/MacOS/GeminiACPConfig" .
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w" -o "$APP/Contents/MacOS/${EXEC_NAME}" .
 )
 
 # 4. Populate bundle metadata, icon, and embedded binaries
 cp "$ROOT/resources/icons/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$STAGE_TMP/bin/gemini-desktop-acp" "$APP/Contents/Resources/bin/gemini-desktop-acp"
 cp "$STAGE_TMP/bin/gemini-ax-helper" "$APP/Contents/Resources/bin/gemini-ax-helper"
-chmod 755 "$APP/Contents/MacOS/GeminiACPConfig" "$APP/Contents/Resources/bin/gemini-desktop-acp" "$APP/Contents/Resources/bin/gemini-ax-helper"
+chmod 755 "$APP/Contents/MacOS/${EXEC_NAME}" "$APP/Contents/Resources/bin/gemini-desktop-acp" "$APP/Contents/Resources/bin/gemini-ax-helper"
 
 cat > "$APP/Contents/PkgInfo" <<'EOF'
 APPL????
@@ -70,9 +72,9 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Gemini ACP 配置</string>
+	<string>Gemini ACP</string>
 	<key>CFBundleExecutable</key>
-	<string>GeminiACPConfig</string>
+	<string>GeminiACP</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
@@ -80,7 +82,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>GeminiACPConfig</string>
+	<string>Gemini ACP</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -111,8 +113,8 @@ rm -f "$ARCHIVE" "$ARCHIVE.sha256" "$DMG" "$DMG.sha256"
 
 DMG_STAGE="$STAGE_TMP/dmg"
 mkdir -p "$DMG_STAGE"
-ditto --norsrc "$APP" "$DMG_STAGE/GeminiACPConfig.app"
-tar -czf "$ARCHIVE" -C "$DMG_STAGE" GeminiACPConfig.app
+ditto --norsrc "$APP" "$DMG_STAGE/${APP_NAME}"
+tar -czf "$ARCHIVE" -C "$DMG_STAGE" "${APP_NAME}"
 
 ln -s /Applications "$DMG_STAGE/Applications"
 hdiutil create \

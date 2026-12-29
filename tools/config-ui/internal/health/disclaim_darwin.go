@@ -114,7 +114,7 @@ func runDisclaimedCmd(ctx context.Context, name string, args ...string) ([]byte,
 // runDisclaimedCmdWithEnv spawns `name args...` with macOS TCC responsibility disclaimed
 // (responsibility_spawnattrs_setdisclaim) and optional environment overrides.
 // This matches the exact spawn mechanism used by acpclient at runtime so health checks
-// exercise the real GeminiACPConfig.app -> gemini-desktop-acp -> gemini-ax-helper chain.
+// exercise the real Gemini ACP.app -> gemini-desktop-acp -> gemini-ax-helper chain.
 func runDisclaimedCmdWithEnv(ctx context.Context, extraEnv []string, name string, args ...string) ([]byte, error) {
 	apis := loadDarwinSpawnAPIs()
 	if !apis.ready {

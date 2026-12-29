@@ -15,7 +15,7 @@
 4. **ACP 客户端接入繁琐**：接入 Orca 需要在 `Settings → Agents` 中配置自定义槽位的 `Command` 指向 `orca-slot-wrapper.sh`，并额外注入 `GEMINI_DESKTOP_PREFERRED_TOOL` 等环境变量；
 5. **缺少直观的状态自检界面**：虽有 `gemini-desktop-acp check` 与 `models`，但面向非 CLI 用户不够直观。
 
-因此，本工具定位为**轻量级、用完即走的 macOS 原生桌面配置与体检工具**（如 `GeminiACPConfig.app`）：
+因此，本工具定位为**轻量级、用完即走的 macOS 原生桌面配置与体检工具**（如 `Gemini ACP.app`）：
 
 - **职责边界**：配置项读写、辅助功能权限引导与自动复查、免授权 MCP 工具自动安装（含强制免责声明）、一键配置 Orca 等 ACP 软件、运行环境与权限状态体检；
 - **非目标**：不常驻菜单栏、不托管 ACP stdio 进程、不持有或抢占 `dispatch.lock`、不直接修改业务代码仓库。
@@ -349,7 +349,7 @@
 
 ### 8.2 打包方式与主程序解耦
 
-- 使用 `mygo build -platform darwin/arm64` 构建标准 `.app` Bundle（如 `GeminiACPConfig.app`，固定 `identifier` 如 `io.github.gemini-desktop-acp.config-ui`）。
+- 使用 `mygo build -platform darwin/arm64` 构建标准 `.app` Bundle（如 `Gemini ACP.app`，固定 `identifier` 如 `io.github.gemini-desktop-acp.config-ui`）。
 - **独立子模块（强烈推荐）**：放在 `tools/config-ui/`（独立 `go.mod`），保持主程序根 `go.mod` 纯 Go stdlib 零第三方依赖。
 - **用完即走**：通过子进程调用 `gemini-ax-helper check` / `gemini-desktop-acp check` 与读写配置文件交互，不常驻后台、不抢占 `dispatch.lock`，窗口关闭即进程完全退出。
 
