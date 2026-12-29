@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"gemini-desktop-acp/internal/pool"
-	"gemini-desktop-acp/internal/runner"
-	"gemini-desktop-acp/internal/takeover"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/runner"
+	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
 
 type fakeTurnRunner struct {

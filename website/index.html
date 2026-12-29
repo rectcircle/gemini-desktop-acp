@@ -3,12 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gemini ACP — 在 Orca 中直接使用桌面端 Gemini</title>
-  <meta name="description" content="一键完成授权与接入，在 Orca 等客户端后台使用本地 macOS Gemini 桌面端。配置完成即可完全退出，不驻留后台。" />
+  <title>Gemini ACP — 让 Orca 直接驱动你的 macOS 桌面端 Gemini</title>
+  <meta name="description" content="本地桥接 macOS Gemini 桌面端，提供免审批本地 MCP 工具、人工接管自动暂停与后台长任务管理。配置完成即可完全退出，不驻留后台。" />
   <link rel="icon" type="image/png" href="assets/app-icon.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div class="bg-ambient" aria-hidden="true"></div>
+
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#">
@@ -16,6 +18,7 @@
         <span data-i18n="brand">Gemini ACP</span>
       </a>
       <nav class="nav">
+        <a href="#flow" data-i18n="navFlow">工作原理</a>
         <a href="#steps" data-i18n="navSteps">使用步骤</a>
         <a href="#features" data-i18n="navFeatures">核心特性</a>
         <a href="#faq" data-i18n="navFaq">常见问题</a>
@@ -25,20 +28,132 @@
   </header>
 
   <main>
-    <section class="hero container">
-      <img class="hero-icon" src="assets/app-icon.png" alt="Gemini ACP App Icon" width="96" height="96" />
-      <h1 data-i18n="heroTitle">在 Orca 中直接使用 macOS 桌面端 Gemini</h1>
-      <p class="hero-sub" data-i18n="heroSub">打开「Gemini ACP 配置」按 4 步引导完成授权与接入；配置完成后即可完全退出配置工具，无需常驻后台。</p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" id="downloadDmg" href="https://github.com/rectcircle/gemini-desktop-acp/releases" data-i18n="downloadBtn">下载 macOS 安装包 (DMG)</a>
-        <a class="btn btn-secondary" href="https://github.com/rectcircle/gemini-desktop-acp" data-i18n="githubBtn">查看源码与文档</a>
+    <section class="hero container" id="flow">
+      <div class="hero-copy">
+        <div class="eyebrow" data-i18n="heroEyebrow">macOS · Apple Silicon · 配置完即可退出</div>
+        <h1 data-i18n="heroTitle">让 Orca 直接驱动你的 macOS 桌面端 Gemini</h1>
+        <p class="hero-sub" data-i18n="heroSub">本地桥接、免审批本地 MCP 工具与人工操作自动暂停让权——四步完成配置，日常按需拉起零后台常驻。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" id="downloadDmg" href="https://github.com/rectcircle/gemini-desktop-acp/releases" data-i18n="downloadBtn">下载 macOS 安装包 (DMG)</a>
+          <a class="btn btn-secondary" href="https://github.com/rectcircle/gemini-desktop-acp" data-i18n="githubBtn">查看源码与文档</a>
+        </div>
+        <p class="hero-meta" data-i18n="heroMeta">macOS 15+ · 简体中文 / English · 免费开源</p>
       </div>
-      <p class="hero-meta" data-i18n="heroMeta">适用于 Apple Silicon Mac · macOS 15 或更新版本 · 支持简体中文与英文</p>
+
+      <!-- Interactive Architecture Flow Stage -->
+      <div class="stage-card" id="flowStage" data-phase="0" aria-label="Architecture data flow diagram">
+        <div class="stage-grid-bg" aria-hidden="true"></div>
+
+        <div class="flow-diagram">
+          <!-- SVG Animated Rails & Packets -->
+          <svg class="flow-svg" viewBox="0 0 920 210" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="railGradFwd" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.25"/>
+                <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.95"/>
+                <stop offset="100%" stop-color="#2563EB" stop-opacity="0.35"/>
+              </linearGradient>
+              <linearGradient id="railGradRet" x1="100%" y1="0%" x2="0%" y2="0%">
+                <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.25"/>
+                <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.95"/>
+                <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.35"/>
+              </linearGradient>
+              <filter id="glowBlue" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="4" result="blur"/>
+                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+
+            <!-- Forward top rails: Orca -> Gemini ACP -> Gemini.app -->
+            <path class="rail rail-fwd-1" d="M 218 82 C 268 58, 312 58, 362 82" />
+            <path class="rail rail-fwd-2" d="M 558 82 C 608 58, 652 58, 702 82" />
+
+            <!-- Return bottom rails: Gemini.app -> Gemini ACP -> Orca -->
+            <path class="rail rail-ret-2" d="M 702 128 C 652 152, 608 152, 558 128" />
+            <path class="rail rail-ret-1" d="M 362 128 C 312 152, 268 152, 218 128" />
+
+            <!-- Animated packets -->
+            <circle class="packet packet-fwd-1" r="4.5" filter="url(#glowBlue)">
+              <animateMotion dur="1.8s" repeatCount="indefinite" path="M 218 82 C 268 58, 312 58, 362 82" />
+            </circle>
+            <circle class="packet packet-fwd-2" r="4.5" filter="url(#glowBlue)">
+              <animateMotion dur="1.8s" begin="0.45s" repeatCount="indefinite" path="M 558 82 C 608 58, 652 58, 702 82" />
+            </circle>
+            <circle class="packet packet-ret-2" r="4.5" filter="url(#glowBlue)">
+              <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 702 128 C 652 152, 608 152, 558 128" />
+            </circle>
+            <circle class="packet packet-ret-1" r="4.5" filter="url(#glowBlue)">
+              <animateMotion dur="1.8s" begin="1.35s" repeatCount="indefinite" path="M 362 128 C 312 152, 268 152, 218 128" />
+            </circle>
+          </svg>
+
+          <!-- Node 1: Orca -->
+          <div class="flow-node node-orca">
+            <div class="node-icon node-icon-orca" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <div class="node-title">Orca</div>
+            <div class="node-sub" data-i18n="nodeOrcaSub">客户端发起任务</div>
+            <span class="node-dir dir-out" data-i18n="dirPrompt">指令派发</span>
+          </div>
+
+          <!-- Node 2: Gemini ACP Bridge (Center) -->
+          <div class="flow-node node-bridge">
+            <div class="bridge-pulse" aria-hidden="true"></div>
+            <img class="node-app-icon" src="assets/app-icon.png" alt="Gemini ACP" width="48" height="48" />
+            <div class="node-title">Gemini ACP</div>
+            <div class="node-sub" data-i18n="nodeBridgeSub">本地协议桥接与调度</div>
+            <span class="node-dir dir-mid" data-i18n="dirBridge">双向流式回传</span>
+          </div>
+
+          <!-- Node 3: macOS Gemini Desktop -->
+          <div class="flow-node node-gemini">
+            <div class="node-icon node-icon-gemini" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+            </div>
+            <div class="node-title">Gemini.app</div>
+            <div class="node-sub" data-i18n="nodeGeminiSub">macOS 原生桌面端</div>
+            <span class="node-dir dir-in" data-i18n="dirReply">后台执行与回复</span>
+          </div>
+        </div>
+
+        <!-- Core Capability Pills Mounted on the Bridge -->
+        <div class="cap-strip">
+          <button type="button" class="cap-pill active" data-step="0">
+            <span class="cap-dot"></span>
+            <span class="cap-name" data-i18n="cap1Name">本地桥接直连</span>
+            <span class="cap-desc" data-i18n="cap1Desc">零抢焦点调度 · 完整流式回包</span>
+          </button>
+          <button type="button" class="cap-pill" data-step="1">
+            <span class="cap-dot"></span>
+            <span class="cap-name" data-i18n="cap2Name">免审批本地 MCP</span>
+            <span class="cap-desc" data-i18n="cap2Desc">127.0.0.1 本地工具 · 绕开沙盒免弹窗</span>
+          </button>
+          <button type="button" class="cap-pill" data-step="2">
+            <span class="cap-dot"></span>
+            <span class="cap-name" data-i18n="cap3Name">人工接管自动暂停</span>
+            <span class="cap-desc" data-i18n="cap3Desc">键鼠活动即时让权 · 浮条提示平滑恢复</span>
+          </button>
+          <button type="button" class="cap-pill" data-step="3">
+            <span class="cap-dot"></span>
+            <span class="cap-name" data-i18n="cap4Name">后台长任务管理</span>
+            <span class="cap-desc" data-i18n="cap4Desc">超时自动转后台落盘 · 支持交互与终止</span>
+          </button>
+        </div>
+
+        <!-- Live Narrative Bar -->
+        <div class="stage-status">
+          <span class="status-badge" id="phaseTag" data-i18n="phase0Tag">01 / 指令派发</span>
+          <span class="status-text" id="phaseDesc" data-i18n="phase0Desc">Orca 通过本地桥接将任务派发至 macOS Gemini 桌面端，默认零抢焦点，不打断当前工作。</span>
+        </div>
+      </div>
     </section>
 
     <section class="section container" id="steps">
-      <h2 data-i18n="stepsTitle">四步完成配置，用完即走</h2>
-      <p class="section-sub" data-i18n="stepsSub">全程图形界面引导，无需手动编辑配置文件。</p>
+      <div class="section-head">
+        <h2 data-i18n="stepsTitle">四步完成配置，用完即走</h2>
+        <p class="section-sub" data-i18n="stepsSub">全程图形界面引导，无需手动编辑配置文件。</p>
+      </div>
       <ol class="steps-grid">
         <li class="card">
           <span class="step-num">1</span>
@@ -64,7 +179,9 @@
     </section>
 
     <section class="section container" id="features">
-      <h2 data-i18n="featuresTitle">为日常高频工作流打磨</h2>
+      <div class="section-head">
+        <h2 data-i18n="featuresTitle">为日常高频工作流打磨</h2>
+      </div>
       <div class="features-grid">
         <div class="card">
           <h3 data-i18n="feat1Title">配置完即可退出，不占后台</h3>
@@ -82,7 +199,9 @@
     </section>
 
     <section class="section container" id="faq">
-      <h2 data-i18n="faqTitle">常见问题</h2>
+      <div class="section-head">
+        <h2 data-i18n="faqTitle">常见问题</h2>
+      </div>
       <div class="faq-list">
         <details class="card" open>
           <summary data-i18n="faq1Q">首次打开提示“无法验证开发者”怎么办？</summary>

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
-	"gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 )
 
 type mockDriver struct {

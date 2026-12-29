@@ -2,7 +2,7 @@
   "name": "Gemini ACP",
   "displayName": "Gemini ACP",
   "slug": "gemini-acp",
-  "identifier": "io.github.gemini-desktop-acp.config-ui",
+  "identifier": "cn.rectcircle.geminidesktopacp",
   "version": "0.1.0",
   "out": "dist",
   "macos": {

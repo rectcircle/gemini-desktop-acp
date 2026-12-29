@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"gemini-desktop-acp/internal/config"
+	"github.com/rectcircle/gemini-desktop-acp/internal/config"
 )
 
 func TestTurnTimeoutDefaultAndLiveConfig(t *testing.T) {

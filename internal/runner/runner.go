@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
-	"gemini-desktop-acp/internal/config"
-	"gemini-desktop-acp/internal/lock"
-	"gemini-desktop-acp/internal/pool"
-	"gemini-desktop-acp/internal/takeover"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/config"
+	"github.com/rectcircle/gemini-desktop-acp/internal/lock"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
 
 const (

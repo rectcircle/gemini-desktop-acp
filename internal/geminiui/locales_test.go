@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
 )
 
 func TestLoadUIMatcherEmbeddedAndExternalOverride(t *testing.T) {

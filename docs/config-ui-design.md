@@ -349,7 +349,7 @@
 
 ### 8.2 打包方式与主程序解耦
 
-- 使用 `mygo build -platform darwin/arm64` 构建标准 `.app` Bundle（如 `Gemini ACP.app`，固定 `identifier` 如 `io.github.gemini-desktop-acp.config-ui`）。
+- 使用 `mygo build -platform darwin/arm64` 构建标准 `.app` Bundle（如 `Gemini ACP.app`，固定 `identifier` 如 `cn.rectcircle.geminidesktopacp`）。
 - **独立子模块（强烈推荐）**：放在 `tools/config-ui/`（独立 `go.mod`），保持主程序根 `go.mod` 纯 Go stdlib 零第三方依赖。
 - **用完即走**：通过子进程调用 `gemini-ax-helper check` / `gemini-desktop-acp check` 与读写配置文件交互，不常驻后台、不抢占 `dispatch.lock`，窗口关闭即进程完全退出。
 

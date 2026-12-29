@@ -1,16 +1,40 @@
 (function () {
   var MESSAGES = {
     zh: {
-      pageTitle: "Gemini ACP — 在 Orca 中直接使用桌面端 Gemini",
+      pageTitle: "Gemini ACP — 让 Orca 直接驱动你的 macOS 桌面端 Gemini",
       brand: "Gemini ACP",
+      navFlow: "工作原理",
       navSteps: "使用步骤",
       navFeatures: "核心特性",
       navFaq: "常见问题",
-      heroTitle: "在 Orca 中直接使用 macOS 桌面端 Gemini",
-      heroSub: "打开「Gemini ACP 配置」按 4 步引导完成授权与接入；配置完成后即可完全退出配置工具，无需常驻后台。",
+      heroEyebrow: "macOS · Apple Silicon · 配置完即可退出",
+      heroTitle: "让 Orca 直接驱动你的 macOS 桌面端 Gemini",
+      heroSub: "本地桥接、免审批本地 MCP 工具与人工操作自动暂停让权——四步完成配置，日常按需拉起零后台常驻。",
       downloadBtn: "下载 macOS 安装包 (DMG)",
       githubBtn: "查看源码与文档",
-      heroMeta: "适用于 Apple Silicon Mac · macOS 15 或更新版本 · 支持简体中文与英文",
+      heroMeta: "macOS 15+ · 简体中文 / English · 免费开源",
+      nodeOrcaSub: "客户端发起任务",
+      dirPrompt: "指令派发",
+      nodeBridgeSub: "本地协议桥接与调度",
+      dirBridge: "双向流式回传",
+      nodeGeminiSub: "macOS 原生桌面端",
+      dirReply: "后台执行与回复",
+      cap1Name: "本地桥接直连",
+      cap1Desc: "零抢焦点调度 · 完整流式回包",
+      cap2Name: "免审批本地 MCP",
+      cap2Desc: "127.0.0.1 本地工具 · 绕开沙盒免弹窗",
+      cap3Name: "人工接管自动暂停",
+      cap3Desc: "键鼠活动即时让权 · 浮条提示平滑恢复",
+      cap4Name: "后台长任务管理",
+      cap4Desc: "超时自动转后台落盘 · 支持交互与终止",
+      phase0Tag: "01 / 指令派发",
+      phase0Desc: "Orca 通过本地桥接将任务派发至 macOS Gemini 桌面端，默认零抢焦点，不打断当前工作。",
+      phase1Tag: "02 / 免审批本地 MCP",
+      phase1Desc: "内置 127.0.0.1 本地 MCP 服务绕开应用沙盒，读写业务目录与执行命令免反复弹窗授权。",
+      phase2Tag: "03 / 人工接管让权",
+      phase2Desc: "检测到你在 Gemini 窗口主动操作键鼠时自动暂停自动化并弹出状态浮条，空闲后平滑恢复。",
+      phase3Tag: "04 / 长任务与回传",
+      phase3Desc: "耗时命令自动转入后台落盘日志并支持交互终止，完整 Markdown 结果沿桥接实时回传至 Orca。",
       stepsTitle: "四步完成配置，用完即走",
       stepsSub: "全程图形界面引导，无需手动编辑配置文件。",
       step1Title: "授予一次辅助功能权限",
@@ -36,16 +60,40 @@
       footerNote: "Gemini ACP · macOS 桌面端配置与接入助手"
     },
     en: {
-      pageTitle: "Gemini ACP — Use macOS Gemini Desktop in Orca",
+      pageTitle: "Gemini ACP — Drive macOS Gemini Desktop Directly from Orca",
       brand: "Gemini ACP",
-      navSteps: "How It Works",
+      navFlow: "How It Works",
+      navSteps: "Setup",
       navFeatures: "Features",
       navFaq: "FAQ",
-      heroTitle: "Use macOS Gemini Desktop Directly Inside Orca",
-      heroSub: "Open Gemini ACP Config and follow the 4-step guide. Once setup finishes, you can completely quit the config app with zero background residency.",
+      heroEyebrow: "macOS · Apple Silicon · Safe to Quit After Setup",
+      heroTitle: "Drive macOS Gemini Desktop Directly from Orca",
+      heroSub: "Local bridge, zero-prompt local MCP tools, and automatic pause on manual takeover—4 guided steps, zero background residency.",
       downloadBtn: "Download for macOS (DMG)",
       githubBtn: "Source & Docs",
-      heroMeta: "Apple Silicon Mac · macOS 15 or later · English & Simplified Chinese",
+      heroMeta: "macOS 15+ · English & Simplified Chinese · Open Source",
+      nodeOrcaSub: "Dispatches agent turns",
+      dirPrompt: "Prompt Dispatch",
+      nodeBridgeSub: "Local protocol bridge & lock",
+      dirBridge: "Streaming Relay",
+      nodeGeminiSub: "Native macOS desktop app",
+      dirReply: "Background Execution",
+      cap1Name: "Direct Local Bridge",
+      cap1Desc: "Zero focus stealing · Streaming replies",
+      cap2Name: "Zero-Prompt Local MCP",
+      cap2Desc: "127.0.0.1 local tools · Bypasses sandbox",
+      cap3Name: "Auto-Pause Takeover",
+      cap3Desc: "Yields on manual input · Smooth auto-resume",
+      cap4Name: "Background Long Tasks",
+      cap4Desc: "Auto-backgrounds slow shells · Live log tail",
+      phase0Tag: "01 / Prompt Dispatch",
+      phase0Desc: "Orca sends tasks through the local bridge to macOS Gemini.app without stealing window focus.",
+      phase1Tag: "02 / Zero-Prompt Local MCP",
+      phase1Desc: "The built-in 127.0.0.1 local MCP bypasses the app sandbox so reading and running commands need no repeated folder popups.",
+      phase2Tag: "03 / Manual Takeover Yield",
+      phase2Desc: "Touching your mouse or keyboard in Gemini automatically pauses automation with a status bar and resumes once idle.",
+      phase3Tag: "04 / Long Tasks & Return",
+      phase3Desc: "Long-running commands move cleanly to background logs with interactive control while complete replies stream back to Orca.",
       stepsTitle: "Four Steps to Set Up, Then Quit",
       stepsSub: "Guided visual setup with no manual configuration files required.",
       step1Title: "Grant Accessibility Once",
@@ -79,6 +127,24 @@
   }
 
   var currentLang = detectLang();
+  var activePhase = 0;
+  var cycleTimer = null;
+
+  function updatePhaseUI() {
+    var dict = MESSAGES[currentLang] || MESSAGES.zh;
+    var stage = document.getElementById("flowStage");
+    if (stage) stage.setAttribute("data-phase", String(activePhase));
+
+    var pills = document.querySelectorAll(".cap-pill");
+    for (var i = 0; i < pills.length; i++) {
+      pills[i].classList.toggle("active", i === activePhase);
+    }
+
+    var tagEl = document.getElementById("phaseTag");
+    var descEl = document.getElementById("phaseDesc");
+    if (tagEl) tagEl.textContent = dict["phase" + activePhase + "Tag"] || "";
+    if (descEl) descEl.textContent = dict["phase" + activePhase + "Desc"] || "";
+  }
 
   function applyLang(lang) {
     currentLang = lang;
@@ -93,6 +159,7 @@
     }
     var toggle = document.getElementById("langToggle");
     if (toggle) toggle.textContent = lang === "zh" ? "EN" : "中文";
+    updatePhaseUI();
   }
 
   var toggleBtn = document.getElementById("langToggle");
@@ -102,7 +169,29 @@
     });
   }
 
+  var pills = document.querySelectorAll(".cap-pill");
+  for (var p = 0; p < pills.length; p++) {
+    (function (idx) {
+      pills[idx].addEventListener("click", function () {
+        activePhase = idx;
+        updatePhaseUI();
+        restartCycle();
+      });
+    })(p);
+  }
+
+  function restartCycle() {
+    if (cycleTimer) clearInterval(cycleTimer);
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    cycleTimer = setInterval(function () {
+      activePhase = (activePhase + 1) % 4;
+      updatePhaseUI();
+    }, 3400);
+  }
+
   applyLang(currentLang);
+  restartCycle();
 
   fetch("downloads.json")
     .then(function (r) { return r.ok ? r.json() : null; })

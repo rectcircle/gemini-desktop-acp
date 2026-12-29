@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
 )
 
 type fakeNode struct {

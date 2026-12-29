@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync"
 
-	"gemini-desktop-acp/internal/pool"
-	"gemini-desktop-acp/internal/runner"
-	"gemini-desktop-acp/internal/takeover"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/runner"
+	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
 
 const Version = "0.1.0"

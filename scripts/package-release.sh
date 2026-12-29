@@ -78,7 +78,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.gemini-desktop-acp.config-ui</string>
+	<string>cn.rectcircle.geminidesktopacp</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
 )
 
 //go:embed locales/*.json

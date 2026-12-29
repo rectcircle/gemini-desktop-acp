@@ -1,4 +1,4 @@
-module gemini-desktop-acp
+module github.com/rectcircle/gemini-desktop-acp
 
 go 1.25.0
 
