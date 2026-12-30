@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-macos:
-    runs-on: macos-15
+  test:
+    runs-on: ubuntu-latest
     env:
       GOTOOLCHAIN: auto
     steps:
@@ -34,10 +34,7 @@ jobs:
           go test -race ./...
           go vet ./...
 
-      - name: Compile Swift AX helper
-        run: |
-          swiftc -O -framework AppKit -framework ApplicationServices \
-            native/ax_helper.swift -o /tmp/gemini-ax-helper
+      # Swift AX helper 编译校验移至 release.yml 的 macos 打包 job（swiftc 仅 macOS 可用）。
 
       - name: Validate release scripts and website JS
         run: |
