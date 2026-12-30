@@ -28,6 +28,11 @@ if [ "$CF_BUNDLE_VERSION" = "0" ] || [ -z "$CF_BUNDLE_VERSION" ]; then
   CF_BUNDLE_VERSION="$VERSION"
 fi
 
+BUILD_COMMIT="${BUILD_COMMIT:-$(cd "$ROOT" && bash "$ROOT/scripts/resolve-version.sh" --commit 2>/dev/null || echo "dev")}"
+if [ -z "$BUILD_COMMIT" ] || [ "$BUILD_COMMIT" = "unknown" ]; then
+  BUILD_COMMIT="dev"
+fi
+
 OUT_DIR="${OUT_DIR:-$ROOT/bin/release}"
 ARTIFACT_BASE="GeminiACP-${VERSION}-macos-${ARCH_LABEL}"
 ARCHIVE="$OUT_DIR/${ARTIFACT_BASE}.tar.gz"
@@ -58,7 +63,7 @@ APP="$STAGE_TMP/${APP_NAME}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 (
   cd "$ROOT/tools/config-ui"
-  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w -X main.AppVersion=${VERSION}" -o "$APP/Contents/MacOS/${EXEC_NAME}" .
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w -X main.AppVersion=${VERSION} -X main.AppCommit=${BUILD_COMMIT}" -o "$APP/Contents/MacOS/${EXEC_NAME}" .
 )
 
 # 4. Populate bundle metadata, icon, and embedded binaries

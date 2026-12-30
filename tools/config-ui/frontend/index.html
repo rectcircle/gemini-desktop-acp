@@ -1746,7 +1746,7 @@
           <div class="row">
             <div class="row-main">
               <div class="row-title" data-i18n="advMCPHTTPAddr">本地工具服务地址</div>
-              <div class="row-sub" data-i18n="advMCPHTTPAddrSub">仅限本机回环地址（默认 127.0.0.1:47321），修改后同步到 Gemini 配置；新会话生效，如未生效请重启 Gemini</div>
+              <div class="row-sub" data-i18n="advMCPHTTPAddrSub">仅限本机回环地址，保存后同步到 Gemini</div>
             </div>
             <input type="text" class="cfg-text" id="cfgMCPHTTPAddr" value="127.0.0.1:47321" placeholder="127.0.0.1:47321" style="width:170px;" oninput="markDirty()" />
           </div>
@@ -1778,7 +1778,7 @@
                 <span data-i18n="aboutVersion">当前版本</span>
                 <span class="badge" id="appVersionBadge">v0.1.0</span>
               </div>
-              <div class="row-sub">cn.rectcircle.geminidesktopacp</div>
+              <div class="row-sub"><span data-i18n="aboutBuildCommit">构建版本</span> <code id="appCommitVal">dev</code></div>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
               <button class="btn" type="button" onclick="openExternal('https://gemini-acp.rectcircle.cn/')" data-i18n="aboutWebsiteBtn">官网 ↗</button>
@@ -1965,7 +1965,7 @@
       btnOpenFolder: '打开目录',
       prefAdvTitle: '高级设置',
       advMCPHTTPAddr: '本地工具服务地址',
-      advMCPHTTPAddrSub: '仅限本机回环地址（默认 127.0.0.1:47321），修改后同步到 Gemini 配置；新会话生效，如未生效请重启 Gemini',
+      advMCPHTTPAddrSub: '仅限本机回环地址，保存后同步到 Gemini',
       toastSaved: '偏好设置已保存',
       toastSavedPortChanged: '端口已保存并同步到 Gemini 配置；新会话生效，如已打开对话未生效请重开会话或重启 Gemini',
       toastReset: '已恢复默认设置',
@@ -1975,6 +1975,7 @@
       advBgSec: '状态检查间隔 (秒)',
       prefAboutTitle: '关于',
       aboutVersion: '当前版本',
+      aboutBuildCommit: '构建版本',
       aboutWebsiteBtn: '官网 ↗',
       aboutDonate: '支持与捐赠',
       aboutDonateSub: '自愿赞助，软件继续免费开源',
@@ -2133,7 +2134,7 @@
       btnOpenFolder: 'Open Folder',
       prefAdvTitle: 'Advanced',
       advMCPHTTPAddr: 'Local Tool Address',
-      advMCPHTTPAddrSub: 'Loopback address only (default 127.0.0.1:47321). Syncs to Gemini config on save; applies to new sessions (restart Gemini if needed)',
+      advMCPHTTPAddrSub: 'Loopback only; syncs to Gemini on save',
       toastSaved: 'Preferences saved',
       toastSavedPortChanged: 'Address saved and synced to Gemini config. Applies to new sessions; reopen active chats or restart Gemini if needed',
       toastReset: 'Restored default preferences',
@@ -2143,6 +2144,7 @@
       advBgSec: 'Background Check Interval (s)',
       prefAboutTitle: 'About',
       aboutVersion: 'Version',
+      aboutBuildCommit: 'Commit',
       aboutWebsiteBtn: 'Website ↗',
       aboutDonate: 'Support & Donate',
       aboutDonateSub: 'Voluntary support · Free & open source',
@@ -2843,6 +2845,10 @@
       const verEl = document.getElementById('appVersionBadge');
       if (verEl && res.app_version) {
         verEl.textContent = res.app_version.startsWith('v') ? res.app_version : ('v' + res.app_version);
+      }
+      const commitEl = document.getElementById('appCommitVal');
+      if (commitEl) {
+        commitEl.textContent = (res.app_commit && String(res.app_commit).trim()) || 'dev';
       }
       document.getElementById('zedSnippet').textContent = state.zedSnippet;
       renderConfigForm();

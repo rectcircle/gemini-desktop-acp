@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -20,12 +21,40 @@ import (
 	"gemini-desktop-acp-config-ui/internal/orca"
 )
 
-// AppVersion is the Config UI release version; overridden via -ldflags "-X main.AppVersion=..." during packaging.
-var AppVersion = "0.1.0"
+// AppVersion and AppCommit are injected via -ldflags "-X main.AppVersion=... -X main.AppCommit=..." during packaging.
+var (
+	AppVersion = "0.1.0"
+	AppCommit  = "dev"
+)
+
+func resolvedAppCommit() string {
+	c := strings.TrimSpace(AppCommit)
+	if c != "" && c != "dev" && c != "unknown" {
+		if len(c) > 7 {
+			return c[:7]
+		}
+		return c
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info != nil {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				rev := strings.TrimSpace(setting.Value)
+				if len(rev) > 7 {
+					return rev[:7]
+				}
+				if rev != "" {
+					return rev
+				}
+			}
+		}
+	}
+	return "dev"
+}
 
 // InitialState is returned once when the UI loads.
 type InitialState struct {
 	AppVersion    string                        `json:"app_version"`
+	AppCommit     string                        `json:"app_commit"`
 	Config        cfgstore.Config               `json:"config"`
 	Models        []cfgstore.ModelOption        `json:"models"`
 	ModelState    cfgstore.ModelDiscoveryResult `json:"model_state"`
@@ -170,6 +199,7 @@ func (s *ConfigService) GetInitialState(slot string) InitialState {
 	modelState := cfgstore.LoadCachedModelsResult(cfg.StateDir)
 	return InitialState{
 		AppVersion:    AppVersion,
+		AppCommit:     resolvedAppCommit(),
 		Config:        cfg,
 		Models:        modelState.Models,
 		ModelState:    modelState,
