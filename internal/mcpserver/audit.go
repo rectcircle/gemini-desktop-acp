@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,8 @@ type AuditLogger struct {
 	retentionDay int
 	lastPruned   string
 	nowFn        func() time.Time
+	warnOnce     sync.Once
+	warnFn       func(string)
 }
 
 var (
@@ -84,8 +87,22 @@ func (l *AuditLogger) now() time.Time {
 	return time.Now()
 }
 
+func (l *AuditLogger) warnWriteError(err error) {
+	if err == nil {
+		return
+	}
+	l.warnOnce.Do(func() {
+		msg := fmt.Sprintf("[gemini-local-mcp] warning: audit log write failed (%s): %v", l.dir, err)
+		if l.warnFn != nil {
+			l.warnFn(msg)
+			return
+		}
+		fmt.Fprintln(os.Stderr, msg)
+	})
+}
+
 // Record appends rec as one JSON line to today's audit log file. Errors are best-effort
-// and never disrupt MCP tool execution.
+// and emit at most one stderr warning so they never disrupt MCP tool execution.
 func (l *AuditLogger) Record(rec AuditRecord) {
 	if l == nil || strings.TrimSpace(l.dir) == "" {
 		return
@@ -99,6 +116,7 @@ func (l *AuditLogger) Record(rec AuditRecord) {
 
 	line, err := json.Marshal(rec)
 	if err != nil {
+		l.warnWriteError(err)
 		return
 	}
 	line = append(line, '\n')
@@ -107,16 +125,25 @@ func (l *AuditLogger) Record(rec AuditRecord) {
 	defer l.mu.Unlock()
 
 	if err := os.MkdirAll(l.dir, 0o700); err != nil {
+		l.warnWriteError(err)
 		return
 	}
 	day := now.Format("2006-01-02")
 	logPath := filepath.Join(l.dir, day+".jsonl")
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		l.warnWriteError(err)
 		return
 	}
-	_, _ = f.Write(line)
-	_ = f.Close()
+	if _, err := f.Write(line); err != nil {
+		_ = f.Close()
+		l.warnWriteError(err)
+		return
+	}
+	if err := f.Close(); err != nil {
+		l.warnWriteError(err)
+		return
+	}
 
 	if l.lastPruned != day {
 		l.lastPruned = day

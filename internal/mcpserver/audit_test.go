@@ -67,3 +67,37 @@ func TestAuditLoggerRecordsAndPrunes(t *testing.T) {
 		t.Fatalf("expected recent audit file %s to be kept: %v", recentFile, err)
 	}
 }
+
+func TestAuditLoggerWarnsOnceOnWriteFailure(t *testing.T) {
+	// Point audit dir to a regular file so os.MkdirAll fails consistently.
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var warnings []string
+	logger := NewAuditLogger(blocker)
+	logger.warnFn = func(msg string) {
+		warnings = append(warnings, msg)
+	}
+
+	wrapped := auditedTool(logger, "read_file", func(in ReadFileInput, r *AuditRecord) {
+		r.Path = in.FilePath
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ReadFileInput) (*mcp.CallToolResult, any, error) {
+		return textResult("ok"), nil, nil
+	})
+
+	for i := 0; i < 3; i++ {
+		res, _, err := wrapped(context.Background(), nil, ReadFileInput{FilePath: "/tmp/a.txt"})
+		if err != nil || res == nil || res.IsError {
+			t.Fatalf("audit failure must not disrupt tool call %d: res=%+v err=%v", i, res, err)
+		}
+	}
+
+	if len(warnings) != 1 {
+		t.Fatalf("expected exactly 1 one-time warning across 3 failed writes, got %d: %v", len(warnings), warnings)
+	}
+	if !strings.Contains(warnings[0], "audit log write failed") {
+		t.Fatalf("unexpected warning content: %q", warnings[0])
+	}
+}
