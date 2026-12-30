@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/config"
 )
 
 const (
@@ -28,18 +30,38 @@ var (
 // and fallback heuristics live here in Go so iterating on UI logic never requires
 // recompiling Swift or re-granting macOS Accessibility permissions.
 type Driver struct {
-	ax      ax.Transport
-	now     func() time.Time
-	sleepFn func(time.Duration)
+	opMu         sync.Mutex // Serializes atomic AX operations so concurrent sessions never wipe each other's ref table via clearRefs.
+	ax           ax.Transport
+	ui           *UIMatcher
+	now          func() time.Time
+	sleepFn      func(time.Duration)
+	ZeroActivate bool // Default true: AX automation paths never activate/focus apps.
 }
 
 // NewDriver creates a Gemini.app UI driver backed by a generic ax.Transport.
 func NewDriver(transport ax.Transport) *Driver {
+	allowActivate := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_ALLOW_ACTIVATE")) == "1"
 	return &Driver{
-		ax:      transport,
-		now:     time.Now,
-		sleepFn: time.Sleep,
+		ax:           transport,
+		ui:           LoadDefaultUIMatcher(),
+		now:          time.Now,
+		sleepFn:      time.Sleep,
+		ZeroActivate: !allowActivate,
 	}
+}
+
+func (d *Driver) matcher() *UIMatcher {
+	if d != nil && d.ui != nil {
+		return d.ui
+	}
+	return defaultUI
+}
+
+func (d *Driver) maybeActivate(ctx context.Context, bundleID string, retries int) {
+	if d.ZeroActivate || strings.TrimSpace(bundleID) == "" {
+		return
+	}
+	_, _ = d.ax.Activate(ctx, bundleID, retries)
 }
 
 // BinPath returns the underlying generic AX helper binary path.
@@ -80,12 +102,7 @@ func resolveLaunchAppPath() string {
 	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_LAUNCH_APP")); env != "" {
 		return env
 	}
-	for _, c := range []string{"/Applications/Gemini-Proxy.app", "/Applications/Gemini.app"} {
-		if _, err := os.Stat(c); err == nil {
-			return c
-		}
-	}
-	return "/Applications/Gemini.app"
+	return config.ResolveGeminiLaunchApp()
 }
 
 func bundleMatchHint() string {
@@ -103,7 +120,35 @@ func (d *Driver) findGeminiApp(ctx context.Context) (*ax.AppInfo, error) {
 	if len(apps) == 0 {
 		return nil, nil
 	}
+	// Prefer a running instance that actually owns a main window (avoids picking a
+	// windowless helper/duplicate when multiple instances exist).
+	for i := range apps {
+		if mw, werr := d.getMainWindow(ctx, apps[i].Ref); werr == nil && mw != nil {
+			return &apps[i], nil
+		}
+	}
 	return &apps[0], nil
+}
+
+func isLikelyAuxWindow(w ax.NodeInfo) bool {
+	return defaultUI.IsAuxWindow(w)
+}
+
+func (d *Driver) windowHasChatComposer(ctx context.Context, winRef string) bool {
+	if winRef == "" {
+		return false
+	}
+	if d.findModelSelector(ctx, winRef) != nil {
+		return true
+	}
+	nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:    winRef,
+		MaxDepth:   12,
+		Limit:      1,
+		PruneRoles: pruneChatContent,
+		Match:      ax.QueryMatch{Roles: []string{"AXTextArea"}},
+	})
+	return len(nodes) > 0
 }
 
 func (d *Driver) getMainWindow(ctx context.Context, appRef string) (*ax.NodeInfo, error) {
@@ -113,6 +158,27 @@ func (d *Driver) getMainWindow(ctx context.Context, appRef string) (*ax.NodeInfo
 	}
 	if len(wins) == 0 {
 		return nil, nil
+	}
+	if len(wins) == 1 {
+		if wins[0].ID == "open-panel" {
+			return nil, nil
+		}
+		return &wins[0], nil
+	}
+	// Multiple Gemini windows exist (e.g. Settings window "任务设置" + Main Chat window):
+	// prefer the window that actually hosts the chat composer (language-independent).
+	for i := range wins {
+		if wins[i].ID == "open-panel" {
+			continue
+		}
+		if d.windowHasChatComposer(ctx, wins[i].Ref) {
+			return &wins[i], nil
+		}
+	}
+	for i := range wins {
+		if !isLikelyAuxWindow(wins[i]) {
+			return &wins[i], nil
+		}
 	}
 	for i := range wins {
 		if wins[i].ID != "open-panel" {
@@ -131,10 +197,40 @@ func (d *Driver) ensureGeminiRunning(ctx context.Context, timeout time.Duration)
 		return nil, nil, fmt.Errorf("macOS Accessibility permission not granted to %s", d.ax.BinPath())
 	}
 
-	if app, err := d.findGeminiApp(ctx); err == nil && app != nil {
-		if mw, werr := d.getMainWindow(ctx, app.Ref); werr == nil && mw != nil {
-			return app, mw, nil
+	apps, err := d.ax.FindApps(ctx, GeminiBundleID, bundleMatchHint())
+	if err == nil && len(apps) > 0 {
+		for i := range apps {
+			if mw, werr := d.getMainWindow(ctx, apps[i].Ref); werr == nil && mw != nil {
+				return &apps[i], mw, nil
+			}
 		}
+		// Gemini is ALREADY running (e.g. Veneer clone) — NEVER call d.ax.Launch(),
+		// because launching a Veneer proxy wrapper spawns a duplicate Gemini app in the Dock!
+		// Instead, briefly wait for the existing running instance's window to settle.
+		var settledApp *ax.AppInfo
+		var settledMW *ax.NodeInfo
+		waitDur := timeout
+		if waitDur > 2*time.Second {
+			waitDur = 2 * time.Second
+		}
+		d.waitUntil(ctx, waitDur, 200*time.Millisecond, func() bool {
+			curApps, aerr := d.ax.FindApps(ctx, GeminiBundleID, bundleMatchHint())
+			if aerr != nil || len(curApps) == 0 {
+				return false
+			}
+			for i := range curApps {
+				if mw, werr := d.getMainWindow(ctx, curApps[i].Ref); werr == nil && mw != nil {
+					settledApp = &curApps[i]
+					settledMW = mw
+					return true
+				}
+			}
+			return false
+		})
+		if settledApp != nil && settledMW != nil {
+			return settledApp, settledMW, nil
+		}
+		return nil, nil, fmt.Errorf("Gemini.app is already running (pid=%d) but has no open window", apps[0].PID)
 	}
 
 	launchPath := resolveLaunchAppPath()
@@ -143,17 +239,18 @@ func (d *Driver) ensureGeminiRunning(ctx context.Context, timeout time.Duration)
 	var foundApp *ax.AppInfo
 	var foundMW *ax.NodeInfo
 	d.waitUntil(ctx, timeout, 200*time.Millisecond, func() bool {
-		app, err := d.findGeminiApp(ctx)
-		if err != nil || app == nil {
+		curApps, aerr := d.ax.FindApps(ctx, GeminiBundleID, bundleMatchHint())
+		if aerr != nil || len(curApps) == 0 {
 			return false
 		}
-		mw, werr := d.getMainWindow(ctx, app.Ref)
-		if werr != nil || mw == nil {
-			return false
+		for i := range curApps {
+			if mw, werr := d.getMainWindow(ctx, curApps[i].Ref); werr == nil && mw != nil {
+				foundApp = &curApps[i]
+				foundMW = mw
+				return true
+			}
 		}
-		foundApp = app
-		foundMW = mw
-		return true
+		return false
 	})
 	if foundApp == nil || foundMW == nil {
 		return nil, nil, fmt.Errorf("Gemini.app main window not found after launching %s", launchPath)
@@ -163,6 +260,8 @@ func (d *Driver) ensureGeminiRunning(ctx context.Context, timeout time.Duration)
 
 // Check verifies Accessibility trust and inspects whether Gemini.app is running.
 func (d *Driver) Check(ctx context.Context) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	trusted, err := d.ax.Check(ctx)
@@ -226,10 +325,9 @@ func normalizeConvID(raw string) string {
 	return "sidebar.conversation." + raw
 }
 
-func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []ax.NodeInfo {
+func (d *Driver) sidebarRootRef(ctx context.Context, mwRef string) string {
 	// Scope search to the sidebar pane (parent of sidebar_toggle) so we never traverse
 	// the potentially huge 100+ turn chat history AXScrollArea in the right split pane.
-	rootRef := mwRef
 	if toggles, _ := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:    mwRef,
 		MaxDepth:   10,
@@ -238,9 +336,14 @@ func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []a
 		Match:      ax.QueryMatch{IDExact: "sidebar_toggle"},
 	}); len(toggles) > 0 {
 		if parent, err := d.ax.Parent(ctx, toggles[0].Ref); err == nil && parent != nil {
-			rootRef = parent.Ref
+			return parent.Ref
 		}
 	}
+	return mwRef
+}
+
+func (d *Driver) listSidebarConversations(ctx context.Context, mwRef string) []ax.NodeInfo {
+	rootRef := d.sidebarRootRef(ctx, mwRef)
 	nodes, err := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:  rootRef,
 		MaxDepth: 14,
@@ -287,24 +390,198 @@ func (d *Driver) sidebarSelectionState(ctx context.Context, mwRef, target string
 	return found, targetSelected, anySelected, row
 }
 
+type sidebarRowMatch struct {
+	rowIndex  int
+	totalRows int
+	axRow     *ax.NodeInfo
+	axCell    *ax.NodeInfo
+	button    *ax.NodeInfo
+}
+
+// findSidebarConversationTopDown locates target inside the sidebar AXOutline by walking
+// top-down (AXOutline -> AXRow -> AXCell -> AXButton). In Gemini.app's virtualized
+// NSOutlineView/SwiftUI List, off-screen AXButton nodes return nil for AXParent while
+// their enclosing AXRow and AXCell remain attached to AXOutline top-down.
+func (d *Driver) findSidebarConversationTopDown(ctx context.Context, mwRef, target string) *sidebarRowMatch {
+	sbRoot := d.sidebarRootRef(ctx, mwRef)
+	outlines, err := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:  sbRoot,
+		MaxDepth: 8,
+		Limit:    1,
+		Match:    ax.QueryMatch{Roles: []string{"AXOutline"}},
+	})
+	if err != nil || len(outlines) == 0 {
+		return nil
+	}
+	axRows, err := d.ax.Children(ctx, outlines[0].Ref, []string{"AXRow"}, false)
+	if err != nil || len(axRows) == 0 {
+		return nil
+	}
+	for i := range axRows {
+		btns, qerr := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:  axRows[i].Ref,
+			MaxDepth: 4,
+			Limit:    1,
+			Match:    ax.QueryMatch{IDExact: target},
+		})
+		if qerr != nil || len(btns) == 0 {
+			continue
+		}
+		rowCopy := axRows[i]
+		btnCopy := btns[0]
+		match := &sidebarRowMatch{
+			rowIndex:  i,
+			totalRows: len(axRows),
+			axRow:     &rowCopy,
+			button:    &btnCopy,
+		}
+		if cells, cerr := d.ax.Children(ctx, axRows[i].Ref, []string{"AXCell"}, false); cerr == nil && len(cells) > 0 {
+			cellCopy := cells[0]
+			match.axCell = &cellCopy
+		}
+		return match
+	}
+	return nil
+}
+
+func (d *Driver) scrollSidebarPageDown(ctx context.Context, sbRoot string) bool {
+	sbs, err := d.ax.Query(ctx, ax.QueryOpts{
+		RootRef:  sbRoot,
+		MaxDepth: 8,
+		Limit:    1,
+		Match:    ax.QueryMatch{Roles: []string{"AXScrollBar"}},
+	})
+	if err != nil || len(sbs) == 0 {
+		return false
+	}
+	if btns, berr := d.ax.Children(ctx, sbs[0].Ref, []string{"AXButton"}, false); berr == nil {
+		for _, b := range btns {
+			if b.Subrole == "AXIncrementPage" {
+				if act, aerr := d.ax.Action(ctx, b.Ref, "AXPress"); aerr == nil && act.Success {
+					return true
+				}
+			}
+		}
+	}
+	if act, aerr := d.ax.Action(ctx, sbs[0].Ref, "AXIncrement"); aerr == nil && act.Success {
+		return true
+	}
+	return false
+}
+
+func (d *Driver) progressiveScrollSidebarToFind(ctx context.Context, mwRef, target string) (found bool, targetSelected bool, anySelected bool, row *ax.NodeInfo, steps int) {
+	sbRoot := d.sidebarRootRef(ctx, mwRef)
+	prevRows := d.listSidebarConversations(ctx, mwRef)
+	prevCount := len(prevRows)
+	prevLastID := ""
+	if prevCount > 0 {
+		prevLastID = prevRows[prevCount-1].ID
+	}
+
+	const maxScrollSteps = 5
+	for step := 1; step <= maxScrollSteps; step++ {
+		scrolled := false
+		if outlines, err := d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:  sbRoot,
+			MaxDepth: 8,
+			Limit:    1,
+			Match:    ax.QueryMatch{Roles: []string{"AXOutline"}},
+		}); err == nil && len(outlines) > 0 {
+			if axRows, rerr := d.ax.Children(ctx, outlines[0].Ref, []string{"AXRow"}, false); rerr == nil && len(axRows) > 0 {
+				if act, aerr := d.ax.Action(ctx, axRows[len(axRows)-1].Ref, "AXScrollToVisible"); aerr == nil && act.Success {
+					scrolled = true
+				}
+			}
+		}
+		if d.scrollSidebarPageDown(ctx, sbRoot) {
+			scrolled = true
+		}
+		if !scrolled {
+			break
+		}
+		steps = step
+		d.sleep(150 * time.Millisecond)
+
+		f, sel, anySel, r := d.sidebarSelectionState(ctx, mwRef, target)
+		if f && r != nil {
+			return true, sel, anySel, r, steps
+		}
+		curRows := d.listSidebarConversations(ctx, mwRef)
+		curLastID := ""
+		if len(curRows) > 0 {
+			curLastID = curRows[len(curRows)-1].ID
+		}
+		if len(curRows) == prevCount && curLastID == prevLastID {
+			break
+		}
+		prevCount = len(curRows)
+		prevLastID = curLastID
+	}
+	return false, false, false, nil, steps
+}
+
 func (d *Driver) selectConversation(ctx context.Context, mwRef string, convID string) bool {
 	_, selected := d.selectConversationStatus(ctx, mwRef, convID)
 	return selected
 }
 
 func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, convID string) (found bool, selected bool) {
+	found, selected, _ = d.selectConversationDetailed(ctx, mwRef, convID)
+	return found, selected
+}
+
+func (d *Driver) selectConversationDetailed(ctx context.Context, mwRef string, convID string) (found bool, selected bool, diag string) {
 	if convID == "" {
-		return true, true
+		return true, true, ""
 	}
 	target := normalizeConvID(convID)
 	d.ensureSidebarOpen(ctx, mwRef)
 
-	found, targetSelected, anySelectedBefore, row := d.sidebarSelectionState(ctx, mwRef, target)
+	convIdx := -1
+	totalConvs := 0
+	outlineRowIdx := -1
+	totalOutlineRows := 0
+	parentAttached := false
+	ancestorsSource := "none"
+	var tried []string
+
+	findConvPosition := func() (bool, bool, bool, *ax.NodeInfo) {
+		rows := d.listSidebarConversations(ctx, mwRef)
+		totalConvs = len(rows)
+		convIdx = -1
+		var f, targetSel, anySel bool
+		var matched *ax.NodeInfo
+		for i := range rows {
+			if rows[i].Selected {
+				anySel = true
+			}
+			if rows[i].ID == target {
+				f = true
+				convIdx = i
+				targetSel = rows[i].Selected
+				cp := rows[i]
+				matched = &cp
+			}
+		}
+		return f, targetSel, anySel, matched
+	}
+
+	found, targetSelected, anySelectedBefore, row := findConvPosition()
 	if !found || row == nil {
-		return false, false
+		var scrollSteps int
+		found, targetSelected, anySelectedBefore, row, scrollSteps = d.progressiveScrollSidebarToFind(ctx, mwRef, target)
+		if scrollSteps > 0 {
+			tried = append(tried, fmt.Sprintf("scroll_find(steps=%d,found=%t)", scrollSteps, found))
+		}
+		if !found || row == nil {
+			diag = fmt.Sprintf("conv_idx=%d/%d, tried=[%s]", convIdx, totalConvs, strings.Join(tried, ", "))
+			return false, false, diag
+		}
+		// Refresh position after progressive scroll discovered the row.
+		_, _, _, _ = findConvPosition()
 	}
 	if targetSelected {
-		return true, true
+		return true, true, ""
 	}
 
 	waitSelected := func(timeout time.Duration) bool {
@@ -337,39 +614,123 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 		}
 		return out
 	}
+	hasRole := func(nodes []*ax.NodeInfo, role string) bool {
+		for _, n := range nodes {
+			if n != nil && n.Role == role {
+				return true
+			}
+		}
+		return false
+	}
+	resolveAncestors := func(ref string) []*ax.NodeInfo {
+		ancs := collectAncestors(ref)
+		if len(ancs) > 0 {
+			parentAttached = true
+			ancestorsSource = "parent"
+		}
+		if !hasRole(ancs, "AXRow") {
+			if top := d.findSidebarConversationTopDown(ctx, mwRef, target); top != nil {
+				outlineRowIdx = top.rowIndex
+				totalOutlineRows = top.totalRows
+				var merged []*ax.NodeInfo
+				if top.axCell != nil {
+					merged = append(merged, top.axCell)
+				}
+				if top.axRow != nil {
+					merged = append(merged, top.axRow)
+				}
+				if len(merged) > 0 {
+					ancs = merged
+					ancestorsSource = "top_down"
+				}
+			}
+		}
+		return ancs
+	}
 
 	// Strategy 1: AXPress on the conversation node itself.
-	succeeded := tryAction(row.Ref, "AXPress")
+	s1OK := tryAction(row.Ref, "AXPress")
+	succeeded := s1OK
+	tried = append(tried, fmt.Sprintf("s1:btn.AXPress=%t", s1OK))
 	if waitSelected(800 * time.Millisecond) {
 		d.sleep(150 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
 
 	// Strategy 2: Scroll the row into view (off-screen/virtualized NSOutlineView rows
-	// silently ignore AXPress until AXScrollToVisible brings them into the viewport),
-	// then re-query a fresh ref and press again.
-	_ = tryAction(row.Ref, "AXScrollToVisible")
-	ancestors := collectAncestors(row.Ref)
+	// silently ignore AXPress AND return nil for AXButton.AXParent until scrolled into
+	// the viewport). Resolve enclosing AXCell/AXRow top-down when Parent() is detached,
+	// scroll all of them into view, then re-query a fresh ref and press again.
+	ancestors := resolveAncestors(row.Ref)
+	s2BtnScroll := tryAction(row.Ref, "AXScrollToVisible")
+	s2AncScroll := false
 	for _, anc := range ancestors {
-		_ = tryAction(anc.Ref, "AXScrollToVisible")
+		if tryAction(anc.Ref, "AXScrollToVisible") {
+			s2AncScroll = true
+		}
 	}
 	d.sleep(150 * time.Millisecond)
 
 	if f, sel, _, fresh := d.sidebarSelectionState(ctx, mwRef, target); f {
 		if sel {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 		if fresh != nil {
 			row = fresh
-			ancestors = collectAncestors(row.Ref)
+			ancestors = resolveAncestors(row.Ref)
 		}
 	}
-	if tryAction(row.Ref, "AXPress") {
+	s2Press := tryAction(row.Ref, "AXPress")
+	tried = append(tried, fmt.Sprintf("s2:scroll(btn=%t,anc=%t)+btn.AXPress=%t", s2BtnScroll, s2AncScroll, s2Press))
+	if s2Press {
 		succeeded = true
 		if waitSelected(800 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
+		}
+	}
+
+	// Strategy 2b: If the row is still detached from the viewport (AXButton.AXParent == nil)
+	// or AXScrollToVisible alone did not bring it into view, progressively page the sidebar
+	// scrollbar and scroll intermediate/target AXRow into view before retrying AXPress.
+	if !parentAttached {
+		sbRoot := d.sidebarRootRef(ctx, mwRef)
+		pageSteps := 0
+		for step := 1; step <= 4; step++ {
+			if !d.scrollSidebarPageDown(ctx, sbRoot) {
+				break
+			}
+			pageSteps = step
+			d.sleep(150 * time.Millisecond)
+			if f, sel, _, fresh := d.sidebarSelectionState(ctx, mwRef, target); f {
+				if sel {
+					d.sleep(150 * time.Millisecond)
+					return true, true, ""
+				}
+				if fresh != nil {
+					row = fresh
+					if p, perr := d.ax.Parent(ctx, row.Ref); perr == nil && p != nil {
+						parentAttached = true
+						ancestors = resolveAncestors(row.Ref)
+						break
+					}
+				}
+			}
+		}
+		if pageSteps > 0 {
+			for _, anc := range ancestors {
+				_ = tryAction(anc.Ref, "AXScrollToVisible")
+			}
+			s2bPress := tryAction(row.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s2b:page_scroll(steps=%d,attached=%t)+btn.AXPress=%t", pageSteps, parentAttached, s2bPress))
+			if s2bPress {
+				succeeded = true
+				if waitSelected(800 * time.Millisecond) {
+					d.sleep(150 * time.Millisecond)
+					return true, true, ""
+				}
+			}
 		}
 	}
 
@@ -379,47 +740,57 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		anc := ancestors[i]
 		if anc.Role == "AXRow" || anc.Role == "AXCell" || anc.Role == "AXGroup" {
-			if trySelectAttr(anc.Ref) {
+			selOK := trySelectAttr(anc.Ref)
+			tried = append(tried, fmt.Sprintf("s3:%s.AXSelected=%t", anc.Role, selOK))
+			if selOK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 			}
-			if tryAction(anc.Ref, "AXPress") {
+			pressOK := tryAction(anc.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s3:%s.AXPress=%t", anc.Role, pressOK))
+			if pressOK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 			}
 		}
 	}
 
 	// Strategy 4: Set AXSelected=true and AXConfirm on the conversation node itself.
-	if trySelectAttr(row.Ref) {
+	s4Sel := trySelectAttr(row.Ref)
+	tried = append(tried, fmt.Sprintf("s4:btn.AXSelected=%t", s4Sel))
+	if s4Sel {
 		succeeded = true
 		if waitSelected(600 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 	}
-	if tryAction(row.Ref, "AXConfirm") {
+	s4Confirm := tryAction(row.Ref, "AXConfirm")
+	tried = append(tried, fmt.Sprintf("s4:btn.AXConfirm=%t", s4Confirm))
+	if s4Confirm {
 		succeeded = true
 		if waitSelected(600 * time.Millisecond) {
 			d.sleep(150 * time.Millisecond)
-			return true, true
+			return true, true, ""
 		}
 	}
 
 	// Strategy 5: Try AXPress on a direct child AXButton / AXStaticText / AXGroup.
 	if kids, err := d.ax.Children(ctx, row.Ref, []string{"AXButton", "AXStaticText", "AXGroup"}, false); err == nil {
 		for _, k := range kids {
-			if tryAction(k.Ref, "AXPress") {
+			s5OK := tryAction(k.Ref, "AXPress")
+			tried = append(tried, fmt.Sprintf("s5:child(%s).AXPress=%t", k.Role, s5OK))
+			if s5OK {
 				succeeded = true
 				if waitSelected(600 * time.Millisecond) {
 					d.sleep(150 * time.Millisecond)
-					return true, true
+					return true, true, ""
 				}
 				break
 			}
@@ -432,43 +803,27 @@ func (d *Driver) selectConversationStatus(ctx context.Context, mwRef string, con
 	_, targetSelectedAfter, anySelectedAfter, _ := d.sidebarSelectionState(ctx, mwRef, target)
 	if targetSelectedAfter {
 		d.sleep(150 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
+	diag = fmt.Sprintf("conv_idx=%d/%d, outline_row=%d/%d, parent_attached=%t, ancestors=%s, any_selected=%t->%t, tried=[%s]",
+		convIdx, totalConvs, outlineRowIdx, totalOutlineRows, parentAttached, ancestorsSource, anySelectedBefore, anySelectedAfter, strings.Join(tried, ", "))
 	if anySelectedBefore || anySelectedAfter {
-		return true, false
+		return true, false, diag
 	}
 	if succeeded {
 		d.sleep(250 * time.Millisecond)
-		return true, true
+		return true, true, ""
 	}
-	return true, false
+	return true, false, diag
 }
 
 func isSidebarRowBusy(desc string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(desc))
-	// Only match Gemini.app's trailing status suffix, never words inside the conversation title.
-	suffixes := []string{
-		"，进行中", ", 进行中",
-		"，正在生成", ", 正在生成",
-		"，需要输入", ", 需要输入",
-		"，需要输入内容", ", 需要输入内容",
-		"，等待输入", ", 等待输入",
-		"，正在等待输入", ", 正在等待输入",
-		", in progress", "，in progress",
-		", working", "，working",
-		", needs input", "，needs input",
-		", waiting for input", "，waiting for input",
-		", requires input", "，requires input",
-	}
-	for _, s := range suffixes {
-		if strings.HasSuffix(trimmed, s) {
-			return true
-		}
-	}
-	return false
+	return defaultUI.IsSidebarRowBusy(desc)
 }
 
 func (d *Driver) ListConvs(ctx context.Context) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -518,65 +873,19 @@ func (d *Driver) composerToolbarParent(ctx context.Context, mwRef string) *ax.No
 	return parent
 }
 
-func isNewChatNode(n ax.NodeInfo) bool {
-	if n.Role != "AXButton" {
-		return false
-	}
-	id := strings.ToLower(n.ID)
-	desc := strings.ToLower(strings.TrimSpace(n.Desc))
-	title := strings.ToLower(strings.TrimSpace(n.Title))
-	return strings.Contains(id, "new_chat") || strings.Contains(id, "newchat") ||
-		desc == "发起新对话" || desc == "新建对话" || desc == "new chat" ||
-		title == "发起新对话" || title == "新建对话" || title == "new chat"
+func isNewChatNode(n ax.NodeInfo) bool    { return defaultUI.IsNewChatNode(n) }
+func isCopyNode(n ax.NodeInfo) bool       { return defaultUI.IsCopyNode(n) }
+func isStopNode(n ax.NodeInfo) bool       { return defaultUI.IsStopNode(n) }
+func isDenyNodeText(combined string) bool { return defaultUI.IsDenyText(combined) }
+func isAllowNode(n ax.NodeInfo) bool      { return defaultUI.IsAllowNode(n) }
+
+// pickBestAllowButton selects the safest positive approval button, preferring
+// "允许一次" / "Allow Once" over "始终允许" / "Always Allow", and never matching "不允许".
+func pickBestAllowButton(btns []ax.NodeInfo) (ax.NodeInfo, bool) {
+	return defaultUI.PickBestAllowButton(btns)
 }
 
-func isCopyNode(n ax.NodeInfo) bool {
-	if n.ID == "copy-button" {
-		return true
-	}
-	if n.Role != "AXButton" {
-		return false
-	}
-	return n.Desc == "复制回答" || strings.EqualFold(n.Desc, "copy response")
-}
-
-func isStopNode(n ax.NodeInfo) bool {
-	if n.ID == "stop_button" {
-		return true
-	}
-	if n.Role != "AXButton" {
-		return false
-	}
-	low := strings.ToLower(n.Desc)
-	return n.Desc == "停止回答" || low == "stop responding" || low == "stop generating"
-}
-
-func isAllowNode(n ax.NodeInfo) bool {
-	if n.Role != "AXButton" || !n.Enabled {
-		return false
-	}
-	if n.ID == "tab_stop_继续" || n.ID == "tab_stop_Continue" {
-		return true
-	}
-	combined := strings.ToLower(n.ID + " " + n.Title + " " + n.Desc)
-	return strings.Contains(combined, "允许") || strings.Contains(combined, "allow")
-}
-
-func isFolderPickerNode(n ax.NodeInfo) bool {
-	if n.Role != "AXButton" && n.Role != "AXPopUpButton" && n.Role != "AXMenuButton" {
-		return false
-	}
-	if !n.Enabled {
-		return false
-	}
-	id := strings.ToLower(n.ID)
-	switch id {
-	case "tab_stop_model_selector", "send_button", "stop_button", "mic_button", "expand_button":
-		return false
-	}
-	combined := strings.ToLower(strings.TrimSpace(id + " " + n.Title + " " + n.Desc + " " + n.Help))
-	return strings.Contains(combined, "文件夹") || strings.Contains(combined, "folder")
-}
+func isFolderPickerNode(n ax.NodeInfo) bool { return defaultUI.IsFolderPickerNode(n) }
 
 func (d *Driver) popoverCandidateRoots(ctx context.Context, appRef, mwRef, triggerRef string) []string {
 	var roots []string
@@ -661,116 +970,46 @@ func modelKeywords(raw string) []string {
 	return out
 }
 
-type elementAlias struct {
-	en string
-	zh string
-}
-
-// elementModelAliases maps periodic-table codenames used by macOS Gemini.app
-// (in either English or localized Chinese) to canonical model IDs.
-var elementModelAliases = []elementAlias{
-	{en: "helium", zh: "氦"},
-	{en: "hydrogen", zh: "氢"},
-	{en: "neon", zh: "氖"},
-	{en: "carbon", zh: "碳"},
-	{en: "argon", zh: "氩"},
-	{en: "lithium", zh: "锂"},
-	{en: "beryllium", zh: "铍"},
-	{en: "boron", zh: "硼"},
-	{en: "nitrogen", zh: "氮"},
-	{en: "oxygen", zh: "氧"},
-	{en: "fluorine", zh: "氟"},
-	{en: "silicon", zh: "硅"},
-	{en: "krypton", zh: "氪"},
-	{en: "xenon", zh: "氙"},
-}
-
 func textMatchesKeywords(text string, keywords []string) bool {
-	if len(keywords) == 0 {
-		return false
-	}
-	low := strings.ToLower(text)
-	for _, kw := range keywords {
-		if strings.Contains(low, kw) {
-			continue
-		}
-		matchedAlias := false
-		for _, el := range elementModelAliases {
-			if (kw == el.en && strings.Contains(low, el.zh)) || (kw == el.zh && strings.Contains(low, el.en)) {
-				matchedAlias = true
-				break
-			}
-		}
-		if !matchedAlias {
-			return false
-		}
-	}
-	return true
+	return defaultUI.TextMatchesKeywords(text, keywords)
 }
 
-func normalizeModelID(label string) string {
-	low := strings.ToLower(label)
-	for _, el := range elementModelAliases {
-		if strings.Contains(low, el.en) || strings.Contains(low, el.zh) {
-			return "gemini-4-" + el.en
-		}
-	}
-	switch {
-	case strings.Contains(low, "thinking"):
-		return "gemini-thinking"
-	case strings.Contains(low, "pro"):
-		return "gemini-pro"
-	case strings.Contains(low, "flash"):
-		return "gemini-flash"
-	}
-	var b strings.Builder
-	for _, ch := range low {
-		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
-			b.WriteRune(ch)
-		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
-			b.WriteByte('-')
-		}
-	}
-	slug := strings.Trim(b.String(), "-")
-	if slug == "" {
-		return "gemini-custom"
-	}
-	return "gemini-" + slug
-}
-
-func looksLikeModelLabel(label string) bool {
-	low := strings.ToLower(label)
-	for _, el := range elementModelAliases {
-		if strings.Contains(low, el.en) || strings.Contains(low, el.zh) {
-			return true
-		}
-	}
-	for _, kw := range []string{"pro", "flash", "thinking", "gemini", "日常帮助", "更深入的分析", "代码和复杂工作"} {
-		if strings.Contains(low, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func isLockedModelLabel(label string) bool {
-	low := strings.ToLower(label)
-	for _, m := range []string{
-		"已锁定", "锁定", "未解锁", "锁", "已停用", "不可用", "升级", "订阅",
-		"locked", "lock", "padlock", "disabled", "unavailable", "upgrade", "subscribe",
-	} {
-		if strings.Contains(low, m) {
-			return true
-		}
-	}
-	return false
-}
+func normalizeModelID(label string) string { return defaultUI.NormalizeModelID(label) }
+func looksLikeModelLabel(label string) bool { return defaultUI.LooksLikeModelLabel(label) }
+func isLockedModelLabel(label string) bool  { return defaultUI.IsLockedModelLabel(label) }
 
 type popoverModelEntry struct {
 	ref   string
 	label string
 	id    string
 }
+
+func isNonModelUIElement(n ax.NodeInfo, displayName, combinedMeta string) bool {
+	id := strings.TrimSpace(n.ID)
+	if id == "tab_stop_model_selector" ||
+		id == "sidebar_toggle" ||
+		id == "sidebar_header_search" ||
+		id == "newNotebookButton" ||
+		strings.HasPrefix(id, "sidebar.") {
+		return true
+	}
+	if isNewChatNode(n) {
+		return true
+	}
+	trimmed := strings.TrimSpace(displayName)
+	if strings.EqualFold(trimmed, "Gemini") {
+		return true
+	}
+	low := strings.ToLower(combinedMeta)
+	for _, marker := range []string{"，已固定", "，准备就绪", ", pinned", ", ready", "【", "】", "“", "”"} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+var pruneModelPopoverRoles = []string{"AXOutline", "AXTable", "AXWebArea"}
 
 func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, selRef string) []popoverModelEntry {
 	roots := d.popoverCandidateRoots(ctx, appRef, mwRef, selRef)
@@ -779,6 +1018,7 @@ func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, 
 		nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
 			RootRef:            r,
 			MaxDepth:           10,
+			PruneRoles:         pruneModelPopoverRoles,
 			IncludeStaticTexts: true,
 			Match:              ax.QueryMatch{Roles: menuItemRoles},
 		})
@@ -787,11 +1027,11 @@ func (d *Driver) collectPopoverModelButtons(ctx context.Context, appRef, mwRef, 
 	var items []popoverModelEntry
 	seen := map[string]bool{}
 	for _, n := range collected {
-		if n.ID == "tab_stop_model_selector" {
-			continue
-		}
 		parts := nonEmptyTrimmed(n.Title, n.Desc, n.Value, strings.Join(n.StaticTexts, " "))
 		label := strings.Join(parts, " ")
+		if isNonModelUIElement(n, label, label) {
+			continue
+		}
 		if len(label) < 2 || len(label) > 200 || !looksLikeModelLabel(label) {
 			continue
 		}
@@ -819,6 +1059,8 @@ func (d *Driver) openPopoverAndCollectModels(ctx context.Context, appRef, mwRef,
 }
 
 func (d *Driver) ReadModel(ctx context.Context) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	_, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -837,6 +1079,8 @@ func (d *Driver) ListModels(ctx context.Context) (*ax.Result, error) {
 }
 
 func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -868,6 +1112,7 @@ func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Resul
 			nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
 				RootRef:            r,
 				MaxDepth:           12,
+				PruneRoles:         pruneModelPopoverRoles,
 				IncludeStaticTexts: true,
 				Match:              ax.QueryMatch{Roles: menuItemRoles},
 			})
@@ -884,20 +1129,20 @@ func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Resul
 			collected = append(collected, nodes...)
 		}
 		for _, n := range collected {
-			if n.ID == "tab_stop_model_selector" {
-				continue
-			}
 			metaParts := append(nonEmptyTrimmed(n.Title, n.Desc), n.StaticTexts...)
 			combinedMeta := strings.Join(metaParts, " · ")
+			displayName := strings.Join(nonEmptyTrimmed(n.Title, n.Desc), " · ")
+			if len(n.StaticTexts) > 0 {
+				displayName = strings.Join(n.StaticTexts, " · ")
+			}
+			if isNonModelUIElement(n, displayName, combinedMeta) {
+				continue
+			}
 			if len(combinedMeta) < 2 || len(combinedMeta) > 200 || !looksLikeModelLabel(combinedMeta) {
 				continue
 			}
 			if !n.Enabled || isLockedModelLabel(combinedMeta) {
 				continue
-			}
-			displayName := strings.Join(nonEmptyTrimmed(n.Title, n.Desc), " · ")
-			if len(n.StaticTexts) > 0 {
-				displayName = strings.Join(n.StaticTexts, " · ")
 			}
 			id := normalizeModelID(displayName + " " + combinedMeta)
 			if !seen[id] {
@@ -932,6 +1177,8 @@ func (d *Driver) ListModelsWithDebug(ctx context.Context, debug bool) (*ax.Resul
 }
 
 func (d *Driver) SwitchModel(ctx context.Context, targetModel string) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -1006,7 +1253,7 @@ func (d *Driver) switchModelOnWindow(ctx context.Context, appRef, mwRef, target 
 	_, _ = d.ax.Action(ctx, sel.Ref, "AXCancel")
 	if jumpedToOtherApp && prevFrontBundle != "" {
 		d.sleep(200 * time.Millisecond)
-		_, _ = d.ax.Activate(ctx, prevFrontBundle, 2)
+		d.maybeActivate(ctx, prevFrontBundle, 2)
 	}
 
 	// Step upwards in the model list (targetIdx - 1 down to 0) to fall back to the nearest unlocked model.
@@ -1019,7 +1266,7 @@ func (d *Driver) switchModelOnWindow(ctx context.Context, appRef, mwRef, target 
 		}
 		if len(candKeywords) > 0 && textMatchesKeywords(curNow, candKeywords) {
 			if prevFrontBundle != "" {
-				_, _ = d.ax.Activate(ctx, prevFrontBundle, 2)
+				d.maybeActivate(ctx, prevFrontBundle, 2)
 			}
 			reason := fmt.Sprintf("target model unavailable; fell back to previous model in list (%s)", candidateID)
 			if jumpedToOtherApp {
@@ -1061,7 +1308,7 @@ func (d *Driver) switchModelOnWindow(ctx context.Context, appRef, mwRef, target 
 		})
 		if !candJumped && candOK {
 			if prevFrontBundle != "" {
-				_, _ = d.ax.Activate(ctx, prevFrontBundle, 2)
+				d.maybeActivate(ctx, prevFrontBundle, 2)
 			}
 			reason := fmt.Sprintf("target model unavailable; switched to previous model in list (%s)", candidateID)
 			if jumpedToOtherApp {
@@ -1072,12 +1319,12 @@ func (d *Driver) switchModelOnWindow(ctx context.Context, appRef, mwRef, target 
 		_, _ = d.ax.Action(ctx, sel.Ref, "AXCancel")
 		if candJumped && prevFrontBundle != "" {
 			d.sleep(200 * time.Millisecond)
-			_, _ = d.ax.Activate(ctx, prevFrontBundle, 2)
+			d.maybeActivate(ctx, prevFrontBundle, 2)
 		}
 	}
 
 	if prevFrontBundle != "" {
-		_, _ = d.ax.Activate(ctx, prevFrontBundle, 2)
+		d.maybeActivate(ctx, prevFrontBundle, 2)
 	}
 	kept := current
 	if n, err := d.ax.Node(ctx, sel.Ref, false); err == nil && n.Desc != "" {
@@ -1090,6 +1337,8 @@ func (d *Driver) switchModelOnWindow(ctx context.Context, appRef, mwRef, target 
 
 // AttachFolder attempts to select folderPath from Gemini.app's composer "文件夹 v" popover.
 func (d *Driver) AttachFolder(ctx context.Context, folderPath string, debug bool) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -1203,7 +1452,7 @@ func (d *Driver) attachFolderOnWindow(ctx context.Context, appRef, mwRef, folder
 			for i := range candidates {
 				c := candidates[i]
 				ownText := strings.ToLower(strings.TrimSpace(strings.Join([]string{c.Title, c.Desc, c.Value}, " ")))
-				if strings.Contains(ownText, "添加新文件夹") || strings.Contains(ownText, "add new folder") {
+				if d.matcher().IsAddNewFolderText(ownText) {
 					continue
 				}
 				// Prefer exact leaf match on the node's own Title/Desc/Value (avoids matching outer
@@ -1216,7 +1465,7 @@ func (d *Driver) attachFolderOnWindow(ctx context.Context, appRef, mwRef, folder
 				// Secondary fallback: only for compact leaf rows (<= 4 static texts), never huge containers.
 				if fallbackMatch == nil && len(c.StaticTexts) > 0 && len(c.StaticTexts) <= 4 {
 					stText := strings.ToLower(strings.Join(c.StaticTexts, " "))
-					if !strings.Contains(stText, "添加新文件夹") && !strings.Contains(stText, "add new folder") &&
+					if !d.matcher().IsAddNewFolderText(stText) &&
 						(strings.Contains(stText, tildeLow) || strings.Contains(stText, fullLow) || strings.Contains(stText, parentBaseLow)) {
 						cp := candidates[i]
 						fallbackMatch = &cp
@@ -1422,8 +1671,7 @@ func (d *Driver) triggerNewChat(ctx context.Context, appRef, mwRef string) bool 
 		Match:    ax.QueryMatch{Roles: []string{"AXMenuItem"}},
 	})
 	for _, it := range items {
-		t := strings.ToLower(strings.TrimSpace(it.Title))
-		if (t == "new chat" || t == "新建对话" || t == "发起新对话" || t == "新对话") && it.Enabled {
+		if d.matcher().IsNewChatMenuTitle(it.Title) && it.Enabled {
 			if act, err := d.ax.Action(ctx, it.Ref, "AXPress"); err == nil && act.Success {
 				d.sleep(400 * time.Millisecond)
 				return true
@@ -1504,13 +1752,22 @@ func (d *Driver) submitPrompt(ctx context.Context, appRef, mwRef, prompt string,
 		}
 	}
 
-	composers, _ := d.ax.Query(ctx, ax.QueryOpts{
-		RootRef:    mwRef,
-		MaxDepth:   18,
-		Limit:      1,
-		PruneRoles: pruneChatContent,
-		Match:      ax.QueryMatch{Roles: []string{"AXTextArea"}},
-	})
+	var composers []ax.NodeInfo
+	for attempt := 0; attempt < 4; attempt++ {
+		composers, _ = d.ax.Query(ctx, ax.QueryOpts{
+			RootRef:    mwRef,
+			MaxDepth:   18,
+			Limit:      1,
+			PruneRoles: pruneChatContent,
+			Match:      ax.QueryMatch{Roles: []string{"AXTextArea"}},
+		})
+		if len(composers) > 0 {
+			break
+		}
+		if attempt < 3 {
+			d.sleep(200 * time.Millisecond)
+		}
+	}
 	if len(composers) == 0 {
 		return false, "composer AXTextArea not found in Gemini.app"
 	}
@@ -1574,13 +1831,7 @@ func (d *Driver) ContinueConv(ctx context.Context, convID string, prompt string)
 }
 
 func isPinnedSidebarRow(desc string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(desc))
-	for _, s := range []string{"，已固定", ", 已固定", ", pinned", "，pinned"} {
-		if strings.HasSuffix(trimmed, s) {
-			return true
-		}
-	}
-	return false
+	return defaultUI.IsPinnedSidebarRow(desc)
 }
 
 func detectNewConversationID(rows []ax.NodeInfo, beforeSet map[string]bool, beforeSelected string) string {
@@ -1610,6 +1861,8 @@ func detectNewConversationID(rows []ax.NodeInfo, beforeSet map[string]bool, befo
 }
 
 func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, taskMode bool, mountDir string, isDispatch bool) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	if strings.TrimSpace(prompt) == "" {
@@ -1632,13 +1885,21 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 	}
 
 	if convID != "" {
-		found, selected := d.selectConversationStatus(ctx, mw.Ref, convID)
+		found, selected, diag := d.selectConversationDetailed(ctx, mw.Ref, convID)
 		if !found {
-			res := &ax.Result{OK: false, Code: 13, Error: "conversation not found in sidebar", ConvID: convID, ConvFound: false}
+			errMsg := "conversation not found in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 13, Error: errMsg, ConvID: convID, ConvFound: false}
 			return res, fmt.Errorf("%s", res.Error)
 		}
 		if !selected {
-			res := &ax.Result{OK: false, Code: 14, Error: "failed to switch to target conversation in sidebar", ConvID: convID, ConvFound: true}
+			errMsg := "failed to switch to target conversation in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 14, Error: errMsg, ConvID: convID, ConvFound: true}
 			return res, fmt.Errorf("%s", res.Error)
 		}
 	} else if isDispatch {
@@ -1700,24 +1961,8 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 
 // MARK: - ConvStatus, Progress Steps, StopConv, ReadReply
 
-func isIgnoredProgressLine(raw string) bool {
-	s := strings.TrimSpace(raw)
-	if len([]rune(s)) < 2 || len([]rune(s)) > 160 {
-		return true
-	}
-	low := strings.ToLower(s)
-	switch low {
-	case "答得好", "答得不好", "复制回答", "更多操作", "来源", "取消", "允许",
-		"打开", "展开", "收起", "已展开", "已收起", "查看备份", "info", "完成",
-		"good response", "bad response", "copy response", "more", "sources",
-		"cancel", "allow", "open", "expand", "collapse", "done":
-		return true
-	}
-	if strings.Contains(low, "查看备份") || strings.Contains(low, "已为本次任务备份") || strings.Contains(low, "备份最多保留") {
-		return true
-	}
-	return false
-}
+func isTimestampProgressLine(s string) bool { return defaultUI.IsTimestampProgressLine(s) }
+func isIgnoredProgressLine(raw string) bool { return defaultUI.IsIgnoredProgressLine(raw) }
 
 func (d *Driver) extractLatestProgressSteps(ctx context.Context, mwRef string) []string {
 	rows, err := d.ax.Query(ctx, ax.QueryOpts{
@@ -1771,8 +2016,7 @@ func (d *Driver) extractLatestProgressSteps(ctx context.Context, mwRef string) [
 	}
 
 	for _, row := range rows[startIdx:] {
-		rowMeta := row.Title + " " + row.Desc
-		if strings.Contains(rowMeta, "查看备份") || strings.Contains(rowMeta, "已为本次任务备份") {
+		if d.matcher().IsBackupRowMeta(row.Title + " " + row.Desc) {
 			continue
 		}
 		nodes, _ := d.ax.Query(ctx, ax.QueryOpts{
@@ -1810,9 +2054,11 @@ func (d *Driver) extractLatestProgressSteps(ctx context.Context, mwRef string) [
 }
 
 func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool, selectIfNeeded bool) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
-	_, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
+	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -1868,17 +2114,29 @@ func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool
 			Match:      ax.QueryMatch{Roles: []string{"AXButton"}},
 		})
 		for _, b := range btns {
-			if !hasAllow && isAllowNode(b) {
-				hasAllow = true
-				if autoApprove {
-					if act, aerr := d.ax.Action(ctx, b.Ref, "AXPress"); aerr == nil && act.Success {
-						allowClicked = true
-						d.sleep(200 * time.Millisecond)
-					}
-				}
-			}
 			if !hasStop && isStopNode(b) {
 				hasStop = true
+			}
+		}
+		allowBtn, foundAllow := pickBestAllowButton(btns)
+		if !foundAllow && app != nil && app.Ref != "" {
+			// Also scan app-level sheets/modal dialogs (e.g. MCP tool permission prompts
+			// like "要允许 Gemini 使用 run shell command 吗？").
+			appBtns, _ := d.ax.Query(ctx, ax.QueryOpts{
+				RootRef:    app.Ref,
+				MaxDepth:   10,
+				PruneRoles: []string{"AXOutline", "AXMenuBar"},
+				Match:      ax.QueryMatch{Roles: []string{"AXButton"}},
+			})
+			allowBtn, foundAllow = pickBestAllowButton(appBtns)
+		}
+		if foundAllow {
+			hasAllow = true
+			if autoApprove {
+				if act, aerr := d.ax.Action(ctx, allowBtn.Ref, "AXPress"); aerr == nil && act.Success {
+					allowClicked = true
+					d.sleep(200 * time.Millisecond)
+				}
 			}
 		}
 		progressSteps = d.extractLatestProgressSteps(ctx, mw.Ref)
@@ -1909,6 +2167,8 @@ func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool
 }
 
 func (d *Driver) StopConv(ctx context.Context, convID string) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	_, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -1933,6 +2193,8 @@ func (d *Driver) StopConv(ctx context.Context, convID string) (*ax.Result, error
 }
 
 func (d *Driver) ReadReply(ctx context.Context, convID string) (*ax.Result, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	_, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
@@ -2001,6 +2263,8 @@ type FolderPickerProbe struct {
 }
 
 func (d *Driver) ProbeFolderPicker(ctx context.Context, folderPath string) (*FolderPickerProbe, error) {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
 	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)

@@ -13,8 +13,9 @@ import (
 	"strings"
 	"sync"
 
-	"gemini-desktop-acp/internal/pool"
-	"gemini-desktop-acp/internal/runner"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/runner"
+	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
 
 const Version = "0.1.0"
@@ -52,6 +53,10 @@ type Server struct {
 	// ResolveModels optionally discovers available models dynamically (e.g., from
 	// local cache or live Gemini.app UI). Falls back to AvailableModels if nil or empty.
 	ResolveModels func(ctx context.Context) []ModelInfo
+
+	// Takeover coordinates the Section 10 takeover state machine (controlled / paused / resume).
+	// When paused, new session/prompt requests are immediately rejected with "用户已暂停接管，请手动恢复".
+	Takeover *takeover.Controller
 
 	outMu    sync.Mutex
 	out      io.Writer
@@ -410,6 +415,13 @@ func (s *Server) HandleRequest(ctx context.Context, method string, rawParams jso
 		promptText, attachments := extractPrompt(p.Prompt)
 		if promptText == "" && len(attachments) == 0 {
 			return nil, &RPCError{Code: ErrCodeInvalidParams, Message: "empty prompt"}
+		}
+
+		if s.Takeover != nil {
+			if err := s.Takeover.BeginTask(0); err != nil {
+				return nil, &RPCError{Code: ErrCodeInvalidRequest, Message: err.Error()}
+			}
+			defer s.Takeover.EndTask()
 		}
 
 		sess.mu.Lock()

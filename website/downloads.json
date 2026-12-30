@@ -1,0 +1,16 @@
+{
+  "version": "0.1.0",
+  "releaseUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases",
+  "artifacts": {
+    "macosArm64Dmg": {
+      "filename": "GeminiACP-0.1.0-macos-arm64.dmg",
+      "arch": "Apple Silicon (arm64)",
+      "format": "DMG"
+    },
+    "macosArm64Tar": {
+      "filename": "GeminiACP-0.1.0-macos-arm64.tar.gz",
+      "arch": "Apple Silicon (arm64)",
+      "format": "tar.gz"
+    }
+  }
+}

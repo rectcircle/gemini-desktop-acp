@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/config-ui/go.mod
+          cache: true
+
+      - name: Run core Go tests and vet
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Run Config UI Go tests and vet
+        working-directory: tools/config-ui
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Cross-check darwin (purego) Go compilation and vet
+        run: |
+          GOOS=darwin CGO_ENABLED=0 go vet ./...
+          (cd tools/config-ui && GOOS=darwin CGO_ENABLED=0 go vet ./...)
+
+      # Swift AX helper (swiftc) 与 darwin+cgo (internal/ax/spawn_darwin.go) 编译校验移至 release.yml 的 macos 打包 job。
+
+      - name: Validate release scripts and website JS
+        run: |
+          bash -n scripts/resolve-version.sh scripts/package-release.sh
+          python3 -m py_compile scripts/sync-release-metadata.py
+          node --check website/app.js

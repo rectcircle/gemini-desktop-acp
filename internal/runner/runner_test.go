@@ -4,14 +4,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
-	"gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 )
 
 type mockDriver struct {
@@ -24,6 +25,7 @@ type mockDriver struct {
 	replyText            string
 	dispatchedConv       string
 	lastPrompt           string
+	lastMountDir         string
 	stopped              atomic.Bool
 	simulateBgConv       bool
 	bgInspectCount       atomic.Int32
@@ -38,6 +40,7 @@ func (m *mockDriver) ListConvs(ctx context.Context) (*ax.Result, error) {
 func (m *mockDriver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
 	n := m.dispatchCalls.Add(1)
 	m.lastPrompt = prompt
+	m.lastMountDir = mountDir
 	if m.writeResultMD && !m.failFirstMCPThenPass {
 		// Extract absolute result.md path from prompt and write simulated Gemini output.
 		re := regexp.MustCompile(`(/[^\s（]+result\.md)`)
@@ -176,6 +179,9 @@ func TestRunnerTaskModeResultMD(t *testing.T) {
 	}
 	if !strings.Contains(drv.lastPrompt, "@desktop-commander") {
 		t.Fatalf("expected @desktop-commander instruction in task prompt, got: %s", drv.lastPrompt)
+	}
+	if drv.lastMountDir != "" {
+		t.Fatalf("expected empty mountDir (no folder-picker popover) when PreferredTool is set and no attachments, got %q", drv.lastMountDir)
 	}
 	// Verify deduplicated progress steps were streamed via OnStatus.
 	thinkingCount := 0
@@ -439,11 +445,213 @@ func TestRunnerSavesImageAndAudioAttachments(t *testing.T) {
 	if !strings.Contains(drv.lastPrompt, "view_file") {
 		t.Fatalf("expected native view_file instruction for multimodal attachments, got: %s", drv.lastPrompt)
 	}
+	if drv.lastMountDir != cfg.HubDir {
+		t.Fatalf("expected HubDir mounted when multimodal attachments are present, got %q", drv.lastMountDir)
+	}
 	attachDir := strings.TrimSuffix(resp.ResultFile, "result.md") + "attachments"
 	if info, err := os.Stat(attachDir + "/image-1.png"); err != nil || info.Size() == 0 {
 		t.Fatalf("expected saved image-1.png, err=%v", err)
 	}
 	if info, err := os.Stat(attachDir + "/audio-2.wav"); err != nil || info.Size() == 0 {
 		t.Fatalf("expected saved audio-2.wav, err=%v", err)
+	}
+}
+
+func TestRunnerSkipsFolderPickerForNativeGeminiUserHubDir(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &mockDriver{writeResultMD: true}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	// Simulate Gemini.app's built-in ~/.gemini/users/user1 writable workspace.
+	nativeHub := filepath.Join(t.TempDir(), ".gemini", "users", "user1", "gemini-desktop-acp-hub")
+	cfg.HubDir = nativeHub
+	r := New(drv, st, cfg)
+
+	pngB64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	_, err = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-native-hub",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "看下这张图",
+		Attachments: []Attachment{
+			{Kind: "image", MimeType: "image/png", Data: pngB64},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if drv.lastMountDir != "" {
+		t.Fatalf("expected empty mountDir for native ~/.gemini/users hub even with images, got %q", drv.lastMountDir)
+	}
+}
+
+func TestRunnerDoneReplyRetriesLateResultMD(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	hubDir := t.TempDir()
+	drv := &mockDriver{
+		writeResultMD: false,
+		replyText:     "DONE",
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = hubDir
+	r := New(drv, st, cfg)
+	r.resultRetryCount = 3
+	r.resultRetryInterval = 25 * time.Millisecond
+
+	// Simulate late disk flush: write result.md shortly after DONE is returned.
+	var expectedPath string
+	doneWrite := make(chan struct{})
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-late-flush",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "check late flush",
+		OnStatus: func(s string) {
+			if strings.Contains(s, "retrying read (1/3)") && expectedPath == "" {
+				re := regexp.MustCompile(`(/[^\s（]+result\.md)`)
+				if match := re.FindStringSubmatch(drv.lastPrompt); len(match) > 1 {
+					expectedPath = match[1]
+					_ = os.WriteFile(expectedPath, []byte("# Late Flush\nFull body landed on retry"), 0o644)
+					close(doneWrite)
+				}
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	select {
+	case <-doneWrite:
+	default:
+		t.Fatalf("expected retry callback to trigger late write")
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected Source=result.md after retry, got %q (text=%q)", resp.Source, resp.Text)
+	}
+	if !strings.Contains(resp.Text, "Full body landed on retry") {
+		t.Fatalf("expected recovered result.md content, got %q", resp.Text)
+	}
+}
+
+func TestRunnerDoneReplyRecoversHallucinatedSplicedTaskID(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	hubDir := t.TempDir()
+	tasksRoot := filepath.Join(hubDir, "tasks")
+
+	// Simulate a concurrent other session's legitimate task dir (with .task-owner).
+	otherDir := filepath.Join(tasksRoot, "t-other1111111")
+	if err := os.MkdirAll(otherDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(otherDir, taskOwnerMarkerFile), []byte("sess-other-concurrent"), 0o600)
+	_ = os.WriteFile(filepath.Join(otherDir, "result.md"), []byte("OTHER SESSION SECRET"), 0o644)
+
+	drv := &mockDriver{
+		writeResultMD: false,
+		replyText:     "`DONE`",
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = hubDir
+	r := New(drv, st, cfg)
+	r.resultRetryCount = 2
+	r.resultRetryInterval = 10 * time.Millisecond
+
+	splicedWritten := false
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-spliced",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "test spliced task id recovery",
+		OnStatus: func(s string) {
+			if !splicedWritten && strings.Contains(s, "Waiting for Gemini.app response") {
+				re := regexp.MustCompile(`(/[^\s（]+/(t-[0-9a-f]+)/result\.md)`)
+				if match := re.FindStringSubmatch(drv.lastPrompt); len(match) > 2 {
+					splicedWritten = true
+					actualID := match[2]
+					// Splice prefix of current task ID with suffix "49dc" (exact 2026-12-29 incident!).
+					splicedID := actualID[:len(actualID)-4] + "49dc"
+					if splicedID == actualID {
+						splicedID = actualID[:len(actualID)-4] + "9999"
+					}
+					splicedDir := filepath.Join(tasksRoot, splicedID)
+					_ = os.MkdirAll(splicedDir, 0o755)
+					_ = os.WriteFile(filepath.Join(splicedDir, "result.md"), []byte("# Spliced Recovery\nReal answer written to spliced dir"), 0o644)
+				}
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected Source=result.md from sibling recovery, got %q (text=%q)", resp.Source, resp.Text)
+	}
+	if !strings.Contains(resp.Text, "Real answer written to spliced dir") {
+		t.Fatalf("expected spliced result.md content, got %q", resp.Text)
+	}
+	if strings.Contains(resp.Text, "OTHER SESSION SECRET") {
+		t.Fatalf("MUST NOT leak another concurrent session's result.md")
+	}
+}
+
+func TestRunnerDoneReplyNeverStealsOtherSessionAndWarnsWhenMissing(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	hubDir := t.TempDir()
+	tasksRoot := filepath.Join(hubDir, "tasks")
+
+	// Only another concurrent session wrote a result.md during this turn.
+	otherDir := filepath.Join(tasksRoot, "t-other2222222")
+	if err := os.MkdirAll(otherDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(otherDir, taskOwnerMarkerFile), []byte("sess-other"), 0o600)
+	_ = os.WriteFile(filepath.Join(otherDir, "result.md"), []byte("OTHER SESSION DATA"), 0o644)
+
+	drv := &mockDriver{
+		writeResultMD: false,
+		replyText:     "DONE",
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = hubDir
+	r := New(drv, st, cfg)
+	r.resultRetryCount = 2
+	r.resultRetryInterval = 10 * time.Millisecond
+
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-isolated",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "test missing result warning",
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "copy-button" {
+		t.Fatalf("expected fallback Source=copy-button when result.md is truly missing, got %q", resp.Source)
+	}
+	if strings.Contains(resp.Text, "OTHER SESSION DATA") {
+		t.Fatalf("MUST NOT steal another session's result.md")
+	}
+	if resp.Text == "DONE" || !strings.Contains(resp.Text, "result.md") || !strings.Contains(resp.Text, resp.ResultFile) {
+		t.Fatalf("expected diagnostic warning with expected resultFile path instead of bare DONE, got: %q", resp.Text)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"sync"
 	"sync/atomic"
 )
@@ -116,8 +115,9 @@ type RPCClient struct {
 	binPath string
 
 	mu     sync.Mutex
-	cmd    *exec.Cmd
+	proc   helperProc
 	stdin  io.WriteCloser
+	stdout io.ReadCloser
 	reader *bufio.Reader
 	nextID atomic.Int64
 }
@@ -135,26 +135,17 @@ func (c *RPCClient) BinPath() string {
 }
 
 func (c *RPCClient) ensureStartedLocked() error {
-	if c.cmd != nil && c.stdin != nil && c.reader != nil {
+	if c.proc != nil && c.stdin != nil && c.reader != nil {
 		return nil
 	}
-	cmd := exec.Command(c.binPath, "serve")
-	stdin, err := cmd.StdinPipe()
+	proc, err := startHelperProcess(c.binPath, "serve")
 	if err != nil {
-		return fmt.Errorf("ax helper stdin pipe: %w", err)
+		return err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return fmt.Errorf("ax helper stdout pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		return fmt.Errorf("start ax helper (%s): %w", c.binPath, err)
-	}
-	c.cmd = cmd
-	c.stdin = stdin
-	c.reader = bufio.NewReaderSize(stdout, 256*1024)
+	c.proc = proc
+	c.stdin = proc.Stdin()
+	c.stdout = proc.Stdout()
+	c.reader = bufio.NewReaderSize(c.stdout, 256*1024)
 	return nil
 }
 
@@ -162,14 +153,16 @@ func (c *RPCClient) resetLocked() {
 	if c.stdin != nil {
 		_ = c.stdin.Close()
 	}
-	if c.cmd != nil {
-		if c.cmd.Process != nil {
-			_ = c.cmd.Process.Kill()
-		}
-		_ = c.cmd.Wait()
+	if c.stdout != nil {
+		_ = c.stdout.Close()
 	}
-	c.cmd = nil
+	if c.proc != nil {
+		_ = c.proc.Kill()
+		_ = c.proc.Wait()
+	}
+	c.proc = nil
 	c.stdin = nil
+	c.stdout = nil
 	c.reader = nil
 }
 

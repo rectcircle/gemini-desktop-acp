@@ -1,88 +1,71 @@
-# gemini-desktop-acp
+# Gemini ACP (`gemini-desktop-acp`)
 
-**English** | [中文](./README.zh-CN.md)
+**English** | [中文](./README.zh-CN.md) | [Website](https://gemini-acp.rectcircle.cn/) | [Developer Guide](./docs/development.md)
 
-A lightweight **ACP v1 (JSON-RPC over stdio)** bridge for the native macOS `Gemini.app` (`com.google.GeminiMacOS`), built with pure Go standard library and a generic native Swift `AXUIElement` executor. Connect Orca or any ACP v1 client to reuse your local Gemini desktop app in the background.
+**When Antigravity runs out, Gemini keeps going.** Drive your local macOS **Gemini** desktop app directly from **Orca** and any ACP-compatible multi-agent workspace—keep using your Gemini quota in one place. Open **Gemini ACP**, finish 4 guided steps, and quit completely when done with zero background residency.
 
-## Architecture
+## Requirements
 
-- **ACP Protocol Layer (`internal/acp`)**: Pure Go stdlib ACP v1 NDJSON stdio server supporting `initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/set_model`, `session/set_config_option`, `session/close`, multimodal image/audio attachments, and streaming updates (`agent_thought_chunk`, `agent_message_chunk`).
-- **Task Runner & State Layer (`internal/runner`, `internal/lock`, `internal/pool`)**:
-  - **Task Mode (default)**: Uses a dedicated exchange hub directory (default `~/.local/share/gemini-desktop-acp/workspace`) for `result.md`, multimodal attachments, and cross-agent handoff context (`prior_context.md`) without polluting your project repository. Supports low-frequency background polling to auto-approve tool confirmation cards and automatic conversation recovery from local transcripts if a thread is deleted in `Gemini.app`.
-  - **Ask Mode**: Lightweight Q&A mode that reads full Markdown replies via `copy-button` and automatically restores the system clipboard.
-  - **Instant Dispatch Lock + Concurrency Slots**: Uses `dispatch.lock` (`flock(2)`) strictly during UI dispatch and releases it immediately after sending, enabling multiple concurrent sessions across processes.
-- **Gemini.app UI Driver (`internal/geminiui`)**: All `Gemini.app` UI logic (starting Task conversations, auto-attaching the Hub folder, model selection with locked-model fallback, focus restoration, progress scraping) lives in Go, so iterating on UI behavior requires no Swift rebuilds.
-- **Generic macOS AX Executor (`native/ax_helper.swift`)**: Business-agnostic low-level `AXUIElement` primitive executor (`serve` NDJSON RPC + CLI `check`/`frontmost`/`tree`). Compile and grant macOS Accessibility permission once.
+- Apple Silicon Mac, macOS 15 or later
+- Local macOS `Gemini.app` installed and signed in
 
-## Build & Install
+## Install
 
-Prerequisites: Apple Silicon Mac, macOS 15+, Go, Xcode Command Line Tools (`swiftc`), and `Gemini.app`.
+### Option 1: Homebrew (Recommended)
 
-```bash
-make test
-make install
+```sh
+brew install --cask rectcircle/gemini-desktop-acp/gemini-acp
 ```
 
-`make install` (invoking `./scripts/install.sh`) builds and installs:
-- `~/.local/bin/gemini-desktop-acp`
-- `~/.local/share/gemini-desktop-acp/gemini-ax-helper` (automatically skips Swift rebuild when unchanged to preserve macOS Accessibility grant)
-- `~/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh`
+Upgrade anytime with:
 
-## One-Time Permission & Verification
-
-1. Open **System Settings → Privacy & Security → Accessibility**, click `+`, and add:
-   `~/.local/share/gemini-desktop-acp/gemini-ax-helper`
-2. Launch `Gemini.app` and sign in.
-3. Run health check and smoke test:
-   ```bash
-   gemini-desktop-acp check
-   gemini-desktop-acp ask --mode task "Summarize the current directory structure"
-   ```
-
-## Connecting an ACP Client (Orca Example)
-
-1. Open Orca: `Settings → Agents`, and choose a custom ACP slot.
-2. Set `Command` to (`orca-slot-wrapper.sh` handles `--version` probing and forwards stdio):
-   ```text
-   /Users/<your-username>/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh
-   ```
-3. *(Optional)* If you have `@desktop-commander` MCP enabled in `Gemini.app` and want project-directory file edits and shell commands to prefer it (avoiding repeated native folder permission prompts), set `GEMINI_DESKTOP_PREFERRED_TOOL=@desktop-commander` in the slot's environment variables, or wrap `Command` directly:
-   ```text
-   /usr/bin/env GEMINI_DESKTOP_PREFERRED_TOOL=@desktop-commander /Users/<your-username>/.local/share/gemini-desktop-acp/orca-slot-wrapper.sh
-   ```
-4. Click `Refresh` and open a new Chat tab.
-
-## Environment Variables
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `GEMINI_DESKTOP_MODE` | `task` | Default mode: `task` or `ask` |
-| `GEMINI_DESKTOP_MODEL` | `gemini-auto` | Default model ID |
-| `GEMINI_DESKTOP_AUTO_APPROVE` | `1` | `1` to auto-click tool confirmation cards, `0` to disable |
-| `GEMINI_DESKTOP_HUB_DIR` | `~/.local/share/gemini-desktop-acp/workspace` | Dedicated directory for task handoff files (`result.md`, attachments, `prior_context.md`) |
-| `GEMINI_DESKTOP_PREFERRED_TOOL` | *(empty)* | Optional MCP tool mention (e.g. `@desktop-commander`) preferred for project-directory operations, with one automatic retry on disconnect |
-| `GEMINI_DESKTOP_PROMPT_LANG` | `auto` | Prompt instruction language: `auto` (follows OS language — Chinese if macOS/locale is `zh*`, otherwise English), `zh`, or `en` |
-| `GEMINI_DESKTOP_STATE_DIR` | `~/.local/share/gemini-desktop-acp/state` | Directory for locks, session pool, and local transcripts |
-| `GEMINI_DESKTOP_MAX_CONCURRENCY` | `3` | Maximum cross-process concurrent session slots |
-| `GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS` | `2500` | Minimum cooldown between consecutive UI dispatches (ms) |
-| `GEMINI_DESKTOP_BG_INSPECT_SEC` | `18` | Low-frequency background inspection interval for non-active conversations (s) |
-| `GEMINI_DESKTOP_BUNDLE_MATCH` | `/Veneer/` | Preferred app path substring when multiple instances exist (automatically falls back to standard `Gemini.app`) |
-| `GEMINI_DESKTOP_LAUNCH_APP` | *(auto-detect)* | Custom app bundle path to launch (defaults to `/Applications/Gemini-Proxy.app` if present, otherwise `/Applications/Gemini.app`) |
-| `GEMINI_DESKTOP_AX_HELPER` | *(auto-detect)* | Custom path to `gemini-ax-helper` binary |
-
-## Debug Commands
-
-```bash
-# Inspect current Gemini.app window toolbar buttons
-gemini-desktop-acp debug toolbar
-
-# End-to-end diagnostic for creating a Task conversation and attaching the Hub directory (restores previous conversation)
-gemini-desktop-acp debug probe-folder-picker --dir ~/.local/share/gemini-desktop-acp/workspace
-
-# Call low-level generic AX RPC primitives directly
-gemini-desktop-acp debug rpc --method app.frontmost
+```sh
+brew upgrade --cask gemini-acp
 ```
 
-## Acknowledgements
+### Option 2: Direct Download (DMG)
 
-- [GeminiDock](https://github.com/hejingzhouai/geminidock) — Inspired the core design of driving macOS `Gemini.app` in the background via Accessibility APIs, Task mode `result.md` handoff, and the instant dispatch-lock concurrency pattern.
+1. Download `GeminiACP-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases) or [gemini-acp.rectcircle.cn](https://gemini-acp.rectcircle.cn/#download).
+2. Double-click the DMG and drag **Gemini ACP.app** into **Applications**.
+3. Current releases use ad-hoc signing (not notarized by Apple). If macOS blocks the first launch and you trust this release, remove quarantine once:
+   ```sh
+   /usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
+   ```
+
+### Option 3: Build Locally from Source
+
+Requires Go and Xcode Command Line Tools (`swiftc`):
+
+```sh
+make package VERSION=0.1.0
+open bin/release/GeminiACP-0.1.0-macos-arm64.dmg
+```
+
+## How to Use (4 Steps)
+
+Open **Gemini ACP** (`Gemini ACP.app`, supports English and Simplified Chinese) and follow **Quick Setup** from top to bottom:
+
+1. **Grant Accessibility Permission Once**: Click **Authorize** and drag `gemini-ax-helper` into **System Settings → Privacy & Security → Accessibility** to enable the toggle.
+2. **Confirm Gemini App Is Running**: Verify Gemini is open and signed in (click **Open Gemini** if not running).
+3. **Enable Built-in Local Tools (Optional)**: Review the safety notice and click **Enable** so file reading, editing, and shell commands work in your project folders without repeated permission popups.
+4. **Connect to Orca**: Use **Copy Command** (zero-risk manual paste into Orca `Settings → Agents → Gemini → Command`) or **Connect Orca** (with preflight schema check & automatic backup), verify a message in **Chat Test**, and then **quit Gemini ACP completely**. Orca launches the bridge on demand with zero background residency.
+
+## Everyday Tips
+
+- **Auto-Pause on Manual Activity**: During automation, a click-blocking veil protects Gemini; click **Pause Takeover** anytime to take control manually.
+- **Preferences**: Reopen **Gemini ACP → Preferences** anytime to change default model, concurrency (default `10`), or per-turn timeout (default `7200s`).
+
+## Support & License
+
+Voluntary support funds development, testing, and infrastructure. Gemini ACP remains free and open source under the [MIT License](./LICENSE).
+
+- [Ko-fi](https://ko-fi.com/rectcircle)
+- [Afdian (爱发电)](https://afdian.com/a/rectcircle)
+
+## For Developers
+
+Architecture, environment variables, CLI debug commands, release packaging scripts, and ADR records are documented in [docs/development.md](./docs/development.md) and [docs/adr/README.md](./docs/adr/README.md).
+
+## Disclaimer
+
+This project is an independent third-party tool and is not affiliated with, sponsored by, or officially associated with Google or its Gemini products. "Gemini" and "Google" are trademarks of Google LLC and are used here solely to identify the product this tool interacts with.

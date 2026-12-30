@@ -1,5 +1,12 @@
-# Build artifacts
+# Build & release artifacts
 bin/
+dist/
+tools/config-ui/dist/
+release-assets/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
 
 # Local debug logs & scratch files
 .debug/

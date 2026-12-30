@@ -1,0 +1,15 @@
+# Architecture Decision Records (ADR)
+
+本目录记录 `gemini-desktop-acp`（含 Config UI 与内置 MCP）在演进过程中的核心架构与产品决策，按时间与编号追加。
+
+| 编号 | 标题 | 状态 | 关联模块 |
+| :--- | :--- | :--- | :--- |
+| [0001](./0001-mcp-readonly-annotations.md) | 全部 7+1 内置 MCP 工具统一标注只读注解（`readOnlyHint=true`） | Accepted | `internal/mcpserver` |
+| [0002](./0002-mcp-config-json-path-b.md) | 使用 `~/.gemini/config/mcp_config.json`（Path B）取代 AX UI 自动化安装 MCP | Accepted | `tools/config-ui/internal/installer` |
+| [0003](./0003-loopback-http-mcp-sandbox-bypass.md) | 使用 loopback Streamable HTTP MCP 绕开 Gemini.app Seatbelt 沙盒 | Accepted | `internal/mcpserver`, `cmd/gemini-desktop-acp`, `installer` |
+| [0004](./0004-shell-background-tasks-agy-pattern.md) | 后台 Shell 任务采用 agy 非阻塞模式（自动转后台 + `manage_shell_task`） | Accepted | `internal/mcpserver/tasks.go` |
+| [0005](./0005-config-load-clamp-vs-validate.md) | `config.Load` 路径独立 `clampBounds` 夹取而不调用 `Validate` 拒绝 | Accepted | `internal/config`, `tools/config-ui/internal/cfgstore` |
+| [0006](./0006-sidebar-virtualized-conversation-switching.md) | 侧边栏老会话切换五级策略 + 自顶向下 `AXOutline` 解析与渐进滚动 | Accepted | `internal/geminiui/driver.go` |
+| [0007](./0007-reset-config-mcp-alignment-scheme-a.md) | 恢复默认配置与已安装 MCP 双向对齐（Scheme A） | Accepted | `tools/config-ui/service.go` |
+| [0008](./0008-takeover-auto-pause-and-resume-ux.md) | 产品级人工接管自动暂停与恢复接管入口设计 | Accepted | `internal/takeover`, `tools/config-ui` |
+| [0009](./0009-task-done-retry-and-owner-recovery.md) | Task 模式裸 `DONE` 回退防护（延迟重试与 `.task-owner` 安全恢复） | Accepted | `internal/runner/runner.go` |

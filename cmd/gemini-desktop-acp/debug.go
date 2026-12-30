@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"gemini-desktop-acp/internal/ax"
-	"gemini-desktop-acp/internal/geminiui"
+	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/geminiui"
 )
 
 func runDebug(ctx context.Context, args []string) int {
