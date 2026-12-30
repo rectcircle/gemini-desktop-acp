@@ -144,9 +144,19 @@ func loadConfig() (stateDir, defaultModel, defaultMode string, autoApprove bool)
 
 func runACP(ctx context.Context) error {
 	// Host the unsandboxed loopback Streamable HTTP MCP server inside the ACP process
-	// lifecycle (auto-reusing if another concurrent ACP instance already owns the port).
-	if _, stopMCP, _, mcpErr := mcpserver.StartLoopbackHTTP(ctx, mcpserver.ResolveHTTPAddr()); mcpErr == nil {
-		defer stopMCP()
+	// lifecycle with live hot-rebind when config.json's mcp_http_addr changes.
+	cfgPath := config.DefaultPath()
+	resolveLiveMCPAddr := func() string {
+		if fc, exists, err := config.Load(cfgPath); err == nil && exists && strings.TrimSpace(fc.MCPHTTPAddr) != "" {
+			return strings.TrimSpace(fc.MCPHTTPAddr)
+		}
+		return mcpserver.ResolveHTTPAddr()
+	}
+	var mcpMgr *mcpserver.DynamicLoopbackHTTP
+	if mgr, mcpErr := mcpserver.NewDynamicLoopbackHTTP(ctx, resolveLiveMCPAddr()); mcpErr == nil {
+		mcpMgr = mgr
+		defer mcpMgr.Close()
+		mcpMgr.StartWatch(ctx, cfgPath, 1500*time.Millisecond, resolveLiveMCPAddr)
 	} else {
 		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: loopback MCP HTTP server unavailable: %v\n", mcpErr)
 	}
@@ -162,7 +172,10 @@ func runACP(ctx context.Context) error {
 	cfg := runner.DefaultConfig()
 	cfg.DefaultMode = defaultMode
 	cfg.AutoApprove = autoApprove
-	cfg.LiveConfigPath = config.DefaultPath()
+	cfg.LiveConfigPath = cfgPath
+	if mcpMgr != nil {
+		cfg.OnBeforeTurn = mcpMgr.SyncNow
+	}
 
 	autoPause := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AUTO_PAUSE")) != "0"
 	tk := takeover.NewController(takeover.DefaultStatePath(stateDir), autoPause, takeover.DefaultAutoResumeSec)

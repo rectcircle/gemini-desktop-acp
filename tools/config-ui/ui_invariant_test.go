@@ -587,3 +587,19 @@ func TestInvariant_BilingualI18nAndDisposableNote(t *testing.T) {
 		}
 	}
 }
+
+// TestInvariant_PaneVisibleWithoutOpacityZeroAnimation prevents WKWebView background
+// compositing regressions (E2E R13 O-1) where an opacity:0 keyframe animation on .pane.active
+// can freeze the Preferences pane at blank pixels while DOM/AX remains populated.
+func TestInvariant_PaneVisibleWithoutOpacityZeroAnimation(t *testing.T) {
+	s := indexHTML
+	if strings.Contains(s, "@keyframes paneFade") {
+		t.Errorf("frontend/index.html must not use @keyframes paneFade (opacity:0 start can freeze blank in background WKWebView)")
+	}
+	if !strings.Contains(s, ".pane.active { display: block; opacity: 1; }") {
+		t.Errorf("frontend/index.html must render .pane.active synchronously at opacity: 1")
+	}
+	if strings.Contains(s, `id="advCard" style="display:none;"`) {
+		t.Errorf("Advanced Options card (#advCard) must remain permanently expanded without display:none")
+	}
+}

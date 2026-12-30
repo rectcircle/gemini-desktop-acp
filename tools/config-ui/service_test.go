@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gemini-desktop-acp-config-ui/internal/acpclient"
 	"gemini-desktop-acp-config-ui/internal/cfgstore"
 	"gemini-desktop-acp-config-ui/internal/health"
 	"gemini-desktop-acp-config-ui/internal/installer"
@@ -291,5 +292,51 @@ func TestSaveConfigRejectsNonLoopbackMCPHTTPAddr(t *testing.T) {
 		if _, err := svc.SaveConfig(cfg); err == nil {
 			t.Fatalf("expected SaveConfig to reject invalid mcp_http_addr %q", bad)
 		}
+	}
+}
+
+func TestSaveConfigChatClientClosePolicyOnPortChange(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	mcpCfgPath := filepath.Join(dir, "mcp_config.json")
+	settingsPath := filepath.Join(dir, "settings.json")
+
+	// Seed initial config with 127.0.0.1:47321.
+	initCfg := cfgstore.DefaultConfig()
+	if err := cfgstore.Save(cfgPath, initCfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: Idle connected chatClient must be closed on port change.
+	idleClient := acpclient.NewClient(func() string { return "/nonexistent" }, func() string { return dir }, nil)
+	idleClient.SetTestStateForTesting(true, false)
+	svc := &ConfigService{
+		configPath:    cfgPath,
+		mcpConfigPath: mcpCfgPath,
+		settingsPath:  settingsPath,
+		chatClient:    idleClient,
+	}
+	if !idleClient.IsConnected() || idleClient.IsActiveTurn() {
+		t.Fatal("expected idleClient to start connected and idle")
+	}
+	cfg := cfgstore.DefaultConfig()
+	cfg.MCPHTTPAddr = "127.0.0.1:48201"
+	if _, err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig (idle client) failed: %v", err)
+	}
+	if idleClient.IsConnected() {
+		t.Fatal("expected SaveConfig to close idle chatClient when mcp_http_addr changed")
+	}
+
+	// Case 2: Busy connected chatClient must NOT be interrupted during an active turn.
+	busyClient := acpclient.NewClient(func() string { return "/nonexistent" }, func() string { return dir }, nil)
+	busyClient.SetTestStateForTesting(true, true)
+	svc.chatClient = busyClient
+	cfg.MCPHTTPAddr = "127.0.0.1:48202"
+	if _, err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig (busy client) failed: %v", err)
+	}
+	if !busyClient.IsConnected() || !busyClient.IsActiveTurn() {
+		t.Fatal("expected SaveConfig not to close busy chatClient during an active turn")
 	}
 }

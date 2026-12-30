@@ -140,6 +140,28 @@ func (c *Client) IsActiveTurn() bool {
 	return active
 }
 
+// IsConnected reports whether the client currently holds an active ACP subprocess connection.
+func (c *Client) IsConnected() bool {
+	c.mu.Lock()
+	conn := c.connected
+	c.mu.Unlock()
+	return conn
+}
+
+// SetTestStateForTesting sets connection and active-turn flags for unit tests.
+func (c *Client) SetTestStateForTesting(connected, activeTurn bool) {
+	c.mu.Lock()
+	c.connected = connected
+	c.mu.Unlock()
+	c.sessMu.Lock()
+	if activeTurn {
+		c.activeSessions["test-session"] = true
+	} else {
+		delete(c.activeSessions, "test-session")
+	}
+	c.sessMu.Unlock()
+}
+
 // HumanizeError translates raw ACP / Accessibility errors into actionable Chinese guidance.
 func HumanizeError(err error) (msg string, code string) {
 	if err == nil {

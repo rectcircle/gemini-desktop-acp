@@ -306,12 +306,18 @@ func (s *ConfigService) SaveConfig(cfg cfgstore.Config) (cfgstore.Config, error)
 	// When built-in local MCP is already registered in ~/.gemini/config/mcp_config.json
 	// and the loopback address changed, sync ONLY our entry without touching user entries.
 	mcpConfigPath := s.resolvedMCPConfigPath()
-	if saved.MCPHTTPAddr != existing.MCPHTTPAddr &&
+	addrChanged := saved.MCPHTTPAddr != existing.MCPHTTPAddr
+	if addrChanged &&
 		installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) {
 		endpointURL := cfgstore.BuildLoopbackMCPURL(saved.MCPHTTPAddr)
 		if _, err := installer.MergeMCPConfigJSON(mcpConfigPath, installer.DefaultServerName, endpointURL); err != nil {
 			return saved, fmt.Errorf("配置已保存，但同步 ~/.gemini/config/mcp_config.json 失败：%w", err)
 		}
+	}
+	// Belt-and-suspenders: close idle Chat Test ACP subprocess so next chat binds the new port immediately;
+	// if a turn is actively in flight, leave it alive so DynamicLoopbackHTTP hot-rebinds without interruption.
+	if addrChanged && s.chatClient != nil && !s.chatClient.IsActiveTurn() {
+		s.CloseChatClient()
 	}
 	return saved, nil
 }
@@ -334,12 +340,15 @@ func (s *ConfigService) ResetConfig() (cfgstore.Config, error) {
 	if err := cfgstore.Save(s.configPath, def); err != nil {
 		return def, err
 	}
-	if installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) &&
-		(!exists || existing.MCPHTTPAddr != def.MCPHTTPAddr) {
+	addrChanged := !exists || existing.MCPHTTPAddr != def.MCPHTTPAddr
+	if installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) && addrChanged {
 		endpointURL := cfgstore.BuildLoopbackMCPURL(def.MCPHTTPAddr)
 		if _, err := installer.MergeMCPConfigJSON(mcpConfigPath, installer.DefaultServerName, endpointURL); err != nil {
 			return def, fmt.Errorf("已恢复默认设置，但同步 ~/.gemini/config/mcp_config.json 失败：%w", err)
 		}
+	}
+	if addrChanged && s.chatClient != nil && !s.chatClient.IsActiveTurn() {
+		s.CloseChatClient()
 	}
 	return def, nil
 }

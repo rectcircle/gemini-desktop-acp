@@ -241,7 +241,6 @@
     font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
-    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
   .nav-item:hover { background: var(--nav-hover); }
   .nav-item:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
@@ -319,11 +318,7 @@
   .pane-scroll::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.42); background-clip: padding-box; }
 
   .pane { display: none; }
-  .pane.active { display: block; animation: paneFade 160ms var(--ease); }
-  @keyframes paneFade {
-    from { opacity: 0; transform: translateY(2px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
+  .pane.active { display: block; opacity: 1; }
 
   .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
   .kpi-card {
@@ -1746,7 +1741,7 @@
           <div class="row">
             <div class="row-main">
               <div class="row-title" data-i18n="advMCPHTTPAddr">本地工具服务地址</div>
-              <div class="row-sub" data-i18n="advMCPHTTPAddrSub">仅限本机回环地址，保存后同步到 Gemini</div>
+              <div class="row-sub" data-i18n="advMCPHTTPAddrSub">仅限本机回环地址，保存后自动切换生效</div>
             </div>
             <input type="text" class="cfg-text" id="cfgMCPHTTPAddr" value="127.0.0.1:47321" placeholder="127.0.0.1:47321" style="width:170px;" oninput="markDirty()" />
           </div>
@@ -1965,9 +1960,8 @@
       btnOpenFolder: '打开目录',
       prefAdvTitle: '高级设置',
       advMCPHTTPAddr: '本地工具服务地址',
-      advMCPHTTPAddrSub: '仅限本机回环地址，保存后同步到 Gemini',
+      advMCPHTTPAddrSub: '仅限本机回环地址，保存后自动切换生效',
       toastSaved: '偏好设置已保存',
-      toastSavedPortChanged: '端口已保存并同步到 Gemini 配置；新会话生效，如已打开对话未生效请重开会话或重启 Gemini',
       toastReset: '已恢复默认设置',
       advMaxConc: '最大并发数',
       advTurnTimeout: '单轮超时 (秒)',
@@ -2134,9 +2128,8 @@
       btnOpenFolder: 'Open Folder',
       prefAdvTitle: 'Advanced',
       advMCPHTTPAddr: 'Local Tool Address',
-      advMCPHTTPAddrSub: 'Loopback only; syncs to Gemini on save',
+      advMCPHTTPAddrSub: 'Loopback only; switches automatically on save',
       toastSaved: 'Preferences saved',
-      toastSavedPortChanged: 'Address saved and synced to Gemini config. Applies to new sessions; reopen active chats or restart Gemini if needed',
       toastReset: 'Restored default preferences',
       advMaxConc: 'Max Concurrency',
       advTurnTimeout: 'Turn Timeout (s)',
@@ -2394,6 +2387,8 @@
     document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
     const paneEl = document.getElementById('pane-' + id);
     if (paneEl) paneEl.classList.add('active');
+    const scroller = document.querySelector('.pane-scroll');
+    if (scroller) scroller.scrollTop = 0;
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     const targetNav = navEl || document.querySelector('.nav-item[data-pane="' + id + '"]');
     if (targetNav) targetNav.classList.add('active');
@@ -3107,13 +3102,11 @@
 
   async function saveConfig() {
     try {
-      const prevAddr = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim();
       const next = collectConfigFromForm();
-      const addrChanged = (next.mcp_http_addr || '127.0.0.1:47321').trim() !== prevAddr;
       state.config = await callGo('SaveConfig', next);
       renderConfigForm();
       await loadInitial();
-      showToast(addrChanged ? t('toastSavedPortChanged') : t('toastSaved'));
+      showToast(t('toastSaved'));
     } catch (err) {
       showToast((state.locale === 'en' ? 'Save failed: ' : '保存失败：') + err);
     }
@@ -3121,12 +3114,10 @@
 
   async function resetConfig() {
     try {
-      const prevAddr = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim();
       state.config = await callGo('ResetConfig');
-      const addrChanged = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim() !== prevAddr;
       renderConfigForm();
       await loadInitial();
-      showToast(addrChanged ? t('toastSavedPortChanged') : t('toastReset'));
+      showToast(t('toastReset'));
     } catch (err) {
       showToast((state.locale === 'en' ? 'Reset failed: ' : '恢复默认失败：') + err);
     }

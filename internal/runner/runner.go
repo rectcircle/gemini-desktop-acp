@@ -122,6 +122,7 @@ type Config struct {
 	PreferredTool     string
 	PromptLang        string // "auto" (default), "zh", or "en"
 	LiveConfigPath    string // When set, reloaded before every turn so Config UI saves take effect immediately.
+	OnBeforeTurn      func(context.Context) // Optional hook invoked at start of every turn (e.g. MCP port hot-rebind).
 }
 
 func envInt(key string, fallback int) int {
@@ -647,6 +648,9 @@ func (r *Runner) reloadLiveConfig() Config {
 func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	if strings.TrimSpace(req.Prompt) == "" {
 		return nil, errors.New("prompt is empty")
+	}
+	if r.Cfg.OnBeforeTurn != nil {
+		r.Cfg.OnBeforeTurn(ctx)
 	}
 	liveCfg := r.reloadLiveConfig()
 	mode := req.Mode

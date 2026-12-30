@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -80,6 +81,26 @@ func probeHealthyLoopback(addr string) bool {
 // (default 127.0.0.1:47321). If another gemini-desktop-acp instance is already hosting
 // the healthy server on that address, it reuses it cleanly without error.
 func StartLoopbackHTTP(ctx context.Context, addr string) (endpointURL string, stop func(), reused bool, err error) {
+	url, rawStop, reused, err := startLoopbackHTTPOnly(ctx, addr)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if reused {
+		return url, rawStop, true, nil
+	}
+	var once sync.Once
+	stopFn := func() {
+		once.Do(func() {
+			DefaultTaskManager().CleanupAll()
+			rawStop()
+		})
+	}
+	return url, stopFn, false, nil
+}
+
+// startLoopbackHTTPOnly starts a loopback HTTP server without tearing down DefaultTaskManager
+// when its stop function is called (used by DynamicLoopbackHTTP during graceful port drains).
+func startLoopbackHTTPOnly(ctx context.Context, addr string) (endpointURL string, stop func(), reused bool, err error) {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
 		addr = ResolveHTTPAddr()
@@ -110,11 +131,13 @@ func StartLoopbackHTTP(ctx context.Context, addr string) (endpointURL string, st
 		_ = srv.Serve(ln)
 	}()
 
+	var once sync.Once
 	stopFn := func() {
-		DefaultTaskManager().CleanupAll()
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(sctx)
+		once.Do(func() {
+			sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(sctx)
+		})
 	}
 	go func() {
 		<-ctx.Done()
@@ -122,6 +145,233 @@ func StartLoopbackHTTP(ctx context.Context, addr string) (endpointURL string, st
 	}()
 
 	return "http://" + actualAddr + DefaultHTTPPath, stopFn, false, nil
+}
+
+const defaultDrainDelay = 20 * time.Second
+
+type drainingListener struct {
+	addr   string
+	stop   func()
+	cancel context.CancelFunc
+}
+
+// DynamicLoopbackHTTP manages the in-process loopback Streamable HTTP MCP listener
+// with live port hot-rebind and graceful dual-port drain on config.json changes.
+type DynamicLoopbackHTTP struct {
+	mu          sync.Mutex
+	baseCtx     context.Context
+	currentAddr string
+	actualURL   string
+	currentStop func()
+	drainDelay  time.Duration
+	draining    map[string]*drainingListener
+	resolveFn   func() string
+	closed      bool
+}
+
+// NewDynamicLoopbackHTTP starts an initial loopback HTTP listener on initialAddr
+// and returns a manager capable of hot-rebinding to new ports without restarting the process.
+func NewDynamicLoopbackHTTP(ctx context.Context, initialAddr string) (*DynamicLoopbackHTTP, error) {
+	m := &DynamicLoopbackHTTP{
+		baseCtx:    ctx,
+		drainDelay: defaultDrainDelay,
+		draining:   make(map[string]*drainingListener),
+	}
+	if err := m.EnsureAddr(ctx, initialAddr); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// CurrentAddr returns the currently bound loopback host:port (or resolved actual address).
+func (m *DynamicLoopbackHTTP) CurrentAddr() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.currentAddr
+}
+
+// ActualURL returns the full endpoint URL (http://<host>:<port>/mcp) of the active listener.
+func (m *DynamicLoopbackHTTP) ActualURL() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.actualURL
+}
+
+// EnsureAddr ensures the loopback HTTP server is listening on addr.
+// When addr differs from the current address, it binds the new port FIRST so clients
+// can connect immediately, then drains and closes the old port after drainDelay.
+func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		addr = ResolveHTTPAddr()
+	}
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return errors.New("dynamic loopback http manager is closed")
+	}
+	if addr == m.currentAddr && m.currentStop != nil {
+		m.mu.Unlock()
+		return nil
+	}
+	// If the target addr is currently draining from an earlier switch, promote it back immediately!
+	if dl, ok := m.draining[addr]; ok {
+		delete(m.draining, addr)
+		dl.cancel()
+		oldAddr := m.currentAddr
+		oldStop := m.currentStop
+		m.currentAddr = addr
+		m.actualURL = "http://" + addr + DefaultHTTPPath
+		m.currentStop = dl.stop
+		m.scheduleDrainLocked(oldAddr, oldStop)
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
+
+	bindCtx := m.baseCtx
+	if bindCtx == nil {
+		bindCtx = ctx
+	}
+	endpointURL, newStop, _, err := startLoopbackHTTPOnly(bindCtx, addr)
+	if err != nil {
+		return err
+	}
+	boundAddr := strings.TrimPrefix(strings.TrimSuffix(endpointURL, DefaultHTTPPath), "http://")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		newStop()
+		return nil
+	}
+	oldAddr := m.currentAddr
+	oldStop := m.currentStop
+	m.currentAddr = boundAddr
+	m.actualURL = endpointURL
+	m.currentStop = newStop
+	if oldStop != nil && oldAddr != "" && oldAddr != boundAddr {
+		m.scheduleDrainLocked(oldAddr, oldStop)
+	}
+	return nil
+}
+
+func (m *DynamicLoopbackHTTP) scheduleDrainLocked(oldAddr string, oldStop func()) {
+	if oldStop == nil || oldAddr == "" {
+		return
+	}
+	delay := m.drainDelay
+	if delay <= 0 {
+		go oldStop()
+		return
+	}
+	dctx, cancel := context.WithCancel(context.Background())
+	dl := &drainingListener{addr: oldAddr, stop: oldStop, cancel: cancel}
+	m.draining[oldAddr] = dl
+	go func() {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-dctx.Done():
+			return
+		case <-timer.C:
+			m.mu.Lock()
+			if cur, ok := m.draining[oldAddr]; ok && cur == dl {
+				delete(m.draining, oldAddr)
+			}
+			m.mu.Unlock()
+			oldStop()
+		}
+	}()
+}
+
+// StartWatch polls configPath's mtime/size at pollInterval and calls EnsureAddr whenever
+// resolveAddr returns a changed loopback address.
+func (m *DynamicLoopbackHTTP) StartWatch(ctx context.Context, configPath string, pollInterval time.Duration, resolveAddr func() string) {
+	if resolveAddr == nil {
+		return
+	}
+	m.mu.Lock()
+	m.resolveFn = resolveAddr
+	m.mu.Unlock()
+
+	if pollInterval <= 0 {
+		pollInterval = 1500 * time.Millisecond
+	}
+	var lastMod time.Time
+	var lastSize int64 = -1
+	if st, err := os.Stat(configPath); err == nil {
+		lastMod = st.ModTime()
+		lastSize = st.Size()
+	}
+
+	go func() {
+		ticker := time.NewTicker(pollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				st, err := os.Stat(configPath)
+				if err != nil {
+					continue
+				}
+				if !st.ModTime().Equal(lastMod) || st.Size() != lastSize {
+					lastMod = st.ModTime()
+					lastSize = st.Size()
+					if next := strings.TrimSpace(resolveAddr()); next != "" {
+						if err := m.EnsureAddr(ctx, next); err != nil {
+							fmt.Fprintf(os.Stderr, "[gemini-local-mcp] warning: hot-rebind to %s failed: %v\n", next, err)
+						}
+					}
+				}
+			}
+		}
+	}()
+}
+
+// SyncNow immediately queries the configured resolveFn and rebinds if the port changed.
+func (m *DynamicLoopbackHTTP) SyncNow(ctx context.Context) {
+	m.mu.Lock()
+	fn := m.resolveFn
+	m.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	if next := strings.TrimSpace(fn()); next != "" {
+		if err := m.EnsureAddr(ctx, next); err != nil {
+			fmt.Fprintf(os.Stderr, "[gemini-local-mcp] warning: pre-turn hot-rebind to %s failed: %v\n", next, err)
+		}
+	}
+}
+
+// Close shuts down the active listener, all draining listeners, and cleans up background shell tasks.
+func (m *DynamicLoopbackHTTP) Close() {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	curStop := m.currentStop
+	m.currentStop = nil
+	draining := make([]*drainingListener, 0, len(m.draining))
+	for k, dl := range m.draining {
+		draining = append(draining, dl)
+		delete(m.draining, k)
+	}
+	m.mu.Unlock()
+
+	DefaultTaskManager().CleanupAll()
+	if curStop != nil {
+		curStop()
+	}
+	for _, dl := range draining {
+		dl.cancel()
+		dl.stop()
+	}
 }
 
 // ServeHTTP runs the Streamable HTTP MCP server in the foreground until ctx is cancelled.
