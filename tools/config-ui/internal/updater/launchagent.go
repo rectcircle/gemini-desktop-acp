@@ -22,6 +22,7 @@ type LaunchAgentManager struct {
 	HomeDir string
 	UID     string
 	GOOS    string
+	LogPath string
 	RunCmd  func(name string, args ...string) error
 }
 
@@ -31,10 +32,21 @@ func NewLaunchAgentManager() *LaunchAgentManager {
 		HomeDir: home,
 		UID:     strconv.Itoa(os.Getuid()),
 		GOOS:    runtime.GOOS,
+		LogPath: DefaultLogPath(home),
 		RunCmd: func(name string, args ...string) error {
 			return exec.Command(name, args...).Run()
 		},
 	}
+}
+
+func (l *LaunchAgentManager) resolvedLogPath() string {
+	if l == nil {
+		return ""
+	}
+	if p := strings.TrimSpace(l.LogPath); p != "" {
+		return p
+	}
+	return DefaultLogPath(l.HomeDir)
 }
 
 func (l *LaunchAgentManager) PlistPath() string {
@@ -42,7 +54,16 @@ func (l *LaunchAgentManager) PlistPath() string {
 }
 
 func RenderLaunchAgentPlist(execPath string) string {
+	return RenderLaunchAgentPlistWithLog(execPath, "")
+}
+
+func RenderLaunchAgentPlistWithLog(execPath, logPath string) string {
 	escapedExec := html.EscapeString(strings.TrimSpace(execPath))
+	outPath := strings.TrimSpace(logPath)
+	if outPath == "" {
+		outPath = "/dev/null"
+	}
+	escapedOut := html.EscapeString(outPath)
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -67,12 +88,12 @@ func RenderLaunchAgentPlist(execPath string) string {
 	<key>Nice</key>
 	<integer>%d</integer>
 	<key>StandardOutPath</key>
-	<string>/dev/null</string>
+	<string>%s</string>
 	<key>StandardErrorPath</key>
-	<string>/dev/null</string>
+	<string>%s</string>
 </dict>
 </plist>
-`, LaunchAgentLabel, escapedExec, BackgroundCheckArg, LaunchAgentIntervalSec, LaunchAgentNiceValue)
+`, LaunchAgentLabel, escapedExec, BackgroundCheckArg, LaunchAgentIntervalSec, LaunchAgentNiceValue, escapedOut, escapedOut)
 }
 
 func (l *LaunchAgentManager) domainTarget() string {
@@ -95,28 +116,43 @@ func (l *LaunchAgentManager) Register(execPath string) error {
 	if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
 		return err
 	}
-	content := RenderLaunchAgentPlist(execPath)
+	logPath := l.resolvedLogPath()
+	if logPath != "" {
+		_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	}
+	content := RenderLaunchAgentPlistWithLog(execPath, logPath)
 	tmp := plistPath + ".tmp"
 	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+		Logf(logPath, "launchagent register write-tmp failed: %v", err)
 		return err
 	}
 	if err := os.Rename(tmp, plistPath); err != nil {
 		_ = os.Remove(tmp)
+		Logf(logPath, "launchagent register rename failed: %v", err)
 		return err
 	}
 	domain := l.domainTarget()
 	// Idempotent unload of any existing registration before bootstrapping.
 	_ = l.RunCmd("launchctl", "bootout", domain, plistPath)
-	return l.RunCmd("launchctl", "bootstrap", domain, plistPath)
+	if err := l.RunCmd("launchctl", "bootstrap", domain, plistPath); err != nil {
+		Logf(logPath, "launchagent bootstrap failed domain=%s err=%v", domain, err)
+		return err
+	}
+	Logf(logPath, "launchagent registered exec=%s", execPath)
+	return nil
 }
 
 func (l *LaunchAgentManager) Unregister(downloadsDir string) error {
+	logPath := l.resolvedLogPath()
 	if l.GOOS == "darwin" {
 		plistPath := l.PlistPath()
 		_ = l.RunCmd("launchctl", "bootout", l.domainTarget(), plistPath)
-		_ = os.Remove(plistPath)
+		if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
+			Logf(logPath, "launchagent unregister remove plist failed: %v", err)
+		}
 	}
 	cleanupPartFiles(downloadsDir)
+	Logf(logPath, "launchagent unregistered")
 	return nil
 }
 

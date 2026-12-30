@@ -2,10 +2,12 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,11 +125,22 @@ func TestDynamicLoopbackHTTPWatchConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	nextAddr := oldAddr
-	mgr.StartWatch(ctx, cfgFile, 30*time.Millisecond, func() string { return nextAddr })
+	resolveFromFile := func() string {
+		data, err := os.ReadFile(cfgFile)
+		if err != nil {
+			return ""
+		}
+		var doc struct {
+			MCPHTTPAddr string `json:"mcp_http_addr"`
+		}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			return ""
+		}
+		return doc.MCPHTTPAddr
+	}
+	mgr.StartWatch(ctx, cfgFile, 30*time.Millisecond, resolveFromFile)
 
-	// Mutate config file and target address; watcher should hot-rebind automatically.
-	nextAddr = "127.0.0.1:0"
+	// Mutate config file; watcher should hot-rebind automatically.
 	time.Sleep(20 * time.Millisecond)
 	if err := os.WriteFile(cfgFile, []byte(`{"mcp_http_addr":"127.0.0.1:0","v":2}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -135,10 +148,63 @@ func TestDynamicLoopbackHTTPWatchConfig(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if mgr.CurrentAddr() != oldAddr && probeHealthyLoopback(mgr.CurrentAddr()) {
+		cur := mgr.CurrentAddr()
+		if cur != oldAddr && probeHealthyLoopback(cur) {
 			return
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 	t.Fatalf("expected StartWatch to hot-rebind from %s, still on %s", oldAddr, mgr.CurrentAddr())
+}
+
+func TestDynamicLoopbackHTTPConcurrentWatchAndSyncNow(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	mgr, err := NewDynamicLoopbackHTTP(ctx, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("NewDynamicLoopbackHTTP: %v", err)
+	}
+	defer mgr.Close()
+	mgr.drainDelay = 30 * time.Millisecond
+
+	cfgFile := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgFile, []byte(`{"mcp_http_addr":"`+mgr.CurrentAddr()+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	target := mgr.CurrentAddr()
+	mgr.StartWatch(ctx, cfgFile, 15*time.Millisecond, func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return target
+	})
+
+	mu.Lock()
+	target = "127.0.0.1:0"
+	mu.Unlock()
+	if err := os.WriteFile(cfgFile, []byte(`{"mcp_http_addr":"127.0.0.1:0","v":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hammer SyncNow + readers concurrently with the background watcher under -race.
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 5; j++ {
+				mgr.SyncNow(ctx)
+				_ = mgr.CurrentAddr()
+				_ = mgr.ActualURL()
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if !probeHealthyLoopback(mgr.CurrentAddr()) {
+		t.Fatalf("expected active addr %s to remain healthy after concurrent SyncNow", mgr.CurrentAddr())
+	}
 }

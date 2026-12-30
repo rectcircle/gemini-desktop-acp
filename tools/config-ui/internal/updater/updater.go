@@ -62,25 +62,36 @@ type DownloadResult struct {
 }
 
 type Manager struct {
-	Client         *Client
-	StatePath      string
-	LockPath       string
-	DownloadsDir   string
-	AppBundlePath  string
-	CaskroomDirs   []string
-	NowFn          func() time.Time
+	Client        *Client
+	StatePath     string
+	LockPath      string
+	LogPath       string
+	DownloadsDir  string
+	AppBundlePath string
+	CaskroomDirs  []string
+	NowFn         func() time.Time
 }
 
 func NewManager(currentVersion, shareDir, downloadsDir, appBundlePath string) *Manager {
-	return &Manager{
+	m := &Manager{
 		Client:        NewClient(currentVersion),
 		StatePath:     filepath.Join(shareDir, "update-state.json"),
 		LockPath:      filepath.Join(shareDir, "update.lock"),
+		LogPath:       filepath.Join(shareDir, "updater.log"),
 		DownloadsDir:  downloadsDir,
 		AppBundlePath: appBundlePath,
 		CaskroomDirs:  DefaultCaskroomDirs,
 		NowFn:         func() time.Time { return time.Now().UTC() },
 	}
+	m.Client.LogFn = m.logf
+	return m
+}
+
+func (m *Manager) logf(format string, args ...any) {
+	if m == nil {
+		return
+	}
+	Logf(m.LogPath, format, args...)
 }
 
 func (m *Manager) now() time.Time {
@@ -153,7 +164,10 @@ func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
 	lp, err := m.Client.FetchLatest(ctx)
 	if err != nil {
 		st.ConsecutiveFailures++
-		_ = SaveState(m.StatePath, st)
+		if saveErr := SaveState(m.StatePath, st); saveErr != nil {
+			m.logf("check save-state failed: %v", saveErr)
+		}
+		m.logf("check fetch-latest failed force=%v failures=%d err=%v", force, st.ConsecutiveFailures, err)
 		return m.buildCheckResult(st, true), err
 	}
 
@@ -173,7 +187,10 @@ func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
 	if needReleaseFetch {
 		rm, relErr := m.Client.FetchRelease(ctx, lp.ReleaseMetaPath)
 		if relErr != nil {
-			_ = SaveState(m.StatePath, st)
+			if saveErr := SaveState(m.StatePath, st); saveErr != nil {
+				m.logf("check save-state failed: %v", saveErr)
+			}
+			m.logf("check fetch-release failed version=%s err=%v", lp.Version, relErr)
 			return m.buildCheckResult(st, false), relErr
 		}
 		st.LatestReleaseURL = rm.ReleaseURL
@@ -185,8 +202,12 @@ func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
 		st.LatestDMGSize = rm.Assets.MacOSArm64Dmg.Size
 	}
 
-	_ = SaveState(m.StatePath, st)
-	return m.buildCheckResult(st, false), nil
+	if saveErr := SaveState(m.StatePath, st); saveErr != nil {
+		m.logf("check save-state failed: %v", saveErr)
+	}
+	res := m.buildCheckResult(st, false)
+	m.logf("check ok force=%v current=%s latest=%s has_update=%v source=%s", force, res.CurrentVersion, res.LatestVersion, res.HasUpdate, res.InstallSource)
+	return res, nil
 }
 
 // DownloadLatest downloads and verifies the latest DMG via community proxies (with GitHub fallback).
@@ -224,7 +245,10 @@ func (m *Manager) DownloadLatest(ctx context.Context, onProgress func(DownloadPr
 		st.LatestDMGSize = rm.Assets.MacOSArm64Dmg.Size
 	}
 
-	proxies, _ := m.Client.FetchProxies(ctx) // If proxies fetch fails, DownloadAndVerify falls back to direct GitHub.
+	proxies, proxyErr := m.Client.FetchProxies(ctx) // If proxies fetch fails, DownloadAndVerify falls back to direct GitHub.
+	if proxyErr != nil {
+		m.logf("download fetch-proxies failed (falling back to direct GitHub): %v", proxyErr)
+	}
 	asset := AssetInfo{
 		Filename: st.LatestDMGFilename,
 		URL:      st.LatestDMGURL,
@@ -233,11 +257,15 @@ func (m *Manager) DownloadLatest(ctx context.Context, onProgress func(DownloadPr
 	}
 	path, sourceName, err := m.Client.DownloadAndVerify(ctx, asset, proxies, m.DownloadsDir, onProgress)
 	if err != nil {
+		m.logf("download failed version=%s err=%v", st.LatestKnownVersion, err)
 		return DownloadResult{OK: false, Version: st.LatestKnownVersion, Error: err.Error()}, err
 	}
 	st.DownloadedVersion = st.LatestKnownVersion
 	st.DownloadedDMGPath = path
-	_ = SaveState(m.StatePath, st)
+	if saveErr := SaveState(m.StatePath, st); saveErr != nil {
+		m.logf("download save-state failed: %v", saveErr)
+	}
+	m.logf("download verified version=%s source=%s path=%s", st.LatestKnownVersion, sourceName, path)
 	return DownloadResult{
 		OK:         true,
 		Path:       path,

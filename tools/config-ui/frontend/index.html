@@ -2829,6 +2829,7 @@
       auto_approve: document.getElementById('cfgApprove').classList.contains('on'),
       auto_pause_on_activity: base.auto_pause_on_activity !== false,
       auto_pause_resume_sec: base.auto_pause_resume_sec || 5,
+      auto_check_updates: !!base.auto_check_updates,
       preferred_tool: preferredTool,
       prompt_lang: langBtn ? langBtn.getAttribute('data-val') : 'auto',
       hub_dir: base.hub_dir || '',
@@ -3811,7 +3812,11 @@
         ? ('New version ' + ver + ' available')
         : ('发现新版本 ' + ver);
       if (state.updateDownloading) {
-        primaryBtn.textContent = t('updateDownloadingBtn');
+        if (typeof state.updateDownloadPercent === 'number' && state.updateDownloadPercent >= 0) {
+          primaryBtn.textContent = (state.locale === 'en' ? 'Downloading ' : '下载中 ') + state.updateDownloadPercent + '%';
+        } else {
+          primaryBtn.textContent = t('updateDownloadingBtn');
+        }
         primaryBtn.disabled = true;
       } else if (st.downloaded_ready && st.downloaded_dmg_path) {
         primaryBtn.textContent = t('updateOpenInstallerBtn');
@@ -3854,10 +3859,12 @@
     }
     if (state.updateDownloading) return;
     state.updateDownloading = true;
+    state.updateDownloadPercent = -1;
     renderUpdateBanner();
     try {
       const dl = await callGo('DownloadLatestUpdate');
       state.updateDownloading = false;
+      state.updateDownloadPercent = -1;
       if (dl && dl.ok && dl.path) {
         state.updateStatus = Object.assign({}, state.updateStatus, {
           downloaded_ready: true,
@@ -3871,6 +3878,7 @@
       }
     } catch (_) {
       state.updateDownloading = false;
+      state.updateDownloadPercent = -1;
       renderUpdateBanner();
       showToast(t('updateDownloadFailed'));
     }
@@ -3982,6 +3990,7 @@
         if (!btn) return;
         if (prog.total_bytes > 0) {
           const pct = Math.min(99, Math.round((prog.downloaded_bytes * 100) / prog.total_bytes));
+          state.updateDownloadPercent = pct;
           btn.textContent = (state.locale === 'en' ? 'Downloading ' : '下载中 ') + pct + '%';
         }
       });

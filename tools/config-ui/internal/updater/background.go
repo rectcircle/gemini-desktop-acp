@@ -28,7 +28,10 @@ func RunBackgroundCheck(
 	notify func(title, body string) error,
 ) BackgroundOutcome {
 	if la != nil && IsAppRemovedOrTrashed(execPath) {
-		_ = la.Unregister(mgr.DownloadsDir)
+		if err := la.Unregister(mgr.DownloadsDir); err != nil {
+			mgr.logf("bg self-clean unregister failed: %v", err)
+		}
+		mgr.logf("bg outcome=%s exec=%s", OutcomeSelfCleaned, execPath)
 		return OutcomeSelfCleaned
 	}
 
@@ -36,6 +39,7 @@ func RunBackgroundCheck(
 	res, err := mgr.Check(checkCtx, false)
 	cancelCheck()
 	if err != nil {
+		mgr.logf("bg outcome=%s err=%v", OutcomeSilentError, err)
 		return OutcomeSilentError
 	}
 	if !res.HasUpdate || res.Ignored {
@@ -54,8 +58,13 @@ func RunBackgroundCheck(
 	if res.InstallSource == InstallSourceHomebrew {
 		title := fmt.Sprintf("Gemini ACP v%s 可用", res.LatestVersion)
 		body := "请打开 Gemini ACP 复制 Homebrew 升级命令。"
-		_ = notify(title, body)
-		_ = mgr.MarkNotified(res.LatestVersion)
+		if nErr := notify(title, body); nErr != nil {
+			mgr.logf("bg notify(brew) failed version=%s err=%v", res.LatestVersion, nErr)
+		}
+		if mErr := mgr.MarkNotified(res.LatestVersion); mErr != nil {
+			mgr.logf("bg mark-notified failed version=%s err=%v", res.LatestVersion, mErr)
+		}
+		mgr.logf("bg outcome=%s version=%s", OutcomeNotifiedBrew, res.LatestVersion)
 		return OutcomeNotifiedBrew
 	}
 
@@ -67,20 +76,32 @@ func RunBackgroundCheck(
 		cancelDL()
 		if dlErr == nil && dlRes.OK {
 			dlReady = true
+		} else if dlErr != nil {
+			mgr.logf("bg pre-download failed version=%s err=%v", res.LatestVersion, dlErr)
 		}
 	}
 
 	if dlReady {
 		title := fmt.Sprintf("Gemini ACP v%s 已就绪", res.LatestVersion)
 		body := "安装包已下载并校验完成，请打开“下载”目录安装。"
-		_ = notify(title, body)
-		_ = mgr.MarkNotified(res.LatestVersion)
+		if nErr := notify(title, body); nErr != nil {
+			mgr.logf("bg notify(dmg) failed version=%s err=%v", res.LatestVersion, nErr)
+		}
+		if mErr := mgr.MarkNotified(res.LatestVersion); mErr != nil {
+			mgr.logf("bg mark-notified failed version=%s err=%v", res.LatestVersion, mErr)
+		}
+		mgr.logf("bg outcome=%s version=%s", OutcomeNotifiedDMG, res.LatestVersion)
 		return OutcomeNotifiedDMG
 	}
 
 	title := fmt.Sprintf("发现新版本 Gemini ACP v%s", res.LatestVersion)
 	body := "请打开 Gemini ACP 查看更新。"
-	_ = notify(title, body)
-	_ = mgr.MarkNotified(res.LatestVersion)
+	if nErr := notify(title, body); nErr != nil {
+		mgr.logf("bg notify(dmg-fallback) failed version=%s err=%v", res.LatestVersion, nErr)
+	}
+	if mErr := mgr.MarkNotified(res.LatestVersion); mErr != nil {
+		mgr.logf("bg mark-notified failed version=%s err=%v", res.LatestVersion, mErr)
+	}
+	mgr.logf("bg outcome=%s version=%s", OutcomeNotifiedDMGFall, res.LatestVersion)
 	return OutcomeNotifiedDMGFall
 }

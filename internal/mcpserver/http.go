@@ -158,6 +158,7 @@ type drainingListener struct {
 // DynamicLoopbackHTTP manages the in-process loopback Streamable HTTP MCP listener
 // with live port hot-rebind and graceful dual-port drain on config.json changes.
 type DynamicLoopbackHTTP struct {
+	rebindMu    sync.Mutex
 	mu          sync.Mutex
 	baseCtx     context.Context
 	currentAddr string
@@ -205,6 +206,11 @@ func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error
 	if addr == "" {
 		addr = ResolveHTTPAddr()
 	}
+
+	// Serialize concurrent rebind attempts (e.g. StartWatch ticker + pre-turn SyncNow)
+	// so two callers never race to bind the same new port simultaneously.
+	m.rebindMu.Lock()
+	defer m.rebindMu.Unlock()
 
 	m.mu.Lock()
 	if m.closed {

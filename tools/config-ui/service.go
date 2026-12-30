@@ -321,11 +321,14 @@ func (s *ConfigService) LoadConfig() cfgstore.Config {
 }
 
 func (s *ConfigService) SaveConfig(cfg cfgstore.Config) (cfgstore.Config, error) {
-	// Preserve disclaimer acceptance and app-connection metadata when already recorded.
+	// Preserve disclaimer acceptance, app-connection metadata, and auto-update opt-in when omitted by form payload.
 	existing, exists, _ := cfgstore.Load(s.configPath)
 	if exists {
 		if cfg.MCPDisclaimerAcceptedAt == "" {
 			cfg.MCPDisclaimerAcceptedAt = existing.MCPDisclaimerAcceptedAt
+		}
+		if cfg.AutoCheckUpdates == nil {
+			cfg.AutoCheckUpdates = existing.AutoCheckUpdates
 		}
 		if strings.TrimSpace(cfg.PreferredTool) != cfgstore.DefaultPreferredToolName {
 			cfg.MCPAppConnectedAt = ""
@@ -384,6 +387,12 @@ func (s *ConfigService) ResetConfig() (cfgstore.Config, error) {
 	}
 	if addrChanged && s.chatClient != nil && !s.chatClient.IsActiveTurn() {
 		s.CloseChatClient()
+	}
+	// ResetConfig sets auto_check_updates back to default (false); unregister LaunchAgent so launchd stays in sync.
+	if s.launchAgentMgr != nil || existing.AutoCheckUpdatesEnabled() {
+		if err := s.ensureLaunchAgent().Unregister(s.ensureUpdater().DownloadsDir); err != nil {
+			updater.Logf(s.ensureUpdater().LogPath, "reset-config launchagent unregister failed: %v", err)
+		}
 	}
 	return def, nil
 }

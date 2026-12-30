@@ -101,7 +101,11 @@ func (s *ConfigService) healLaunchAgentIfMoved() {
 	}
 	la := s.ensureLaunchAgent()
 	if la.NeedsRepair(execPath) {
-		_ = la.Register(execPath)
+		if regErr := la.Register(execPath); regErr != nil {
+			updater.Logf(s.ensureUpdater().LogPath, "heal launchagent failed exec=%s err=%v", execPath, regErr)
+		} else {
+			updater.Logf(s.ensureUpdater().LogPath, "heal launchagent repaired exec=%s", execPath)
+		}
 	}
 }
 
@@ -129,10 +133,27 @@ func (s *ConfigService) CheckForUpdates(force bool) UpdateCheckResponse {
 func (s *ConfigService) DownloadLatestUpdate() updater.DownloadResult {
 	ctx, cancel := context.WithTimeout(context.Background(), updater.DefaultDownloadTimeout)
 	defer cancel()
+	var lastEmit time.Time
+	lastPct := -1
 	res, _ := s.ensureUpdater().DownloadLatest(ctx, func(p updater.DownloadProgress) {
-		if s.mainWin != nil && !s.mainWin.IsDestroyed() {
-			_ = updateDownloadProgressEvent.Emit(s.mainWin, p)
+		if s.mainWin == nil || s.mainWin.IsDestroyed() {
+			return
 		}
+		now := time.Now()
+		pct := -1
+		if p.TotalBytes > 0 {
+			pct = int(p.DownloadedBytes * 100 / p.TotalBytes)
+			if pct > 100 {
+				pct = 100
+			}
+		}
+		isFinal := p.TotalBytes > 0 && p.DownloadedBytes >= p.TotalBytes
+		if !isFinal && !lastEmit.IsZero() && now.Sub(lastEmit) < 200*time.Millisecond && (pct < 0 || pct == lastPct) {
+			return
+		}
+		lastEmit = now
+		lastPct = pct
+		_ = updateDownloadProgressEvent.Emit(s.mainWin, p)
 	})
 	return res
 }
@@ -158,22 +179,36 @@ func (s *ConfigService) RevealDownloadedUpdate(path string) error {
 }
 
 // SetAutoCheckUpdates persists the auto_check_updates toggle and registers or unregisters the macOS LaunchAgent.
+// When enabling, LaunchAgent registration succeeds before persisting true so disk/UI/launchd never diverge.
 func (s *ConfigService) SetAutoCheckUpdates(enabled bool) (bool, error) {
 	cfg, _, _ := cfgstore.Load(s.configPath)
-	cfg.AutoCheckUpdates = cfgstore.BoolPtr(enabled)
-	if err := cfgstore.Save(s.configPath, cfg); err != nil {
-		return !enabled, err
-	}
+	prev := cfg.AutoCheckUpdatesEnabled()
 	la := s.ensureLaunchAgent()
+	logPath := s.ensureUpdater().LogPath
 	if enabled {
 		execPath := resolveCurrentExecutablePath()
 		if execPath != "" {
 			if err := la.Register(execPath); err != nil {
-				return enabled, err
+				updater.Logf(logPath, "set-auto-check-updates(true) register failed: %v", err)
+				return prev, err
 			}
 		}
-	} else {
-		_ = la.Unregister(s.ensureUpdater().DownloadsDir)
+		cfg.AutoCheckUpdates = cfgstore.BoolPtr(true)
+		if err := cfgstore.Save(s.configPath, cfg); err != nil {
+			_ = la.Unregister(s.ensureUpdater().DownloadsDir)
+			updater.Logf(logPath, "set-auto-check-updates(true) save failed (rolled back launchagent): %v", err)
+			return prev, err
+		}
+		return true, nil
 	}
-	return enabled, nil
+
+	cfg.AutoCheckUpdates = cfgstore.BoolPtr(false)
+	if err := cfgstore.Save(s.configPath, cfg); err != nil {
+		updater.Logf(logPath, "set-auto-check-updates(false) save failed: %v", err)
+		return prev, err
+	}
+	if err := la.Unregister(s.ensureUpdater().DownloadsDir); err != nil {
+		updater.Logf(logPath, "set-auto-check-updates(false) unregister failed: %v", err)
+	}
+	return false, nil
 }

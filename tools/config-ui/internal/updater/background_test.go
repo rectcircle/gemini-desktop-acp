@@ -59,10 +59,14 @@ func TestLaunchAgentRegisterUnregisterAndSelfHeal(t *testing.T) {
 		"<string>Background</string>",
 		"<key>LowPriorityIO</key>",
 		"<string>--update-check</string>",
+		"updater.log",
 	} {
 		if !strings.Contains(plist, mustContain) {
 			t.Fatalf("plist missing %q", mustContain)
 		}
+	}
+	if strings.Contains(plist, "<string>/dev/null</string>") {
+		t.Fatalf("plist must redirect stdout/stderr to updater.log instead of /dev/null")
 	}
 
 	if err := la.Unregister(downloads); err != nil {
@@ -187,5 +191,24 @@ func TestBackgroundCheckBrewAndDMGDeduplication(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(brewDL, "GeminiACP-0.2.0-macos-arm64.dmg")); !os.IsNotExist(err) {
 		t.Fatalf("brew install must not pre-download DMG")
+	}
+
+	// 3. Verify state file permission (0600) and diagnostic updater.log output.
+	stInfo, err := os.Stat(mgr.StatePath)
+	if err != nil {
+		t.Fatalf("stat update-state.json: %v", err)
+	}
+	if perm := stInfo.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("update-state.json perm = %o, want 0600", perm)
+	}
+	logBytes, err := os.ReadFile(mgr.LogPath)
+	if err != nil {
+		t.Fatalf("expected updater.log written: %v", err)
+	}
+	logText := string(logBytes)
+	for _, want := range []string{"check ok", "download verified", "bg outcome=notified_dmg"} {
+		if !strings.Contains(logText, want) {
+			t.Fatalf("updater.log missing %q:\n%s", want, logText)
+		}
 	}
 }

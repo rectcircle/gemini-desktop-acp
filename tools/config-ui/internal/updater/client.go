@@ -73,6 +73,13 @@ type Client struct {
 	HTTPClient      *http.Client
 	DownloadClient  *http.Client
 	AllowHTTPForDev bool
+	LogFn           func(format string, args ...any)
+}
+
+func (c *Client) logf(format string, args ...any) {
+	if c != nil && c.LogFn != nil {
+		c.LogFn(format, args...)
+	}
 }
 
 func NewClient(currentVersion string) *Client {
@@ -265,6 +272,7 @@ func (c *Client) DownloadAndVerify(
 			return finalPath, cand.name, nil
 		}
 		_ = os.Remove(partPath)
+		c.logf("download candidate failed source=%s err=%v", cand.name, err)
 		errs = append(errs, fmt.Sprintf("%s: %v", cand.name, err))
 	}
 	return "", "", errors.New("all download sources failed: " + strings.Join(errs, "; "))
