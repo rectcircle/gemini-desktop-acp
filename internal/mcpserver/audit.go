@@ -1,0 +1,208 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	auditRetentionDays = 14
+	maxAuditTextLen    = 240
+)
+
+// AuditRecord is one NDJSON line recording a local MCP tool execution.
+type AuditRecord struct {
+	Timestamp  string `json:"ts"`
+	Tool       string `json:"tool"`
+	Path       string `json:"path,omitempty"`
+	Command    string `json:"command,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Pattern    string `json:"pattern,omitempty"`
+	Action     string `json:"action,omitempty"`
+	TaskID     string `json:"task_id,omitempty"`
+	Bytes      int    `json:"bytes,omitempty"`
+	Status     string `json:"status"` // "ok" or "error"
+	DurationMS int64  `json:"duration_ms"`
+	Summary    string `json:"summary,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// AuditLogger appends daily JSONL audit logs with 0600 permissions and automatic retention pruning.
+type AuditLogger struct {
+	mu           sync.Mutex
+	dir          string
+	retentionDay int
+	lastPruned   string
+	nowFn        func() time.Time
+}
+
+var (
+	defaultAuditOnce   sync.Once
+	defaultAuditLogger *AuditLogger
+)
+
+// DefaultAuditDir returns ~/.local/share/gemini-desktop-acp/audit (or GEMINI_DESKTOP_AUDIT_DIR).
+func DefaultAuditDir() string {
+	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AUDIT_DIR")); env != "" {
+		return expandPath(env)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(os.TempDir(), "gemini-desktop-acp-audit")
+	}
+	return filepath.Join(home, ".local", "share", "gemini-desktop-acp", "audit")
+}
+
+// DefaultAuditLogger returns the process-wide AuditLogger writing to DefaultAuditDir().
+func DefaultAuditLogger() *AuditLogger {
+	defaultAuditOnce.Do(func() {
+		defaultAuditLogger = NewAuditLogger(DefaultAuditDir())
+	})
+	return defaultAuditLogger
+}
+
+// NewAuditLogger creates an AuditLogger writing daily YYYY-MM-DD.jsonl files under dir.
+func NewAuditLogger(dir string) *AuditLogger {
+	return &AuditLogger{
+		dir:          dir,
+		retentionDay: auditRetentionDays,
+		nowFn:        time.Now,
+	}
+}
+
+func (l *AuditLogger) now() time.Time {
+	if l != nil && l.nowFn != nil {
+		return l.nowFn()
+	}
+	return time.Now()
+}
+
+// Record appends rec as one JSON line to today's audit log file. Errors are best-effort
+// and never disrupt MCP tool execution.
+func (l *AuditLogger) Record(rec AuditRecord) {
+	if l == nil || strings.TrimSpace(l.dir) == "" {
+		return
+	}
+	now := l.now()
+	if rec.Timestamp == "" {
+		rec.Timestamp = now.Format(time.RFC3339)
+	}
+	rec.Summary = truncateAuditText(rec.Summary, maxAuditTextLen)
+	rec.Error = truncateAuditText(rec.Error, maxAuditTextLen)
+
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	line = append(line, '\n')
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if err := os.MkdirAll(l.dir, 0o700); err != nil {
+		return
+	}
+	day := now.Format("2006-01-02")
+	logPath := filepath.Join(l.dir, day+".jsonl")
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(line)
+	_ = f.Close()
+
+	if l.lastPruned != day {
+		l.lastPruned = day
+		l.pruneOldLocked(now)
+	}
+}
+
+func (l *AuditLogger) pruneOldLocked(now time.Time) {
+	if l.retentionDay <= 0 {
+		return
+	}
+	cutoff := now.AddDate(0, 0, -l.retentionDay).Format("2006-01-02")
+	entries, err := os.ReadDir(l.dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		stem := strings.TrimSuffix(e.Name(), ".jsonl")
+		if len(stem) == 10 && stem < cutoff {
+			_ = os.Remove(filepath.Join(l.dir, e.Name()))
+		}
+	}
+}
+
+func truncateAuditText(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if s == "" || max <= 0 {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 && idx < max {
+		// Keep first line for concise summary, appending ellipsis if multiline.
+		rest := strings.TrimSpace(s[idx+1:])
+		if rest != "" {
+			s = strings.TrimSpace(s[:idx]) + " ..."
+		} else {
+			s = strings.TrimSpace(s[:idx])
+		}
+	}
+	r := []rune(s)
+	if len(r) > max {
+		return string(r[:max]) + "..."
+	}
+	return s
+}
+
+func extractResultText(res *mcp.CallToolResult) string {
+	if res == nil || len(res.Content) == 0 {
+		return ""
+	}
+	if tc, ok := res.Content[0].(*mcp.TextContent); ok && tc != nil {
+		return tc.Text
+	}
+	return ""
+}
+
+func auditedTool[In any](
+	logger *AuditLogger,
+	toolName string,
+	populate func(In, *AuditRecord),
+	fn func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, any, error),
+) func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, any, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
+		res, out, err := fn(ctx, req, in)
+		rec := AuditRecord{
+			Tool:       toolName,
+			Status:     "ok",
+			DurationMS: time.Since(start).Milliseconds(),
+		}
+		if populate != nil {
+			populate(in, &rec)
+		}
+		if err != nil {
+			rec.Status = "error"
+			rec.Error = err.Error()
+		} else if res != nil && res.IsError {
+			rec.Status = "error"
+			rec.Error = extractResultText(res)
+		} else {
+			rec.Summary = extractResultText(res)
+		}
+		logger.Record(rec)
+		return res, out, err
+	}
+}

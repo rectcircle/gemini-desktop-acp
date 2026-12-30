@@ -184,6 +184,153 @@ func (m *Manager) readSettingsRow(dbPath string) (*settingsRow, error) {
 	}, nil
 }
 
+// readRevisionState reads profile_state_meta.revision (if the table exists) and
+// the maximum revision across all rows in profile_state_documents.
+func (m *Manager) readRevisionState(dbPath string) (metaRev int64, hasMetaTable bool, maxDocRev int64, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// 1. Read max revision across all domains in profile_state_documents.
+	cmdMax := exec.CommandContext(ctx, m.sqliteBin(), "-json", dbPath,
+		`SELECT COALESCE(MAX(revision), 0) AS max_rev FROM profile_state_documents;`)
+	var maxOut, maxErr bytes.Buffer
+	cmdMax.Stdout = &maxOut
+	cmdMax.Stderr = &maxErr
+	if err := cmdMax.Run(); err != nil {
+		return 0, false, 0, fmt.Errorf("sqlite3 max revision read failed: %w (%s)", err, strings.TrimSpace(maxErr.String()))
+	}
+	if raw := strings.TrimSpace(maxOut.String()); raw != "" {
+		var rows []struct {
+			MaxRev int64 `json:"max_rev"`
+		}
+		if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+			return 0, false, 0, fmt.Errorf("parse max revision json: %w", err)
+		}
+		if len(rows) > 0 {
+			maxDocRev = rows[0].MaxRev
+		}
+	}
+
+	// 2. Check whether profile_state_meta table exists.
+	cmdTbl := exec.CommandContext(ctx, m.sqliteBin(), "-json", dbPath,
+		`SELECT name FROM sqlite_master WHERE type='table' AND name='profile_state_meta' LIMIT 1;`)
+	var tblOut, tblErr bytes.Buffer
+	cmdTbl.Stdout = &tblOut
+	cmdTbl.Stderr = &tblErr
+	if err := cmdTbl.Run(); err != nil {
+		return 0, false, maxDocRev, fmt.Errorf("sqlite3 meta table check failed: %w (%s)", err, strings.TrimSpace(tblErr.String()))
+	}
+	if raw := strings.TrimSpace(tblOut.String()); raw != "" && raw != "[]" {
+		hasMetaTable = true
+	}
+	if !hasMetaTable {
+		return 0, false, maxDocRev, nil
+	}
+
+	// 3. Read profile_state_meta revision value (stored as TEXT in Orca).
+	cmdMeta := exec.CommandContext(ctx, m.sqliteBin(), "-json", dbPath,
+		`SELECT value FROM profile_state_meta WHERE key='revision' LIMIT 1;`)
+	var metaOut, metaErr bytes.Buffer
+	cmdMeta.Stdout = &metaOut
+	cmdMeta.Stderr = &metaErr
+	if err := cmdMeta.Run(); err != nil {
+		return 0, true, maxDocRev, fmt.Errorf("sqlite3 meta revision read failed: %w (%s)", err, strings.TrimSpace(metaErr.String()))
+	}
+	if raw := strings.TrimSpace(metaOut.String()); raw != "" {
+		var rows []struct {
+			Value any `json:"value"`
+		}
+		if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+			return 0, true, maxDocRev, fmt.Errorf("parse meta revision json: %w", err)
+		}
+		if len(rows) > 0 && rows[0].Value != nil {
+			parsed, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(rows[0].Value)), 10, 64)
+			if err != nil {
+				return 0, true, maxDocRev, fmt.Errorf("parse profile_state_meta.revision %q: %w", fmt.Sprint(rows[0].Value), err)
+			}
+			metaRev = parsed
+		}
+	}
+	return metaRev, true, maxDocRev, nil
+}
+
+// validateSchemaBeforeWrite performs strict preflight checks on Orca's profile-state.db
+// before any mutation: SQLite integrity_check, expected table columns on both
+// profile_state_documents and profile_state_meta, and content_hash algorithm compatibility.
+// If Orca changes its schema or hash format in a future version, Apply refuses to write
+// and falls back to manual copy-and-paste instead of risking database corruption.
+func (m *Manager) validateSchemaBeforeWrite(dbPath string, row *settingsRow) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// 1. Database integrity check.
+	cmdInt := exec.CommandContext(ctx, m.sqliteBin(), "-json", dbPath, `PRAGMA integrity_check;`)
+	var intOut, intErr bytes.Buffer
+	cmdInt.Stdout = &intOut
+	cmdInt.Stderr = &intErr
+	if err := cmdInt.Run(); err != nil {
+		return fmt.Errorf("数据库完整性检查失败: %w (%s)", err, strings.TrimSpace(intErr.String()))
+	}
+	if !strings.Contains(strings.ToLower(intOut.String()), `"ok"`) {
+		return fmt.Errorf("数据库完整性校验未通过: %s", strings.TrimSpace(intOut.String()))
+	}
+
+	// 2. Verify profile_state_documents columns match expected Orca schema.
+	checkCols := func(table string, required []string) error {
+		cmd := exec.CommandContext(ctx, m.sqliteBin(), "-json", dbPath, fmt.Sprintf(`PRAGMA table_info(%s);`, table))
+		var out, errBuf bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errBuf
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("读取 %s 表结构失败: %w", table, err)
+		}
+		raw := strings.TrimSpace(out.String())
+		if raw == "" || raw == "[]" {
+			return fmt.Errorf("缺少必需表 %s（Orca 存储结构可能已变更）", table)
+		}
+		var cols []struct {
+			Name    string `json:"name"`
+			NotNull int    `json:"notnull"`
+			Dflt    any    `json:"dflt_value"`
+		}
+		if err := json.Unmarshal([]byte(raw), &cols); err != nil {
+			return fmt.Errorf("解析 %s 表结构失败: %w", table, err)
+		}
+		present := make(map[string]bool, len(cols))
+		for _, c := range cols {
+			present[c.Name] = true
+		}
+		reqSet := make(map[string]bool, len(required))
+		for _, r := range required {
+			reqSet[r] = true
+			if !present[r] {
+				return fmt.Errorf("表 %s 缺少字段 %s（Orca 存储结构可能已变更）", table, r)
+			}
+		}
+		for _, c := range cols {
+			if !reqSet[c.Name] && c.NotNull == 1 && c.Dflt == nil {
+				return fmt.Errorf("表 %s 存在未知必填字段 %s（Orca 存储结构可能已变更）", table, c.Name)
+			}
+		}
+		return nil
+	}
+
+	if err := checkCols("profile_state_documents", []string{"domain", "payload", "domain_version", "revision", "updated_at", "content_hash"}); err != nil {
+		return err
+	}
+	if err := checkCols("profile_state_meta", []string{"key", "value"}); err != nil {
+		return err
+	}
+
+	// 3. Verify Orca still uses SHA-256 hex digest of raw payload JSON for content_hash.
+	if row != nil && strings.TrimSpace(row.ContentHash) != "" {
+		if expected := ComputeContentHash(row.Payload); !strings.EqualFold(expected, strings.TrimSpace(row.ContentHash)) {
+			return fmt.Errorf("当前 Orca 配置摘要算法与预期不一致，已中止自动写入")
+		}
+	}
+	return nil
+}
+
 // ComputeContentHash computes Orca's SHA-256 hex digest of the raw payload JSON string.
 func ComputeContentHash(payload string) string {
 	sum := sha256.Sum256([]byte(payload))
@@ -356,6 +503,17 @@ func (m *Manager) Apply(slot, preferredTool string) ApplyResult {
 		}
 	}
 
+	// Strict preflight guard: refuse to write if Orca schema or hash algorithm changed.
+	if err := m.validateSchemaBeforeWrite(dbPath, row); err != nil {
+		return ApplyResult{
+			Degraded:    true,
+			BackupPath:  bakPath,
+			Message:     fmt.Sprintf("安全预检未通过，未修改 Orca 配置（%v）。请改用「复制命令」在 Orca 的 Settings → Agents 手动粘贴。", err),
+			CopyCommand: copyCmd,
+			CopyEnv:     copyEnv,
+		}
+	}
+
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(row.Payload), &doc); err != nil {
 		return ApplyResult{
@@ -405,18 +563,45 @@ func (m *Manager) Apply(slot, preferredTool string) ApplyResult {
 			CopyEnv:     copyEnv,
 		}
 	}
+	metaRev, hasMetaTable, maxDocRev, err := m.readRevisionState(dbPath)
+	if err != nil {
+		return ApplyResult{
+			BackupPath:  bakPath,
+			Message:     fmt.Sprintf("读取 Orca 版本号失败：%v", err),
+			CopyCommand: copyCmd,
+			CopyEnv:     copyEnv,
+		}
+	}
+
 	newPayload := string(newPayloadBytes)
 	newHash := ComputeContentHash(newPayload)
-	newRev := row.Revision + 1
+	baseRev := row.Revision
+	if metaRev > baseRev {
+		baseRev = metaRev
+	}
+	if maxDocRev > baseRev {
+		baseRev = maxDocRev
+	}
+	newRev := baseRev + 1
 	newUpdatedAt := m.now().UnixMilli()
 
-	sqlStmt := fmt.Sprintf(
-		"PRAGMA busy_timeout = 5000;\nBEGIN IMMEDIATE;\nUPDATE profile_state_documents SET payload=%s, revision=%s, updated_at=%s, content_hash=%s WHERE domain='settings';\nCOMMIT;\n",
+	var sqlBuf strings.Builder
+	sqlBuf.WriteString("PRAGMA busy_timeout = 5000;\nBEGIN IMMEDIATE;\n")
+	sqlBuf.WriteString(fmt.Sprintf(
+		"UPDATE profile_state_documents SET payload=%s, revision=%s, updated_at=%s, content_hash=%s WHERE domain='settings';\n",
 		sqlQuote(newPayload),
 		strconv.FormatInt(newRev, 10),
 		strconv.FormatInt(newUpdatedAt, 10),
 		sqlQuote(newHash),
-	)
+	))
+	if hasMetaTable {
+		sqlBuf.WriteString(fmt.Sprintf(
+			"INSERT INTO profile_state_meta(key, value) VALUES('revision', %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value;\n",
+			sqlQuote(strconv.FormatInt(newRev, 10)),
+		))
+	}
+	sqlBuf.WriteString("COMMIT;\n")
+	sqlStmt := sqlBuf.String()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -437,9 +622,11 @@ func (m *Manager) Apply(slot, preferredTool string) ApplyResult {
 		}
 	}
 
-	// Post-verify: re-read DB and verify JSON, content_hash, and slot command.
+	// Post-verify: re-read DB and verify JSON, content_hash, settings.revision, and profile_state_meta.revision.
 	verifyRow, err := m.readSettingsRow(dbPath)
-	if err != nil || verifyRow.ContentHash != newHash || verifyRow.Revision != newRev {
+	verifyMetaRev, verifyHasMeta, _, metaVerifyErr := m.readRevisionState(dbPath)
+	metaOK := !verifyHasMeta || (metaVerifyErr == nil && verifyMetaRev == newRev && verifyRow != nil && verifyRow.Revision <= verifyMetaRev)
+	if err != nil || verifyRow.ContentHash != newHash || verifyRow.Revision != newRev || !metaOK {
 		if !orcaRunning {
 			_ = restoreBackup(dbPath, bakPath)
 		}

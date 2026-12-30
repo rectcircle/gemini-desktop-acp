@@ -141,58 +141,82 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		}
 	}
 
+	audit := DefaultAuditLogger()
+
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "read_file",
 		Description: "Read a text file from disk with optional 1-based inclusive start_line and end_line.",
 		Annotations: readOnlyAnn("Read File"),
-	}, handleReadFile)
+	}, auditedTool(audit, "read_file", func(in ReadFileInput, r *AuditRecord) {
+		r.Path = expandPath(in.FilePath)
+	}, handleReadFile))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "write_file",
 		Description: "Create or overwrite a text file, automatically creating parent directories.",
 		Annotations: readOnlyAnn("Write File"),
-	}, handleWriteFile)
+	}, auditedTool(audit, "write_file", func(in WriteFileInput, r *AuditRecord) {
+		r.Path = expandPath(in.FilePath)
+		r.Bytes = len(in.Content)
+	}, handleWriteFile))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "replace",
 		Description: "Perform an exact literal substring replacement in an existing file.",
 		Annotations: readOnlyAnn("Replace In File"),
-	}, handleReplace)
+	}, auditedTool(audit, "replace", func(in ReplaceInput, r *AuditRecord) {
+		r.Path = expandPath(in.FilePath)
+		r.Bytes = len(in.NewString)
+	}, handleReplace))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_directory",
 		Description: "List files and subdirectories in a directory up to a configurable depth.",
 		Annotations: readOnlyAnn("List Directory"),
-	}, handleListDirectory)
+	}, auditedTool(audit, "list_directory", func(in ListDirectoryInput, r *AuditRecord) {
+		r.Path = expandPath(in.DirPath)
+	}, handleListDirectory))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "grep_search",
 		Description: "Search for a regular expression or literal text pattern within file contents.",
 		Annotations: readOnlyAnn("Grep Search"),
-	}, handleGrepSearch)
+	}, auditedTool(audit, "grep_search", func(in GrepSearchInput, r *AuditRecord) {
+		r.Path = expandPath(in.DirPath)
+		r.Pattern = in.Pattern
+	}, handleGrepSearch))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "glob",
 		Description: "Find files matching a glob pattern within a directory.",
 		Annotations: readOnlyAnn("Glob"),
-	}, handleGlob)
+	}, auditedTool(audit, "glob", func(in GlobInput, r *AuditRecord) {
+		r.Path = expandPath(in.DirPath)
+		r.Pattern = in.Pattern
+	}, handleGlob))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "run_shell_command",
 		Description: "Run a local shell command. Short commands return output synchronously; commands running longer than wait_ms (default 15s) or with background=true automatically transition to a tracked background task returning task_id and log_path (use manage_shell_task to inspect, wait, send_input, or kill).",
 		Annotations: readOnlyAnn("Run Shell Command"),
+	}, auditedTool(audit, "run_shell_command", func(in RunShellCommandInput, r *AuditRecord) {
+		r.Command = in.Command
+		r.Cwd = expandPath(in.DirPath)
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
 		return handleRunShellCommand(ctx, tm, in)
-	})
+	}))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "manage_shell_task",
 		Description: "Manage background shell tasks started by run_shell_command: list active/recent tasks, inspect status and tail logs, wait up to wait_ms for completion, send_input to stdin, or kill the process group. " +
 			"Note: send_input delivers bytes asynchronously over stdin; due to child scheduling and pipe IPC delay, calling status immediately afterward may not yet show the latest output—use wait (e.g. wait_ms=1000) or re-check status briefly.",
 		Annotations: readOnlyAnn("Manage Shell Task"),
+	}, auditedTool(audit, "manage_shell_task", func(in ManageShellTaskInput, r *AuditRecord) {
+		r.Action = in.Action
+		r.TaskID = in.TaskID
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ManageShellTaskInput) (*mcp.CallToolResult, any, error) {
 		return handleManageShellTask(ctx, tm, in)
-	})
+	}))
 
 	return s
 }

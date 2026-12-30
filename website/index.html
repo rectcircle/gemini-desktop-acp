@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gemini ACP — 让 Orca 直接驱动你的 macOS 桌面端 Gemini</title>
+  <title>Gemini ACP — Antigravity 用完，Gemini 继续。</title>
   <meta name="description" content="本地桥接 macOS Gemini 桌面端，提供免审批本地 MCP 工具、人工接管自动暂停与后台长任务管理。配置完成即可完全退出，不驻留后台。" />
   <link rel="icon" type="image/png" href="assets/app-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -18,10 +18,15 @@
         <span data-i18n="brand">Gemini ACP</span>
       </a>
       <nav class="nav">
-        <a href="#flow" data-i18n="navFlow">工作原理</a>
-        <a href="#steps" data-i18n="navSteps">使用步骤</a>
-        <a href="#features" data-i18n="navFeatures">核心特性</a>
-        <a href="#faq" data-i18n="navFaq">常见问题</a>
+        <a class="nav-link" href="#flow" data-i18n="navFlow">场景演示</a>
+        <a class="nav-link" href="#steps" data-i18n="navSteps">使用步骤</a>
+        <a class="nav-link" href="#features" data-i18n="navFeatures">核心特性</a>
+        <a class="nav-link nav-keep" href="#download" data-i18n="navDownload">下载</a>
+        <a class="nav-link" href="#faq" data-i18n="navFaq">常见问题</a>
+        <a class="nav-github" href="https://github.com/rectcircle/gemini-desktop-acp" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+          <span class="nav-github-text">GitHub</span>
+        </a>
         <button class="lang-btn" id="langToggle" type="button">EN</button>
       </nav>
     </div>
@@ -31,120 +36,294 @@
     <section class="hero container" id="flow">
       <div class="hero-copy">
         <div class="eyebrow" data-i18n="heroEyebrow">macOS · Apple Silicon · 配置完即可退出</div>
-        <h1 data-i18n="heroTitle">让 Orca 直接驱动你的 macOS 桌面端 Gemini</h1>
-        <p class="hero-sub" data-i18n="heroSub">本地桥接、免审批本地 MCP 工具与人工操作自动暂停让权——四步完成配置，日常按需拉起零后台常驻。</p>
+        <h1 data-i18n="heroTitle">Antigravity 用完，Gemini 继续。</h1>
+        <p class="hero-sub" data-i18n="heroSub">通过 Orca 等支持 ACP 协议的多 Agent 平台直接驱动 macOS 桌面端 Gemini，在一个工作台无缝续用你的 Gemini 额度。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" id="downloadDmg" href="https://github.com/rectcircle/gemini-desktop-acp/releases" data-i18n="downloadBtn">下载 macOS 安装包 (DMG)</a>
-          <a class="btn btn-secondary" href="https://github.com/rectcircle/gemini-desktop-acp" data-i18n="githubBtn">查看源码与文档</a>
+          <a class="btn btn-primary" href="#download" data-i18n="heroDownloadCta">下载与安装</a>
+          <a class="btn btn-secondary" href="#steps" data-i18n="heroGuideCta">查看 4 步配置</a>
         </div>
         <p class="hero-meta" data-i18n="heroMeta">macOS 15+ · 简体中文 / English · 免费开源</p>
       </div>
 
-      <!-- Interactive Architecture Flow Stage -->
-      <div class="stage-card" id="flowStage" data-phase="0" aria-label="Architecture data flow diagram">
-        <div class="stage-grid-bg" aria-hidden="true"></div>
+      <!-- Multi-Layer Sliding Stack Stage (Strict Z-Order + Symmetric Return) -->
+      <div class="sim-stage" id="simStage" data-step="0" data-ret="0" aria-label="Multi-layer macOS window stack simulation">
+        <div class="sim-desktop-bg" aria-hidden="true"></div>
 
-        <div class="flow-diagram">
-          <!-- SVG Animated Rails & Packets -->
-          <svg class="flow-svg" viewBox="0 0 920 210" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="railGradFwd" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.25"/>
-                <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.95"/>
-                <stop offset="100%" stop-color="#2563EB" stop-opacity="0.35"/>
-              </linearGradient>
-              <linearGradient id="railGradRet" x1="100%" y1="0%" x2="0%" y2="0%">
-                <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.25"/>
-                <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.95"/>
-                <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.35"/>
-              </linearGradient>
-              <filter id="glowBlue" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="4" result="blur"/>
-                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-              </filter>
-            </defs>
+        <!-- Multi-Layer Sliding Stack Viewport (proportionally scaled on narrow screens) -->
+        <div class="stack-scaler" id="stackScaler">
+        <div class="stack-vp" id="stackVp">
 
-            <!-- Forward top rails: Orca -> Gemini ACP -> Gemini.app -->
-            <path class="rail rail-fwd-1" d="M 218 82 C 268 58, 312 58, 362 82" />
-            <path class="rail rail-fwd-2" d="M 558 82 C 608 58, 652 58, 702 82" />
+          <!-- L3 (BACKGROUND, z:20): macOS Gemini.app -->
+          <div class="stack-layer layer-gemini" id="layerGemini" data-jump="2">
+            <div class="z-chip" data-i18n="chipL3">L3 · 后台底层</div>
+            <div class="mac-win" id="winGemini">
+              <div class="mac-titlebar">
+                <div class="mac-lights lights-bg" aria-hidden="true">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+                <div class="mac-title mac-title-gemini">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                  <span>Gemini</span>
+                </div>
+                <div class="mac-title-action">
+                  <span class="win-layer-badge badge-bg" id="geminiBgTag" data-i18n="geminiBgTag">始终后台 · 零抢焦点</span>
+                </div>
+              </div>
 
-            <!-- Return bottom rails: Gemini.app -> Gemini ACP -> Orca -->
-            <path class="rail rail-ret-2" d="M 702 128 C 652 152, 608 152, 558 128" />
-            <path class="rail rail-ret-1" d="M 362 128 C 312 152, 268 152, 218 128" />
+              <div class="gemini-body">
+                <!-- Automation Overlay Mask -->
+                <div class="gemini-ax-overlay" id="geminiAxOverlay">
+                  <div class="ax-overlay-bar">
+                    <span class="ax-overlay-dot"></span>
+                    <span class="ax-overlay-title" data-i18n="overlayTitle">自动化执行中 · 如需操作请先暂停</span>
+                    <span class="ax-overlay-yield" data-i18n="overlayYield">暂停接管</span>
+                  </div>
+                </div>
 
-            <!-- Animated packets -->
-            <circle class="packet packet-fwd-1" r="4.5" filter="url(#glowBlue)">
-              <animateMotion dur="1.8s" repeatCount="indefinite" path="M 218 82 C 268 58, 312 58, 362 82" />
-            </circle>
-            <circle class="packet packet-fwd-2" r="4.5" filter="url(#glowBlue)">
-              <animateMotion dur="1.8s" begin="0.45s" repeatCount="indefinite" path="M 558 82 C 608 58, 652 58, 702 82" />
-            </circle>
-            <circle class="packet packet-ret-2" r="4.5" filter="url(#glowBlue)">
-              <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 702 128 C 652 152, 608 152, 558 128" />
-            </circle>
-            <circle class="packet packet-ret-1" r="4.5" filter="url(#glowBlue)">
-              <animateMotion dur="1.8s" begin="1.35s" repeatCount="indefinite" path="M 362 128 C 312 152, 268 152, 218 128" />
-            </circle>
-          </svg>
+                <div class="gemini-messages" id="geminiMessages">
+                  <div class="gemini-idle" id="geminiIdle">
+                    <div class="gemini-star-idle" aria-hidden="true">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                    </div>
+                    <div class="gemini-idle-text" data-i18n="geminiIdleText">macOS 原生桌面端在后台待命</div>
+                  </div>
 
-          <!-- Node 1: Orca -->
-          <div class="flow-node node-orca">
-            <div class="node-icon node-icon-orca" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <div class="g-bubble g-user" id="geminiUserMsg">
+                    <span data-i18n="demoPrompt">检查当前项目的单元测试并汇总结果</span>
+                  </div>
+
+                  <div class="g-reply-wrap" id="geminiReplyWrap">
+                    <div class="g-tool-card" id="geminiToolCard">
+                      <div class="g-tool-left">
+                        <span class="g-tool-dot"></span>
+                        <span class="g-tool-name">local_mcp · <code>go test ./...</code></span>
+                      </div>
+                      <span class="g-tool-badge" id="geminiToolBadge" data-i18n="toolZeroPrompt">免审批</span>
+                    </div>
+
+                    <div class="g-answer" id="geminiAnswer">
+                      <span class="g-star-spin" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                      </span>
+                      <span class="g-answer-text" id="geminiAnswerText" data-i18n="demoReplySummary">全部 13 个测试包通过，零失败，核心桥接与配置模块状态正常。</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Gemini Input Bar with Accessibility (AX) Focus Highlight -->
+                <div class="gemini-composer">
+                  <div class="gemini-input-wrap" id="geminiInputWrap">
+                    <span class="ax-tag ax-tag-input">AXTextArea · setValue</span>
+                    <span class="gemini-input-placeholder" id="geminiPlaceholder" data-i18n="geminiInputHint">Ask Gemini...</span>
+                    <span class="gemini-input-filled" id="geminiFilledText" data-i18n="demoPrompt">检查当前项目的单元测试并汇总结果</span>
+                  </div>
+                  <div class="gemini-send-wrap" id="geminiSendWrap" aria-hidden="true">
+                    <span class="ax-tag ax-tag-btn">AXPress</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="node-title">Orca</div>
-            <div class="node-sub" data-i18n="nodeOrcaSub">客户端发起任务</div>
-            <span class="node-dir dir-out" data-i18n="dirPrompt">指令派发</span>
           </div>
 
-          <!-- Node 2: Gemini ACP Bridge (Center) -->
-          <div class="flow-node node-bridge">
-            <div class="bridge-pulse" aria-hidden="true"></div>
-            <img class="node-app-icon" src="assets/app-icon.png" alt="Gemini ACP" width="48" height="48" />
-            <div class="node-title">Gemini ACP</div>
-            <div class="node-sub" data-i18n="nodeBridgeSub">本地协议桥接与调度</div>
-            <span class="node-dir dir-mid" data-i18n="dirBridge">双向流式回传</span>
-          </div>
-
-          <!-- Node 3: macOS Gemini Desktop -->
-          <div class="flow-node node-gemini">
-            <div class="node-icon node-icon-gemini" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+          <!-- L4 (DEEPEST LAYER, z:10): Local MCP slides out from behind Gemini during tool call -->
+          <div class="stack-layer layer-mcp" id="layerMcp" data-jump="3">
+            <div class="z-chip" data-i18n="chipL4">L4 · 本地工具</div>
+            <div class="mcp-unit" id="mcpNode">
+              <div class="mcp-wire" id="mcpWire" aria-hidden="true"><span class="mcp-wire-beam"></span></div>
+              <div class="mcp-head">
+                <span class="mcp-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                </span>
+                <div class="mcp-titles">
+                  <div class="mcp-name">Local MCP</div>
+                  <div class="mcp-addr">127.0.0.1 · <span data-i18n="toolZeroPrompt">免审批</span></div>
+                </div>
+              </div>
+              <div class="mcp-desc" data-i18n="mcpDesc">绕过沙盒限制，本地读写与命令执行免弹窗。</div>
+              <div class="mcp-cmd">
+                <span class="mcp-led"></span>
+                <code>go test ./...</code>
+                <span class="mcp-res" id="mcpResTag">13/13 PASS</span>
+              </div>
             </div>
-            <div class="node-title">Gemini.app</div>
-            <div class="node-sub" data-i18n="nodeGeminiSub">macOS 原生桌面端</div>
-            <span class="node-dir dir-in" data-i18n="dirReply">后台执行与回复</span>
           </div>
+
+          <!-- L2 (BRIDGE ADAPTER ICON, z:30 — NOT a window): Gemini ACP -->
+          <div class="stack-layer layer-acp" id="layerAcp" data-jump="1">
+            <div class="z-chip" data-i18n="chipL2">L2 · 协议适配器</div>
+            <div class="adapter-unit" id="bridgeCore">
+              <div class="adapter-pins pins-left" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="adapter-pins pins-right" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="adapter-orbit" aria-hidden="true"></div>
+              <div class="adapter-badge">
+                <img src="assets/app-icon.png" alt="Gemini ACP Adapter" width="42" height="42" />
+              </div>
+              <div class="adapter-title">Gemini ACP</div>
+              <div class="adapter-state" id="bridgeStateText" data-i18n="bridgeIdle">按需拉起</div>
+              <div class="adapter-dir" id="bridgeDirBar" aria-hidden="true">
+                <span class="dir-beam"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- L1 (TOP / ALWAYS FOREGROUND, z:40): Simulated Orca Client -->
+          <div class="stack-layer layer-orca" id="layerOrca" data-jump="0">
+            <div class="z-chip" data-i18n="chipL1">L1 · 前台顶层</div>
+            <div class="mac-win" id="winOrca">
+              <div class="mac-titlebar">
+                <div class="mac-lights" aria-hidden="true">
+                  <span class="light-red"></span>
+                  <span class="light-yellow"></span>
+                  <span class="light-green"></span>
+                </div>
+                <div class="mac-title">
+                  <span>Orca</span>
+                  <span class="fg-dot-label" data-i18n="orcaFgTag">前台焦点</span>
+                </div>
+                <div class="mac-title-action">
+                  <span class="orca-new-btn" id="orcaNewBtn">
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>
+                    <span data-i18n="orcaNewChat">新建会话</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="orca-body">
+                <aside class="orca-sidebar" aria-hidden="true">
+                  <div class="orca-side-label" data-i18n="orcaChats">会话</div>
+                  <div class="orca-session-item session-gemini" id="orcaGeminiSession">
+                    <span class="session-dot"></span>
+                    <div class="session-meta">
+                      <div class="session-name">Gemini</div>
+                      <div class="session-time" data-i18n="orcaJustNow">刚刚</div>
+                    </div>
+                  </div>
+                  <div class="orca-session-item session-old">
+                    <span class="session-dot muted"></span>
+                    <div class="session-meta">
+                      <div class="session-name">web-ui</div>
+                      <div class="session-time">14:20</div>
+                    </div>
+                  </div>
+                </aside>
+
+                <div class="orca-main">
+                  <div class="orca-chat-header">
+                    <div class="agent-picker-wrap">
+                      <div class="agent-pill" id="orcaAgentPill">
+                        <span class="agent-pill-dot"></span>
+                        <span class="agent-pill-text" id="orcaAgentLabel" data-i18n="orcaPickAgent">选择 Agent</span>
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 4.5 6 7.5 9 4.5"/></svg>
+                      </div>
+                      <div class="agent-menu" id="orcaAgentMenu">
+                        <div class="agent-menu-item">
+                          <span class="menu-bullet"></span>
+                          <span>Claude</span>
+                        </div>
+                        <div class="agent-menu-item">
+                          <span class="menu-bullet"></span>
+                          <span>Codex</span>
+                        </div>
+                        <div class="agent-menu-item item-gemini" id="orcaMenuGemini">
+                          <span class="menu-bullet gemini"></span>
+                          <span>Gemini</span>
+                          <span class="menu-tag">ACP</span>
+                        </div>
+                      </div>
+                    </div>
+                    <span class="orca-conn-badge" id="orcaConnBadge" data-i18n="orcaConnected">已连接</span>
+                  </div>
+
+                  <div class="orca-messages" id="orcaMessages">
+                    <div class="orca-empty" id="orcaEmpty">
+                      <div class="orca-empty-title" id="orcaEmptyText" data-i18n="orcaEmptyHint">点击新建会话并选择 Gemini</div>
+                    </div>
+
+                    <div class="msg-bubble msg-user" id="orcaUserMsg">
+                      <span id="orcaUserMsgText" data-i18n="demoPrompt">检查当前项目的单元测试并汇总结果</span>
+                    </div>
+
+                    <div class="msg-status-row" id="orcaWaitingRow">
+                      <span class="spin-ring" aria-hidden="true"></span>
+                      <span id="orcaWaitingText" data-i18n="orcaWaiting">Gemini 正在后台执行，前台不受打扰...</span>
+                    </div>
+
+                    <div class="msg-bubble msg-assistant" id="orcaReplyMsg">
+                      <div class="reply-head">
+                        <span class="reply-avatar" aria-hidden="true">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                        </span>
+                        <span>Gemini</span>
+                        <span class="reply-check" data-i18n="replySynced">已回传</span>
+                      </div>
+                      <div class="reply-code"><code>go test ./...</code><span class="pass-tag">13/13 PASS</span></div>
+                      <div class="reply-text" data-i18n="demoReplySummary">全部 13 个测试包通过，零失败，核心桥接与配置模块状态正常。</div>
+                    </div>
+                  </div>
+
+                  <div class="orca-composer">
+                    <div class="composer-input" id="orcaInputBox">
+                      <span class="composer-placeholder" id="orcaPlaceholder" data-i18n="orcaPlaceholder">给 Gemini 发送消息...</span>
+                      <span class="composer-typed" id="orcaTypedText"></span>
+                      <span class="typing-caret" id="orcaCaret" aria-hidden="true"></span>
+                    </div>
+                    <div class="composer-send" id="orcaSendBtn" aria-hidden="true">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Realistic macOS Mouse Cursor inside Orca Window -->
+              <div class="sim-cursor" id="simCursor" aria-hidden="true">
+                <div class="cursor-ripple" id="cursorRipple"></div>
+                <svg width="20" height="24" viewBox="0 0 18 22" fill="none">
+                  <path d="M1.5 1.5L1.5 17.5L5.8 13.4L8.9 20.2L11.6 18.9L8.5 12.2L14.8 12.2L1.5 1.5Z" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+        </div>
         </div>
 
-        <!-- Core Capability Pills Mounted on the Bridge -->
-        <div class="cap-strip">
-          <button type="button" class="cap-pill active" data-step="0">
-            <span class="cap-dot"></span>
-            <span class="cap-name" data-i18n="cap1Name">本地桥接直连</span>
-            <span class="cap-desc" data-i18n="cap1Desc">零抢焦点调度 · 完整流式回包</span>
+        <!-- Interactive 5-Step Storyline Bar -->
+        <div class="sim-controls">
+          <button type="button" class="play-btn" id="simPlayBtn" aria-label="Pause or play simulation">
+            <svg class="icon-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="1.5" width="2.8" height="9" rx="0.8"/><rect x="7.2" y="1.5" width="2.8" height="9" rx="0.8"/></svg>
+            <svg class="icon-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><polygon points="2.5,1.5 10.5,6 2.5,10.5"/></svg>
           </button>
-          <button type="button" class="cap-pill" data-step="1">
-            <span class="cap-dot"></span>
-            <span class="cap-name" data-i18n="cap2Name">免审批本地 MCP</span>
-            <span class="cap-desc" data-i18n="cap2Desc">127.0.0.1 本地工具 · 绕开沙盒免弹窗</span>
-          </button>
-          <button type="button" class="cap-pill" data-step="2">
-            <span class="cap-dot"></span>
-            <span class="cap-name" data-i18n="cap3Name">人工接管自动暂停</span>
-            <span class="cap-desc" data-i18n="cap3Desc">键鼠活动即时让权 · 浮条提示平滑恢复</span>
-          </button>
-          <button type="button" class="cap-pill" data-step="3">
-            <span class="cap-dot"></span>
-            <span class="cap-name" data-i18n="cap4Name">后台长任务管理</span>
-            <span class="cap-desc" data-i18n="cap4Desc">超时自动转后台落盘 · 支持交互与终止</span>
-          </button>
-        </div>
 
-        <!-- Live Narrative Bar -->
-        <div class="stage-status">
-          <span class="status-badge" id="phaseTag" data-i18n="phase0Tag">01 / 指令派发</span>
-          <span class="status-text" id="phaseDesc" data-i18n="phase0Desc">Orca 通过本地桥接将任务派发至 macOS Gemini 桌面端，默认零抢焦点，不打断当前工作。</span>
+          <div class="timeline-steps" role="tablist">
+            <button type="button" class="t-step active" data-step="0">
+              <span class="t-num">01</span>
+              <span class="t-label" data-i18n="step0Label">Orca 发起对话</span>
+              <span class="t-bar"><span class="t-fill"></span></span>
+            </button>
+            <button type="button" class="t-step" data-step="1">
+              <span class="t-num">02</span>
+              <span class="t-label" data-i18n="step1Label">ACP 协议桥接</span>
+              <span class="t-bar"><span class="t-fill"></span></span>
+            </button>
+            <button type="button" class="t-step" data-step="2">
+              <span class="t-num">03</span>
+              <span class="t-label" data-i18n="step2Label">后台无障碍与遮罩</span>
+              <span class="t-bar"><span class="t-fill"></span></span>
+            </button>
+            <button type="button" class="t-step" data-step="3">
+              <span class="t-num">04</span>
+              <span class="t-label" data-i18n="step3Label">调用 Local MCP</span>
+              <span class="t-bar"><span class="t-fill"></span></span>
+            </button>
+            <button type="button" class="t-step" data-step="4">
+              <span class="t-num">05</span>
+              <span class="t-label" data-i18n="step4Label">执行完成</span>
+              <span class="t-bar"><span class="t-fill"></span></span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -154,46 +333,537 @@
         <h2 data-i18n="stepsTitle">四步完成配置，用完即走</h2>
         <p class="section-sub" data-i18n="stepsSub">全程图形界面引导，无需手动编辑配置文件。</p>
       </div>
-      <ol class="steps-grid">
-        <li class="card">
-          <span class="step-num">1</span>
-          <h3 data-i18n="step1Title">授予一次辅助功能权限</h3>
-          <p data-i18n="step1Desc">按向导打开系统设置，允许助手组件在后台代为收发对话。</p>
-        </li>
-        <li class="card">
-          <span class="step-num">2</span>
-          <h3 data-i18n="step2Title">确认 Gemini 桌面端已登录</h3>
-          <p data-i18n="step2Desc">自动检测本机 Gemini 桌面端状态，未启动时支持一键打开。</p>
-        </li>
-        <li class="card">
-          <span class="step-num">3</span>
-          <h3 data-i18n="step3Title">按需启用内置本地工具</h3>
-          <p data-i18n="step3Desc">确认风险提示后一键开启，读写代码与执行命令不再反复弹目录授权。</p>
-        </li>
-        <li class="card">
-          <span class="step-num">4</span>
-          <h3 data-i18n="step4Title">一键接入 Orca 并退出</h3>
-          <p data-i18n="step4Desc">接入完成并在内置聊天测试通过后，即可完全退出配置工具。</p>
-        </li>
-      </ol>
+
+      <!-- Real Config UI Split-Pane Wizard Animation -->
+      <div class="wiz-window" id="wizWindow" data-wstep="0" aria-label="Interactive setup wizard preview">
+        <div class="wiz-titlebar">
+          <div class="mac-lights" aria-hidden="true">
+            <span class="light-red"></span>
+            <span class="light-yellow"></span>
+            <span class="light-green"></span>
+          </div>
+          <div class="wiz-title">
+            <img src="assets/app-icon.png" alt="" width="16" height="16" />
+            <span>Gemini ACP</span>
+          </div>
+          <div class="wiz-title-right">
+            <span class="wiz-progress-pill" id="wizProgressText">0 / 4</span>
+            <button type="button" class="mini-play-btn" id="wizPlayBtn" aria-label="Play or replay setup wizard">
+              <svg class="icon-pause" width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="1.5" width="2.8" height="9" rx="0.8"/><rect x="7.2" y="1.5" width="2.8" height="9" rx="0.8"/></svg>
+              <svg class="icon-play" width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><polygon points="2.5,1.5 10.5,6 2.5,10.5"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="wiz-split">
+          <!-- Left: Real 4-Step Vertical Wizard List -->
+          <div class="wiz-left">
+            <div class="wiz-list" id="wizList">
+              <div class="wiz-row" data-wstep="0">
+                <div class="wiz-rail">
+                  <span class="wiz-dot" aria-hidden="true">
+                    <span class="wiz-num">1</span>
+                    <svg class="wiz-check" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.8 11.8 12.8 4.8"/></svg>
+                  </span>
+                  <span class="wiz-line" aria-hidden="true"></span>
+                </div>
+                <div class="wiz-card">
+                  <div class="wiz-head">
+                    <span class="wiz-name" data-i18n="wiz1Title">授予辅助功能权限</span>
+                    <span class="wiz-badge" id="wizBadge0" data-i18n="wiz1Pending">待授权</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="wiz-row" data-wstep="1">
+                <div class="wiz-rail">
+                  <span class="wiz-dot" aria-hidden="true">
+                    <span class="wiz-num">2</span>
+                    <svg class="wiz-check" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.8 11.8 12.8 4.8"/></svg>
+                  </span>
+                  <span class="wiz-line" aria-hidden="true"></span>
+                </div>
+                <div class="wiz-card">
+                  <div class="wiz-head">
+                    <span class="wiz-name" data-i18n="wiz2Title">确认 Gemini 应用已打开</span>
+                    <span class="wiz-badge" id="wizBadge1" data-i18n="wiz2Pending">待检测</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="wiz-row" data-wstep="2">
+                <div class="wiz-rail">
+                  <span class="wiz-dot" aria-hidden="true">
+                    <span class="wiz-num">3</span>
+                    <svg class="wiz-check" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.8 11.8 12.8 4.8"/></svg>
+                  </span>
+                  <span class="wiz-line" aria-hidden="true"></span>
+                </div>
+                <div class="wiz-card">
+                  <div class="wiz-head">
+                    <span class="wiz-name" data-i18n="wiz3Title">启用完全访问 MCP 工具</span>
+                    <span class="wiz-badge" id="wizBadge2" data-i18n="wiz3Pending">未启用</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="wiz-row" data-wstep="3">
+                <div class="wiz-rail">
+                  <span class="wiz-dot" aria-hidden="true">
+                    <span class="wiz-num">4</span>
+                    <svg class="wiz-check" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.8 11.8 12.8 4.8"/></svg>
+                  </span>
+                </div>
+                <div class="wiz-card">
+                  <div class="wiz-head">
+                    <span class="wiz-name" data-i18n="wiz4Title">配置 Orca 接入</span>
+                    <span class="wiz-badge" id="wizBadge3" data-i18n="wiz4Pending">未接入</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Completion Banner Matching Real Config UI -->
+            <div class="wiz-done-banner" id="wizDoneBanner">
+              <span class="wiz-done-text" data-i18n="wizDoneText">全部 4 步已完成，当前环境已就绪，完成后可随时完全退出本工具。</span>
+              <button type="button" class="wiz-done-cta" id="wizChatTestBtn" data-i18n="wizDoneCta">前往聊天测试体验</button>
+            </div>
+          </div>
+
+          <!-- Right: Live Visual Preview of What Each Setup Step Actually Does -->
+          <div class="wiz-right">
+            <!-- Visual 0: macOS System Settings Accessibility + Floating Drag Helper -->
+            <div class="wiz-vis active" data-wvis="0">
+              <div class="wv-settings">
+                <div class="wv-s-bar">
+                  <span class="wv-s-dots"><i></i><i></i><i></i></span>
+                  <span data-i18n="wvSettingsTitle">系统设置 · 辅助功能</span>
+                </div>
+                <div class="wv-s-list">
+                  <div class="wv-s-item">
+                    <span>Terminal</span>
+                    <span class="wv-toggle on"></span>
+                  </div>
+                  <div class="wv-s-item target wv-drop-row" id="wvDropRow">
+                    <span class="wv-s-app">
+                      <span class="wv-ax-badge">AX</span>
+                      <span>gemini-ax-helper</span>
+                    </span>
+                    <span class="wv-toggle anim-on"></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Floating Drag Guide Popup (matches drag_helper.go) -->
+              <div class="wv-drag-float">
+                <div class="wv-drag-chip">
+                  <span class="wv-ax-badge">AX</span>
+                  <div class="wv-drag-texts">
+                    <span class="wv-drag-name">gemini-ax-helper</span>
+                    <span class="wv-drag-sub" data-i18n="wvDragHint">按住此处拖入系统设置「辅助功能」列表</span>
+                  </div>
+                </div>
+                <div class="wv-drag-ghost" id="wvDragGhost" aria-hidden="true">
+                  <span class="wv-ax-badge">AX</span>
+                  <span>gemini-ax-helper</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visual 1: Gemini.app Desktop Window Launching Animation -->
+            <div class="wiz-vis" data-wvis="1">
+              <div class="wv-launch-stage">
+                <div class="wv-gem-win">
+                  <div class="wv-s-bar">
+                    <span class="wv-s-dots"><i></i><i></i><i></i></span>
+                    <span class="wv-gem-title">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="#38bdf8"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                      <span>Gemini</span>
+                    </span>
+                    <span class="wv-tag-ok" data-i18n="wvGemOpened">已运行 · 已登录</span>
+                  </div>
+                  <div class="wv-gem-body">
+                    <div class="wv-gem-hero">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="#38bdf8"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                      <span data-i18n="wvGemWelcome">你好，有什么可以帮你？</span>
+                    </div>
+                    <div class="wv-gem-input">Ask Gemini...</div>
+                  </div>
+                </div>
+
+                <!-- Mini macOS Dock Launching Gemini -->
+                <div class="wv-dock" aria-hidden="true">
+                  <span class="wv-dock-ic"></span>
+                  <span class="wv-dock-ic gem-launch">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff"><path d="M 11.51 2.77 A 0.51 0.51 0 0 1 12.49 2.77 A 12.73 12.73 0 0 0 21.23 11.51 A 0.51 0.51 0 0 1 21.23 12.49 A 12.73 12.73 0 0 0 12.49 21.23 A 0.51 0.51 0 0 1 11.51 21.23 A 12.73 12.73 0 0 0 2.77 12.49 A 0.51 0.51 0 0 1 2.77 11.51 A 12.73 12.73 0 0 0 11.51 2.77 Z"/></svg>
+                  </span>
+                  <span class="wv-dock-ic"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visual 2: Write Real ~/.gemini/config/mcp_config.json with Animation -->
+            <div class="wiz-vis" data-wvis="2">
+              <div class="wv-code-card">
+                <div class="wv-code-head">
+                  <span class="wv-code-path">~/.gemini/config/mcp_config.json</span>
+                  <span class="wv-code-ok wv-code-badge" data-i18n="wiz3Done">已写入配置</span>
+                </div>
+                <pre class="wv-code-body"><code>{
+  "mcpServers": {
+<span class="wv-code-ins">    "gemini-local-mcp": {
+      "serverUrl": "http://127.0.0.1:47321/mcp"
+    }</span>
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <!-- Visual 3: One-Click Register into Orca with Slide-In Animation -->
+            <div class="wiz-vis" data-wvis="3">
+              <div class="wv-orca-card">
+                <div class="wv-s-bar">
+                  <span class="wv-s-dots"><i></i><i></i><i></i></span>
+                  <span>Orca · Settings → Agents</span>
+                </div>
+                <div class="wv-orca-body">
+                  <div class="wv-agent-row">
+                    <span>Claude</span>
+                    <span class="wv-tag-dim">Built-in</span>
+                  </div>
+                  <div class="wv-agent-row">
+                    <span>Codex</span>
+                    <span class="wv-tag-dim">Built-in</span>
+                  </div>
+                  <div class="wv-agent-row added wv-agent-ins">
+                    <span class="wv-s-app">
+                      <img src="assets/app-icon.png" alt="" width="16" height="16" />
+                      <span>gemini</span>
+                    </span>
+                    <span class="wv-tag-ok" data-i18n="wiz4Done">已接入 (gemini)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visual 4: Real Config UI Built-in Chat Test (2-Column Minimal UI, No Fake Latency) -->
+            <div class="wiz-vis" data-wvis="4">
+              <div class="wv-chat-card" id="wvChatCard">
+                <div class="wv-s-bar">
+                  <span class="wv-s-dots"><i></i><i></i><i></i></span>
+                  <span data-i18n="wvChatTitle">聊天测试</span>
+                  <span class="wv-chat-status" id="wvChatStatus" data-i18n="wvChatTesting">发送中</span>
+                </div>
+                <div class="wv-chat-shell">
+                  <div class="wv-chat-sb" aria-hidden="true">
+                    <span class="wv-sb-new" data-i18n="wvNewChat">+ 新建对话</span>
+                    <span class="wv-sb-item active" data-i18n="wvChatSession">测试会话</span>
+                  </div>
+                  <div class="wv-chat-main">
+                    <div class="wv-chat-body">
+                      <div class="wv-c-msg wv-c-u" id="wvChatUser" data-i18n="wvChatPrompt">你好，确认一下本地连接是否正常</div>
+                      <div class="wv-c-wait" id="wvChatWait">
+                        <span class="spin-ring" aria-hidden="true"></span>
+                        <span data-i18n="wvChatWaiting">等待 Gemini 回复...</span>
+                      </div>
+                      <div class="wv-c-msg wv-c-a" id="wvChatReply" data-i18n="wvChatReplyText">连接正常，Gemini 桌面端与本地 MCP 工具均已就绪，现在可以退出配置工具并在 Orca 中使用。</div>
+                    </div>
+                    <div class="wv-chat-composer" aria-hidden="true">
+                      <span class="wv-c-model">Gemini ▾</span>
+                      <span class="wv-c-send" data-i18n="wvSendBtn">发送</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="section container" id="features">
       <div class="section-head">
         <h2 data-i18n="featuresTitle">为日常高频工作流打磨</h2>
       </div>
-      <div class="features-grid">
-        <div class="card">
-          <h3 data-i18n="feat1Title">配置完即可退出，不占后台</h3>
-          <p data-i18n="feat1Desc">配置工具只在首次配置或调整偏好时打开，日常对话由客户端按需拉起，零后台常驻。</p>
+
+      <div class="feat-showcase" id="featShowcase" data-feat="0">
+        <!-- Left: 4 Highlighting Feature Tabs -->
+        <div class="feat-list" role="tablist">
+          <button type="button" class="feat-item active" data-feat="0">
+            <div class="feat-item-top">
+              <span class="feat-idx">01</span>
+              <h3 data-i18n="feat1Title">配置完即可退出，不占后台</h3>
+            </div>
+            <p data-i18n="feat1Desc">配置工具只在首次配置或调整偏好时打开，日常对话由客户端按需拉起，零后台常驻。</p>
+            <span class="feat-bar"><span class="feat-fill"></span></span>
+          </button>
+
+          <button type="button" class="feat-item" data-feat="1">
+            <div class="feat-item-top">
+              <span class="feat-idx">02</span>
+              <h3 data-i18n="feat2Title">支持对话续聊，避免上下文丢失</h3>
+            </div>
+            <p data-i18n="feat2Desc">会话 ID 与 Gemini 历史对话自动绑定，多轮追问无缝续接，无需反复重述上下文。</p>
+            <span class="feat-bar"><span class="feat-fill"></span></span>
+          </button>
+
+          <button type="button" class="feat-item" data-feat="2">
+            <div class="feat-item-top">
+              <span class="feat-idx">03</span>
+              <h3 data-i18n="feat3Title">内置免审批工具，不打断心流</h3>
+            </div>
+            <p data-i18n="feat3Desc">内置 127.0.0.1 本地 MCP 服务，读写代码与执行命令免去频繁人工弹窗审批。</p>
+            <span class="feat-bar"><span class="feat-fill"></span></span>
+          </button>
+
+          <button type="button" class="feat-item" data-feat="3">
+            <div class="feat-item-top">
+              <span class="feat-idx">04</span>
+              <h3 data-i18n="feat4Title">受控遮罩与一键暂停接管</h3>
+            </div>
+            <p data-i18n="feat4Desc">自动化执行时覆盖防误触保护层，随时可点「暂停接管」安全切回人工操作。</p>
+            <span class="feat-bar"><span class="feat-fill"></span></span>
+          </button>
         </div>
-        <div class="card">
-          <h3 data-i18n="feat2Title">人工接管自动暂停</h3>
-          <p data-i18n="feat2Desc">当你在 Gemini 窗口中主动操作鼠标或键盘时自动暂停让权，停止操作后平滑恢复。</p>
+
+        <!-- Right: Dedicated Animated Stage per Feature -->
+        <div class="feat-stage" id="featStage">
+          <button type="button" class="mini-play-btn feat-play-btn" id="featPlayBtn" aria-label="Play or replay feature showcase">
+            <svg class="icon-pause" width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="1.5" width="2.8" height="9" rx="0.8"/><rect x="7.2" y="1.5" width="2.8" height="9" rx="0.8"/></svg>
+            <svg class="icon-play" width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><polygon points="2.5,1.5 10.5,6 2.5,10.5"/></svg>
+          </button>
+
+          <!-- Visual 0: Quit After Setup, Zero Background Residency -->
+          <div class="feat-scene scene-zero active" data-scene="0">
+            <div class="fz-top-card">
+              <div class="fz-app">
+                <img src="assets/app-icon.png" alt="" width="28" height="28" />
+                <div>
+                  <div class="fz-app-name">Gemini ACP Config</div>
+                  <div class="fz-app-sub" data-i18n="fzConfigQuit">配置完成后按 ⌘Q 退出</div>
+                </div>
+              </div>
+              <span class="fz-kbd">⌘Q</span>
+            </div>
+
+            <div class="fz-monitor">
+              <div class="fz-mon-row">
+                <span class="fz-mon-k" data-i18n="fzResidentLabel">后台常驻进程</span>
+                <span class="fz-mon-v fz-zero">0</span>
+              </div>
+              <div class="fz-mon-row">
+                <span class="fz-mon-k" data-i18n="fzMemLabel">空闲内存占用</span>
+                <span class="fz-mon-v fz-zero">0 MB</span>
+              </div>
+            </div>
+
+            <div class="fz-ondemand">
+              <div class="fz-node">Orca</div>
+              <div class="fz-wire"><span class="fz-pulse"></span></div>
+              <div class="fz-bridge-chip">
+                <span class="fz-led"></span>
+                <span data-i18n="fzOnDemandTag">按需拉起 · 用完即退</span>
+              </div>
+              <div class="fz-wire"><span class="fz-pulse"></span></div>
+              <div class="fz-node">Gemini</div>
+            </div>
+          </div>
+
+          <!-- Visual 1: Real Chat UI Showing Multi-Turn Session Resume -->
+          <div class="feat-scene scene-resume" data-scene="1">
+            <div class="fc-chat-win">
+              <div class="fc-chat-bar">
+                <div class="mac-lights" aria-hidden="true"><span class="light-red"></span><span class="light-yellow"></span><span class="light-green"></span></div>
+                <span class="fc-chat-title">Orca · Gemini</span>
+                <span class="fr-badge" data-i18n="frBound">同一对话续聊</span>
+              </div>
+              <div class="fc-chat-body">
+                <div class="fc-msg fc-u" data-i18n="frT1Q">帮我排查 package-release.sh 的签名配置</div>
+                <div class="fc-msg fc-a" data-i18n="frT1A">已定位第 42 行 Bundle ID 仍为旧值，需要直接替换吗？</div>
+                <div class="fc-divider"><span data-i18n="frTimeGap">2 小时后 · 重新打开同一会话</span></div>
+                <div class="fc-msg fc-u fc-anim-1" data-i18n="frT2Q">把刚才那处直接改好并跑打包验证</div>
+                <div class="fc-msg fc-a fc-a-hi fc-anim-2" data-i18n="frT2A">已续接上文修改完成，codesign 严格校验通过（上下文零丢失）。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Visual 2: Real Chat UI Showing Zero-Prompt Built-in Local MCP Tools -->
+          <div class="feat-scene scene-mcp" data-scene="2">
+            <div class="fc-chat-win">
+              <div class="fc-chat-bar">
+                <div class="mac-lights" aria-hidden="true"><span class="light-red"></span><span class="light-yellow"></span><span class="light-green"></span></div>
+                <span class="fc-chat-title">Orca · Gemini</span>
+                <span class="fm-fast-badge" data-i18n="fmZeroBadge">0 次弹窗 · 心流不断</span>
+              </div>
+              <div class="fc-chat-body">
+                <div class="fc-msg fc-u" data-i18n="fmUserQ">重构 config-ui 路由并运行全部单元测试</div>
+                <div class="fc-tool-stack">
+                  <div class="fc-tool-row r1">
+                    <span class="fc-t-ok">✓</span>
+                    <code>read_file</code>
+                    <span class="fc-t-path">tools/config-ui/main.go</span>
+                    <span class="fc-t-tag" data-i18n="toolZeroPrompt">免审批</span>
+                  </div>
+                  <div class="fc-tool-row r2">
+                    <span class="fc-t-ok">✓</span>
+                    <code>edit_file</code>
+                    <span class="fc-t-path">tools/config-ui/main.go (+24/-8)</span>
+                    <span class="fc-t-tag" data-i18n="toolZeroPrompt">免审批</span>
+                  </div>
+                  <div class="fc-tool-row r3">
+                    <span class="fc-t-ok">✓</span>
+                    <code>run_shell</code>
+                    <span class="fc-t-path">go test ./... → 13/13 PASS</span>
+                    <span class="fc-t-tag" data-i18n="toolZeroPrompt">免审批</span>
+                  </div>
+                </div>
+                <div class="fc-msg fc-a fc-a-hi" data-i18n="fmReplyA">重构与测试已全部自动完成，全程无需手动点击目录或命令审批弹窗。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Visual 3: Controlled Veil & One-Click Pause Takeover -->
+          <div class="feat-scene scene-veil" data-scene="3">
+            <div class="fv-win">
+              <div class="fv-titlebar">
+                <div class="mac-lights lights-bg" aria-hidden="true"><span></span><span></span><span></span></div>
+                <span>Gemini</span>
+                <span class="fv-mode" data-i18n="fvModeControlled">受控保护层</span>
+              </div>
+              <div class="fv-canvas">
+                <div class="fv-veil-layer">
+                  <div class="fv-pill">
+                    <span class="ax-overlay-dot"></span>
+                    <span class="fv-pill-txt" data-i18n="fvPillText">自动化执行中 · 如需操作请先暂停</span>
+                    <span class="fv-pause-btn" data-i18n="overlayYield">暂停接管</span>
+                  </div>
+                </div>
+                <div class="fv-under-lines" aria-hidden="true">
+                  <div class="fv-line w60"></div>
+                  <div class="fv-line w85"></div>
+                  <div class="fv-line w70"></div>
+                </div>
+              </div>
+            </div>
+            <div class="fv-caption">
+              <span class="fv-cap-item" data-i18n="fvCap1">防误触拦截保护</span>
+              <span class="fv-cap-sep">·</span>
+              <span class="fv-cap-item" data-i18n="fvCap2">一键暂停让权</span>
+              <span class="fv-cap-sep">·</span>
+              <span class="fv-cap-item" data-i18n="fvCap3">随时手动恢复</span>
+            </div>
+          </div>
         </div>
-        <div class="card">
-          <h3 data-i18n="feat3Title">内置聊天测试与长任务支持</h3>
-          <p data-i18n="feat3Desc">无需切换客户端即可就地测试对话与模型切换；耗时命令自动转后台执行不中断。</p>
+      </div>
+    </section>
+
+    <section class="section container" id="download">
+      <div class="section-head">
+        <h2 data-i18n="dlTitle">下载与安装</h2>
+        <p data-i18n="dlSub">按操作系统选择安装方式，macOS 推荐通过 Homebrew 一键安装与升级。</p>
+      </div>
+
+      <div class="dl-shell">
+        <div class="dl-tabs" role="tablist" aria-label="Operating System">
+          <button class="dl-tab active" type="button" role="tab" aria-selected="true" data-os="macos">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.82 1.12-1.96 1-3.1-.96.04-2.13.64-2.82 1.46-.61.71-1.15 1.87-1 2.98 1.07.08 2.16-.54 2.82-1.34z"/></svg>
+            <span>macOS</span>
+            <span class="dl-tab-meta">Apple Silicon</span>
+          </button>
+          <button class="dl-tab" type="button" role="tab" aria-selected="false" data-os="windows">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.548l7.35-1.006v7.088H3V5.548zm8.35-1.148L21 3v8.63h-9.65V4.4zM3 12.63h7.35v7.093L3 18.717V12.63zm8.35 0H21v8.37l-9.65-1.37V12.63z"/></svg>
+            <span>Windows</span>
+            <span class="dl-tab-soon" data-i18n="dlWinSoonTag">即将到来</span>
+          </button>
+        </div>
+
+        <div class="dl-panels">
+        <!-- macOS Panel -->
+        <div class="dl-panel active" id="dlPanelMac" data-os-panel="macos">
+          <div class="dl-grid">
+            <div class="dl-card dl-card-primary">
+              <div class="dl-card-head">
+                <span class="dl-badge-rec" data-i18n="dlBrewRec">推荐</span>
+                <h3 data-i18n="dlBrewTitle">Homebrew 一键安装</h3>
+              </div>
+              <p class="dl-card-desc" data-i18n="dlBrewDesc">自动安装应用并管理后续更新，一条命令完成部署，无需手动处理安装包。</p>
+              <div class="dl-cmd-box">
+                <code class="dl-cmd-text" id="brewCmdText">brew install --cask rectcircle/gemini-desktop-acp/gemini-acp</code>
+                <button class="dl-copy-btn" id="copyBrewBtn" type="button" aria-label="Copy Homebrew command">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span data-i18n="dlCopyBtn">复制</span>
+                </button>
+              </div>
+              <p class="dl-card-foot" data-i18n="dlBrewFoot">后续升级：<code>brew upgrade --cask gemini-acp</code></p>
+            </div>
+
+            <div class="dl-card">
+              <div class="dl-card-head">
+                <h3 data-i18n="dlDirectTitle">直接下载安装包</h3>
+                <span class="dl-ver-pill" id="dlVersionTag">v0.1.0</span>
+              </div>
+              <p class="dl-card-desc" data-i18n="dlDirectDesc">适用于 macOS 15+ (Apple Silicon / arm64)，下载后拖入「应用程序」即可。</p>
+              <div class="dl-btn-group">
+                <a class="btn btn-primary" id="downloadDmg" href="https://github.com/rectcircle/gemini-desktop-acp/releases" data-i18n="downloadBtn">下载 macOS 安装包 (DMG)</a>
+                <a class="btn btn-secondary" id="downloadTar" href="https://github.com/rectcircle/gemini-desktop-acp/releases" data-i18n="dlTarBtn">下载 tar.gz 压缩包</a>
+              </div>
+              <p class="dl-card-foot">
+                <a class="dl-inline-link" id="downloadReleases" href="https://github.com/rectcircle/gemini-desktop-acp/releases" target="_blank" rel="noopener noreferrer" data-i18n="dlAllReleases">查看 GitHub Releases 全部版本 →</a>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Windows Panel -->
+        <div class="dl-panel" id="dlPanelWin" data-os-panel="windows">
+          <div class="dl-win-card">
+            <div class="dl-win-head">
+              <div class="dl-win-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.548l7.35-1.006v7.088H3V5.548zm8.35-1.148L21 3v8.63h-9.65V4.4zM3 12.63h7.35v7.093L3 18.717V12.63zm8.35 0H21v8.37l-9.65-1.37V12.63z"/></svg>
+              </div>
+              <h3 data-i18n="dlWinTitle">Windows 版本正在规划中</h3>
+              <span class="dl-tab-soon dl-soon-lg" data-i18n="dlWinSoonTag">即将到来</span>
+            </div>
+            <p class="dl-win-desc" data-i18n="dlWinDesc">当前优先完善 macOS 原生桌面端体验，Windows 自动化适配与安装包即将推出。欢迎关注仓库发布动态。</p>
+            <a class="btn btn-secondary" href="https://github.com/rectcircle/gemini-desktop-acp/releases" target="_blank" rel="noopener noreferrer" data-i18n="dlWinFollow">关注 GitHub Releases</a>
+          </div>
+        </div>
+        </div>
+
+        <!-- Sponsor / Donate Entry (Afdian for zh-CN, Ko-fi for en) -->
+        <div id="donate" class="sponsor-card">
+          <div class="sponsor-copy">
+            <div class="sponsor-title-row">
+              <span class="sponsor-heart" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              </span>
+              <h3 data-i18n="sponsorTitle">支持开源维护</h3>
+            </div>
+            <p data-i18n="sponsorDesc">自愿赞助，用于开发、测试和基础设施。软件继续免费开源。</p>
+          </div>
+          <div class="sponsor-actions">
+            <a class="support-cta support-cta-afdian" lang="zh-CN" href="https://afdian.com/a/rectcircle" target="_blank" rel="noopener noreferrer">
+              <span class="support-cta-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+              </span>
+              <span class="support-cta-label">
+                <strong data-i18n="supportAfdian">用爱发电，支持 Gemini ACP</strong>
+                <small>爱发电 · afdian.com</small>
+              </span>
+              <span class="support-cta-arrow" aria-hidden="true">↗</span>
+            </a>
+            <a class="support-cta support-cta-kofi" lang="en" href="https://ko-fi.com/rectcircle" target="_blank" rel="noopener noreferrer">
+              <span class="support-cta-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h12v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm12 2h1.5a2.5 2.5 0 0 1 0 5H16M7 4c0 1 1 1 1 2m4-2c0 1 1 1 1 2"/></svg>
+              </span>
+              <span class="support-cta-label">
+                <strong data-i18n="supportKofi">Buy me a coffee</strong>
+                <small>Ko-fi · ko-fi.com</small>
+              </span>
+              <span class="support-cta-arrow" aria-hidden="true">↗</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/rectcircle/gemini-desktop-acp" target="_blank" rel="noopener noreferrer" data-i18n="sponsorStar">点亮 GitHub Star</a>
+          </div>
         </div>
       </div>
     </section>
@@ -211,12 +881,23 @@
           <summary data-i18n="faq2Q">关闭配置工具后，Orca 还能继续使用 Gemini 吗？</summary>
           <p data-i18n="faq2A">可以。配置工具只负责初始设置与状态检查，配置完成后可随时完全退出，不影响 Orca 正常对话。</p>
         </details>
+        <details class="card">
+          <summary data-i18n="faq3Q">为什么让 Gemini 直接分析某些 GitHub 仓库链接时会被拦截？</summary>
+          <p data-i18n="faq3A">部分外部 URL 会触发 Gemini 桌面端自带的工具安全策略（POLICY_DECISION_DENY），请求在到达本地 MCP 之前即被客户端拦截。建议先在本机终端 <code>git clone</code> 到本地目录，再把本地路径发给 Gemini 分析。</p>
+        </details>
       </div>
     </section>
   </main>
 
   <footer class="footer container">
-    <p data-i18n="footerNote">Gemini ACP · macOS 桌面端配置与接入助手</p>
+    <p data-i18n="footerNote">Gemini ACP · Antigravity 用完，Gemini 继续。</p>
+    <div class="footer-links">
+      <a lang="zh-CN" href="https://afdian.com/a/rectcircle" target="_blank" rel="noopener noreferrer">爱发电 ↗</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a lang="en" href="https://ko-fi.com/rectcircle" target="_blank" rel="noopener noreferrer">Ko-fi ↗</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a href="https://github.com/rectcircle/gemini-desktop-acp" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+    </div>
   </footer>
 
   <script src="app.js"></script>

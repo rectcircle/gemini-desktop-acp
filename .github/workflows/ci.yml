@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-macos:
+    runs-on: macos-15
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/config-ui/go.mod
+          cache: true
+
+      - name: Run core Go tests and vet
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Run Config UI Go tests and vet
+        working-directory: tools/config-ui
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Compile Swift AX helper
+        run: |
+          swiftc -O -framework AppKit -framework ApplicationServices \
+            native/ax_helper.swift -o /tmp/gemini-ax-helper
+
+      - name: Validate release scripts and website JS
+        run: |
+          bash -n scripts/resolve-version.sh scripts/package-release.sh
+          python3 -m py_compile scripts/sync-release-metadata.py
+          node --check website/app.js

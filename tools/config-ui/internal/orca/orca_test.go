@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func setupTestOrcaDB(t *testing.T, initialPayload string) (appSupport string, dbPath string) {
+func setupTestOrcaDBWithRevisions(t *testing.T, initialPayload string, settingsRev, metaRev int64) (appSupport string, dbPath string) {
 	t.Helper()
 	appSupport = t.TempDir()
 	profileID := "test-profile"
@@ -25,7 +25,12 @@ func setupTestOrcaDB(t *testing.T, initialPayload string) (appSupport string, db
 	}
 	dbPath = filepath.Join(profDir, "profile-state.db")
 	h := ComputeContentHash(initialPayload)
-	sql := `CREATE TABLE profile_state_documents (
+	sql := fmt.Sprintf(`CREATE TABLE profile_state_meta (
+		key TEXT PRIMARY KEY NOT NULL,
+		value TEXT NOT NULL
+	);
+	INSERT INTO profile_state_meta(key, value) VALUES('revision', '%d');
+	CREATE TABLE profile_state_documents (
 		domain TEXT PRIMARY KEY NOT NULL,
 		payload TEXT NOT NULL,
 		domain_version INTEGER NOT NULL,
@@ -34,13 +39,19 @@ func setupTestOrcaDB(t *testing.T, initialPayload string) (appSupport string, db
 		content_hash TEXT NOT NULL
 	);
 	INSERT INTO profile_state_documents(domain, payload, domain_version, revision, updated_at, content_hash)
-	VALUES('settings', ` + sqlQuote(initialPayload) + `, 1, 10, 1700000000000, ` + sqlQuote(h) + `);`
+	VALUES('settings', %s, 1, %d, 1700000000000, %s);`,
+		metaRev, sqlQuote(initialPayload), settingsRev, sqlQuote(h))
 	cmd := exec.Command("/usr/bin/sqlite3", dbPath)
 	cmd.Stdin = strings.NewReader(sql)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("init test sqlite db: %v (%s)", err, string(out))
 	}
 	return appSupport, dbPath
+}
+
+func setupTestOrcaDB(t *testing.T, initialPayload string) (appSupport string, dbPath string) {
+	t.Helper()
+	return setupTestOrcaDBWithRevisions(t, initialPayload, 10, 10)
 }
 
 func TestOrcaApplyWhileRunningSucceedsWithNeedsRestart(t *testing.T) {
@@ -102,6 +113,10 @@ func TestOrcaApplyBackupHashRevisionAndVerify(t *testing.T) {
 	if row.Revision != 11 {
 		t.Fatalf("expected revision 11, got %d", row.Revision)
 	}
+	metaRev, hasMeta, _, err := mgr.readRevisionState(dbPath)
+	if err != nil || !hasMeta || metaRev != 11 {
+		t.Fatalf("expected profile_state_meta.revision=11, got metaRev=%d hasMeta=%v err=%v", metaRev, hasMeta, err)
+	}
 	if row.ContentHash != ComputeContentHash(row.Payload) {
 		t.Fatalf("content_hash mismatch: %s != %s", row.ContentHash, ComputeContentHash(row.Payload))
 	}
@@ -136,6 +151,124 @@ func TestOrcaRollbackOnCorruptWrite(t *testing.T) {
 	res := mgr.Apply("gemini", "@gemini-local-mcp")
 	if res.Applied || !res.RolledBack {
 		t.Fatalf("expected RolledBack=true on write failure, got %+v", res)
+	}
+}
+
+func TestOrcaApplySyncsMetaRevisionWhenEqual(t *testing.T) {
+	// P0 incident regression: settings.revision == profile_state_meta.revision.
+	appSupport, dbPath := setupTestOrcaDBWithRevisions(t, `{"agentCmdOverrides":{}}`, 126075, 126075)
+	wrapper := filepath.Join(t.TempDir(), "gemini-desktop-acp")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\necho 0.99.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{
+		AppSupportDir: appSupport,
+		WrapperPath:   wrapper,
+		IsRunningFn:   func() bool { return false },
+	}
+	for _, wantRev := range []int64{126076, 126077} {
+		res := mgr.Apply("gemini", "")
+		if !res.Applied || res.RolledBack {
+			t.Fatalf("Apply failed for rev %d: %+v", wantRev, res)
+		}
+		row, err := mgr.readSettingsRow(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		metaRev, hasMeta, _, err := mgr.readRevisionState(dbPath)
+		if err != nil || !hasMeta {
+			t.Fatalf("readRevisionState failed: hasMeta=%v err=%v", hasMeta, err)
+		}
+		if row.Revision != wantRev || metaRev != wantRev {
+			t.Fatalf("revision mismatch: want settings=%d meta=%d, got settings=%d meta=%d", wantRev, wantRev, row.Revision, metaRev)
+		}
+	}
+}
+
+func TestOrcaApplyUsesMaxMetaRevisionWhenSettingsBehind(t *testing.T) {
+	// settings.revision < profile_state_meta.revision: newRev must be metaRev + 1 for both tables.
+	appSupport, dbPath := setupTestOrcaDBWithRevisions(t, `{"agentCmdOverrides":{}}`, 120921, 126053)
+	wrapper := filepath.Join(t.TempDir(), "gemini-desktop-acp")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\necho 0.99.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{
+		AppSupportDir: appSupport,
+		WrapperPath:   wrapper,
+		IsRunningFn:   func() bool { return false },
+	}
+	res := mgr.Apply("gemini", "")
+	if !res.Applied || res.RolledBack {
+		t.Fatalf("Apply failed: %+v", res)
+	}
+	row, err := mgr.readSettingsRow(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaRev, hasMeta, _, err := mgr.readRevisionState(dbPath)
+	if err != nil || !hasMeta {
+		t.Fatalf("readRevisionState failed: hasMeta=%v err=%v", hasMeta, err)
+	}
+	if row.Revision != 126054 || metaRev != 126054 {
+		t.Fatalf("expected both revisions to advance to 126054, got settings=%d meta=%d", row.Revision, metaRev)
+	}
+}
+
+func TestOrcaApplyRefusesOnSchemaMismatch(t *testing.T) {
+	appSupport, dbPath := setupTestOrcaDB(t, `{"agentCmdOverrides":{}}`)
+	// Drop profile_state_meta to simulate an Orca schema change.
+	cmd := exec.Command("/usr/bin/sqlite3", dbPath, `DROP TABLE profile_state_meta;`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("drop table: %v (%s)", err, string(out))
+	}
+	wrapper := filepath.Join(t.TempDir(), "gemini-desktop-acp")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\necho 0.99.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{
+		AppSupportDir: appSupport,
+		WrapperPath:   wrapper,
+		IsRunningFn:   func() bool { return false },
+	}
+	res := mgr.Apply("gemini", "")
+	if res.Applied || !res.Degraded {
+		t.Fatalf("expected Applied=false Degraded=true on schema mismatch, got %+v", res)
+	}
+	row, err := mgr.readSettingsRow(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Revision != 10 {
+		t.Fatalf("expected DB untouched (rev 10), got %d", row.Revision)
+	}
+}
+
+func TestOrcaApplyRefusesOnHashAlgorithmMismatch(t *testing.T) {
+	appSupport, dbPath := setupTestOrcaDB(t, `{"agentCmdOverrides":{}}`)
+	// Corrupt stored content_hash to simulate Orca changing its hash algorithm.
+	cmd := exec.Command("/usr/bin/sqlite3", dbPath, `UPDATE profile_state_documents SET content_hash='different-algo-hash' WHERE domain='settings';`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("update hash: %v (%s)", err, string(out))
+	}
+	wrapper := filepath.Join(t.TempDir(), "gemini-desktop-acp")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\necho 0.99.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{
+		AppSupportDir: appSupport,
+		WrapperPath:   wrapper,
+		IsRunningFn:   func() bool { return false },
+	}
+	res := mgr.Apply("gemini", "")
+	if res.Applied || !res.Degraded {
+		t.Fatalf("expected Applied=false Degraded=true on hash mismatch, got %+v", res)
+	}
+	row, err := mgr.readSettingsRow(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Revision != 10 {
+		t.Fatalf("expected DB untouched (rev 10), got %d", row.Revision)
 	}
 }
 

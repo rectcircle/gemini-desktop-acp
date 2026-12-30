@@ -3,13 +3,14 @@
 # into distributable macOS .tar.gz and .dmg artifacts with SHA-256 checksums.
 set -euo pipefail
 
-if [ "$#" -lt 1 ]; then
-  printf 'Usage: %s <version> [arch]\n' "$0" >&2
-  printf 'Example: %s 0.1.0 arm64\n' "$0" >&2
-  exit 1
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ "$#" -ge 1 ] && [ -n "$1" ]; then
+  VERSION="${1#v}"
+else
+  VERSION="$(cd "$ROOT" && bash "$ROOT/scripts/resolve-version.sh" --app-version)"
 fi
 
-VERSION="${1#v}"
 ARCH="${2:-$(uname -m)}"
 case "$ARCH" in
   arm64|aarch64) GOARCH="arm64"; ARCH_LABEL="arm64" ;;
@@ -18,12 +19,16 @@ case "$ARCH" in
 esac
 
 if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){2}([.-][0-9A-Za-z.-]+)?$'; then
-  printf 'Invalid version: %s\n' "$1" >&2
+  printf 'Invalid version: %s\n' "$VERSION" >&2
   exit 1
 fi
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT_DIR="$ROOT/bin/release"
+CF_BUNDLE_VERSION="${BUILD_NUMBER:-$VERSION}"
+if [ "$CF_BUNDLE_VERSION" = "0" ] || [ -z "$CF_BUNDLE_VERSION" ]; then
+  CF_BUNDLE_VERSION="$VERSION"
+fi
+
+OUT_DIR="${OUT_DIR:-$ROOT/bin/release}"
 ARTIFACT_BASE="GeminiACP-${VERSION}-macos-${ARCH_LABEL}"
 ARCHIVE="$OUT_DIR/${ARTIFACT_BASE}.tar.gz"
 DMG="$OUT_DIR/${ARTIFACT_BASE}.dmg"
@@ -53,7 +58,7 @@ APP="$STAGE_TMP/${APP_NAME}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 (
   cd "$ROOT/tools/config-ui"
-  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w" -o "$APP/Contents/MacOS/${EXEC_NAME}" .
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w -X main.AppVersion=${VERSION}" -o "$APP/Contents/MacOS/${EXEC_NAME}" .
 )
 
 # 4. Populate bundle metadata, icon, and embedded binaries
@@ -88,7 +93,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 	<key>CFBundleShortVersionString</key>
 	<string>${VERSION}</string>
 	<key>CFBundleVersion</key>
-	<string>${VERSION}</string>
+	<string>${CF_BUNDLE_VERSION}</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
@@ -117,12 +122,25 @@ ditto --norsrc "$APP" "$DMG_STAGE/${APP_NAME}"
 tar -czf "$ARCHIVE" -C "$DMG_STAGE" "${APP_NAME}"
 
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create \
-  -volname "Gemini ACP ${VERSION}" \
-  -srcfolder "$DMG_STAGE" \
-  -format UDZO \
-  -ov \
-  "$DMG" >/dev/null
+DMG_OK=0
+for attempt in 1 2 3 4; do
+  rm -f "$DMG"
+  if hdiutil create \
+    -volname "Gemini ACP ${VERSION}" \
+    -srcfolder "$DMG_STAGE" \
+    -format UDZO \
+    -ov \
+    "$DMG" >/dev/null; then
+    DMG_OK=1
+    break
+  fi
+  printf 'hdiutil create attempt %d failed (resource busy), retrying...\n' "$attempt" >&2
+  sleep 2
+done
+if [ "$DMG_OK" -ne 1 ]; then
+  printf 'hdiutil create failed after 4 attempts\n' >&2
+  exit 1
+fi
 
 (
   cd "$OUT_DIR"

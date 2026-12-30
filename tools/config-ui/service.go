@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +20,12 @@ import (
 	"gemini-desktop-acp-config-ui/internal/orca"
 )
 
+// AppVersion is the Config UI release version; overridden via -ldflags "-X main.AppVersion=..." during packaging.
+var AppVersion = "0.1.0"
+
 // InitialState is returned once when the UI loads.
 type InitialState struct {
+	AppVersion    string                        `json:"app_version"`
 	Config        cfgstore.Config               `json:"config"`
 	Models        []cfgstore.ModelOption        `json:"models"`
 	ModelState    cfgstore.ModelDiscoveryResult `json:"model_state"`
@@ -82,7 +87,7 @@ func (s *ConfigService) resolvedSandboxBinPath() string {
 func NewConfigService(quitFn func()) *ConfigService {
 	cfgPath := cfgstore.DefaultPath()
 	cfg, _, _ := cfgstore.Load(cfgPath)
-	acpBin := cfgstore.ResolveACPBin(cfg.AcpBin)
+	acpBin := cfgstore.EnsureStableACPPath(cfgstore.ResolveACPBin(cfg.AcpBin))
 	orcaMgr := orca.NewManager(acpBin)
 	checker := health.NewChecker(cfgPath, orcaMgr)
 	svc := &ConfigService{
@@ -160,10 +165,11 @@ func (s *ConfigService) GetInitialState(slot string) InitialState {
 		slot = "gemini"
 	}
 	cfg, _, _ := cfgstore.Load(s.configPath)
-	acpBin := cfgstore.ResolveACPBin(cfg.AcpBin)
+	acpBin := cfgstore.EnsureStableACPPath(cfgstore.ResolveACPBin(cfg.AcpBin))
 	rep := s.checker.CheckAll(context.Background(), slot)
 	modelState := cfgstore.LoadCachedModelsResult(cfg.StateDir)
 	return InitialState{
+		AppVersion:    AppVersion,
 		Config:        cfg,
 		Models:        modelState.Models,
 		ModelState:    modelState,
@@ -335,6 +341,24 @@ func (s *ConfigService) CopyText(text string) error {
 	cmd := exec.Command("pbcopy")
 	cmd.Stdin = strings.NewReader(text)
 	return cmd.Run()
+}
+
+// OpenExternalURL opens an http(s) URL in the user's default system browser.
+func (s *ConfigService) OpenExternalURL(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("不支持的外部链接：%s", rawURL)
+	}
+	return exec.Command("open", u.String()).Start()
+}
+
+// OpenAuditLogDir ensures the local MCP audit log directory exists and opens it in Finder.
+func (s *ConfigService) OpenAuditLogDir() error {
+	dir := filepath.Join(cfgstore.ShareDir(), "audit")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return exec.Command("open", dir).Start()
 }
 
 func (s *ConfigService) LaunchGeminiApp() error {

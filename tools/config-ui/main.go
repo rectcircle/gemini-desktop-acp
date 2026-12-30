@@ -22,7 +22,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:          "Gemini ACP 配置",
+			Title:          "Gemini ACP",
 			Width:          840,
 			Height:         590,
 			MinWidth:       840,

@@ -1,0 +1,339 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "draft: build & create/update tagless Draft Release; publish: verify draft, atomically tag & publish, and sync Cask + website; dry-run: build artifacts only"
+        required: true
+        type: choice
+        default: draft
+        options:
+          - draft
+          - publish
+          - dry-run
+      version:
+        description: "Release version or tag (required for draft/publish, e.g. 0.1.0 or v0.1.0; optional for dry-run)"
+        required: false
+        default: ""
+        type: string
+      ref:
+        description: "Git ref or commit SHA to build from (for draft/dry-run; defaults to main)"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+
+# Serialize builds, draft updates, publication, and Cask/website sync to prevent races.
+concurrency:
+  group: gemini-acp-release
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      target_sha: ${{ steps.ver.outputs.target_sha }}
+      build_number: ${{ steps.ver.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mode == 'publish' && 'main' || (inputs.ref || 'main') }}
+          fetch-depth: 0
+
+      - id: ver
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$INPUT_MODE" != "dry-run" ] && [ -z "$INPUT_VERSION" ]; then
+            echo "::error::version input is required when mode=$INPUT_MODE (for example 0.1.0 or v0.1.0)."
+            exit 1
+          fi
+
+          if [ -n "$INPUT_VERSION" ]; then
+            VER="${INPUT_VERSION#v}"
+          else
+            VER="$(bash scripts/resolve-version.sh --app-version)"
+          fi
+
+          if ! printf '%s\n' "$VER" | grep -Eq '^[0-9]+(\.[0-9]+){2}([.-][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid resolved version: $VER"
+            exit 1
+          fi
+
+          TARGET_SHA="$(git rev-parse HEAD)"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to overwrite an existing public release or Git tag
+        if: inputs.mode == 'draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
+            echo "::error::Git tag ${RELEASE_TAG} already exists; use a new version instead of moving an existing tag."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+          out = subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=100"], text=True)
+          for rel in json.loads(out):
+              if rel.get("tag_name") == tag and not rel.get("draft"):
+                  print(f"::error::Release {tag} is already public; use a new version.", file=sys.stderr)
+                  sys.exit(1)
+          PY
+
+  build-macos:
+    needs: resolve
+    if: inputs.mode == 'draft' || inputs.mode == 'dry-run'
+    runs-on: macos-15
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.target_sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/config-ui/go.mod
+          cache: true
+
+      - name: Run tests before packaging
+        run: |
+          go test ./...
+          go vet ./...
+          (cd tools/config-ui && go test ./... && go vet ./...)
+
+      - name: Package macOS arm64 DMG & tar.gz
+        env:
+          BUILD_NUMBER: ${{ needs.resolve.outputs.build_number }}
+        run: |
+          bash scripts/package-release.sh "${{ needs.resolve.outputs.version }}" arm64
+
+      - name: Verify packaged artifacts and checksums
+        run: |
+          python3 scripts/sync-release-metadata.py verify \
+            "${{ needs.resolve.outputs.tag }}" \
+            --assets bin/release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: |
+            bin/release/GeminiACP-*-macos-arm64.dmg
+            bin/release/GeminiACP-*-macos-arm64.dmg.sha256
+            bin/release/GeminiACP-*-macos-arm64.tar.gz
+            bin/release/GeminiACP-*-macos-arm64.tar.gz.sha256
+          retention-days: 7
+          if-no-files-found: error
+
+  draft-release:
+    needs: [resolve, build-macos]
+    if: inputs.mode == 'draft'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+      RELEASE_VER: ${{ needs.resolve.outputs.version }}
+      TARGET_SHA: ${{ needs.resolve.outputs.target_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: release-assets
+
+      - name: Create or update tagless Draft Release
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, sys
+
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+          ver = os.environ["RELEASE_VER"]
+          target_sha = os.environ["TARGET_SHA"]
+          assets_dir = pathlib.Path("release-assets")
+          base = f"GeminiACP-{ver}-macos-arm64"
+          files = [
+              assets_dir / f"{base}.dmg",
+              assets_dir / f"{base}.dmg.sha256",
+              assets_dir / f"{base}.tar.gz",
+              assets_dir / f"{base}.tar.gz.sha256",
+          ]
+          for f in files:
+              if not f.is_file():
+                  raise SystemExit(f"::error::Missing artifact: {f}")
+
+          # Look up existing release by tag_name via REST API (handles tagless drafts reliably).
+          releases = json.loads(
+              subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=100"], text=True)
+          )
+          existing = None
+          for rel in releases:
+              if rel.get("tag_name") == tag:
+                  if not rel.get("draft"):
+                      raise SystemExit(f"::error::Refusing to overwrite public release {tag}.")
+                  existing = rel
+                  break
+
+          if existing is None:
+              payload = {
+                  "tag_name": tag,
+                  "target_commitish": target_sha,
+                  "name": f"Gemini ACP {tag}",
+                  "draft": True,
+                  "prerelease": "-" in ver,
+                  "generate_release_notes": True,
+              }
+              created = json.loads(
+                  subprocess.check_output(
+                      ["gh", "api", "-X", "POST", f"repos/{repo}/releases", "--input", "-"],
+                      input=json.dumps(payload),
+                      text=True,
+                  )
+              )
+              rel_id = created["id"]
+              upload_url = created["upload_url"].split("{")[0]
+              existing_assets = []
+          else:
+              rel_id = existing["id"]
+              # Update target_commitish to the newly built commit SHA so publish tags the reviewed commit.
+              updated = json.loads(
+                  subprocess.check_output(
+                      [
+                          "gh", "api", "-X", "PATCH", f"repos/{repo}/releases/{rel_id}",
+                          "-f", f"target_commitish={target_sha}",
+                          "-f", f"name=Gemini ACP {tag}",
+                      ],
+                      text=True,
+                  )
+              )
+              upload_url = updated["upload_url"].split("{")[0]
+              existing_assets = updated.get("assets", [])
+
+          # Delete stale assets with matching names before uploading replacements.
+          target_names = {f.name for f in files}
+          for asset in existing_assets:
+              if asset.get("name") in target_names:
+                  subprocess.check_call(
+                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{asset['id']}"]
+                  )
+
+          token = os.environ["GH_TOKEN"]
+          for f in files:
+              subprocess.check_call([
+                  "curl", "-fsSL",
+                  "-X", "POST",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Accept: application/vnd.github+json",
+                  "-H", "Content-Type: application/octet-stream",
+                  "--data-binary", f"@{f}",
+                  f"{upload_url}?name={f.name}",
+              ], stdout=subprocess.DEVNULL)
+
+          print(f"Draft Release {tag} (id={rel_id}) updated for commit {target_sha} without creating a Git tag.")
+          PY
+
+  publish:
+    needs: resolve
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+      RELEASE_VER: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Locate Draft Release and download reviewed assets (no rebuild)
+        id: draft
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+          token = os.environ["GH_TOKEN"]
+          releases = json.loads(
+              subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=100"], text=True)
+          )
+          draft = None
+          for rel in releases:
+              if rel.get("tag_name") == tag:
+                  if not rel.get("draft"):
+                      raise SystemExit(f"::error::Release {tag} is already public.")
+                  draft = rel
+                  break
+          if draft is None:
+              raise SystemExit(f"::error::Draft Release for {tag} not found. Run mode=draft first.")
+
+          out_dir = pathlib.Path("release-assets")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          assets = draft.get("assets", [])
+          if not assets:
+              raise SystemExit(f"::error::Draft Release {tag} has no assets attached.")
+          for asset in assets:
+              dest = out_dir / asset["name"]
+              subprocess.check_call([
+                  "curl", "-fsSL",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Accept: application/octet-stream",
+                  "-o", str(dest),
+                  asset["url"],
+              ])
+              print(f"Downloaded {dest.name}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"release_id={draft['id']}\n")
+              fh.write(f"target_commitish={draft.get('target_commitish', '')}\n")
+          PY
+
+      - name: Verify downloaded Draft artifacts against SHA-256
+        run: |
+          python3 scripts/sync-release-metadata.py verify \
+            "$RELEASE_TAG" \
+            --assets release-assets
+
+      - name: Atomically publish Draft Release (creates immutable Git tag on reviewed commit)
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.release_id }}
+        run: |
+          gh api -X PATCH "repos/${REPO}/releases/${RELEASE_ID}" \
+            -F draft=false \
+            -f make_latest=true >/dev/null
+          echo "Published ${RELEASE_TAG} (release_id=${RELEASE_ID}, commit=${{ steps.draft.outputs.target_commitish }})"
+
+      - name: Sync in-repo Homebrew Cask and website/downloads.json
+        run: |
+          python3 scripts/sync-release-metadata.py sync \
+            "$RELEASE_TAG" \
+            --assets release-assets \
+            --cask Casks/gemini-acp.rb \
+            --downloads website/downloads.json
+
+          git add Casks/gemini-acp.rb website/downloads.json
+          if git diff --cached --quiet; then
+            echo "No metadata changes to commit."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "chore(release): sync Cask and downloads for ${RELEASE_VER}"
+          git push origin HEAD:main

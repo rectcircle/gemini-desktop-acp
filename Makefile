@@ -2,7 +2,7 @@ BIN_DIR := bin
 GO_BIN := $(BIN_DIR)/gemini-desktop-acp
 AX_BIN := $(BIN_DIR)/gemini-ax-helper
 
-VERSION ?= 0.1.0
+VERSION ?= $(shell bash scripts/resolve-version.sh --app-version)
 
 .PHONY: all build build-go build-ax icons package test clean install
 

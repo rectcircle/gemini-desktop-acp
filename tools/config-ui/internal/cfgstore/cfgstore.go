@@ -98,6 +98,12 @@ func DefaultConfig() Config {
 		axHelper = filepath.Join(home, ".local", "share", "gemini-desktop-acp", "gemini-ax-helper")
 		acpBin = filepath.Join(home, ".local", "bin", "gemini-desktop-acp")
 	}
+	if bundled := bundledBinPath("gemini-ax-helper"); bundled != "" {
+		axHelper = bundled
+	}
+	if bundled := bundledBinPath("gemini-desktop-acp"); bundled != "" {
+		acpBin = bundled
+	}
 	launchApp := ResolveGeminiLaunchApp()
 	return Config{
 		Mode:                DefaultMode,
@@ -290,10 +296,26 @@ func Save(path string, cfg Config) error {
 	return nil
 }
 
-// ResolveHelperPath follows the exact 4-level fallback of internal/ax/client.go.
+// bundledBinPath returns Contents/Resources/bin/<name> when running inside a macOS .app bundle.
+func bundledBinPath(name string) string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	cand := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "Resources", "bin", name))
+	if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+		return cand
+	}
+	return ""
+}
+
+// ResolveHelperPath locates gemini-ax-helper, preferring the app bundle's embedded binary.
 func ResolveHelperPath(configured string) string {
 	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER")); env != "" {
 		return ExpandHome(env)
+	}
+	if bundled := bundledBinPath("gemini-ax-helper"); bundled != "" {
+		return bundled
 	}
 	if c := ExpandHome(configured); c != "" {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
@@ -326,10 +348,13 @@ func ResolveHelperPath(configured string) string {
 	return filepath.Join(ShareDir(), "gemini-ax-helper")
 }
 
-// ResolveACPBin locates the gemini-desktop-acp executable.
+// ResolveACPBin locates the gemini-desktop-acp executable, preferring the app bundle's embedded binary.
 func ResolveACPBin(configured string) string {
 	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_ACP_BIN")); env != "" {
 		return ExpandHome(env)
+	}
+	if bundled := bundledBinPath("gemini-desktop-acp"); bundled != "" {
+		return bundled
 	}
 	for _, cand := range []string{
 		ExpandHome(configured),
@@ -349,11 +374,42 @@ func ResolveACPBin(configured string) string {
 	return filepath.Join(ShareDir(), "gemini-desktop-acp")
 }
 
-// ResolveOrcaWrapper returns the canonical gemini-desktop-acp binary path.
+// EnsureStableACPPath returns a space-free path to the gemini-desktop-acp binary
+// for external clients (such as Orca) that split command strings on whitespace.
+// When target contains spaces (e.g. inside "/Applications/Gemini ACP.app/..."),
+// it maintains a symlink at ~/.local/share/gemini-desktop-acp/gemini-desktop-acp
+// pointing to target so upgrades to the .app bundle take effect automatically.
+func EnsureStableACPPath(target string) string {
+	target = ExpandHome(target)
+	if target == "" || !strings.ContainsAny(target, " \t") {
+		return target
+	}
+	if st, err := os.Stat(target); err != nil || st.IsDir() {
+		return target
+	}
+	shareDir := ShareDir()
+	linkPath := filepath.Join(shareDir, "gemini-desktop-acp")
+	if strings.ContainsAny(linkPath, " \t") {
+		return target
+	}
+	if cur, err := os.Readlink(linkPath); err == nil && cur == target {
+		return linkPath
+	}
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		return target
+	}
+	_ = os.Remove(linkPath)
+	if err := os.Symlink(target, linkPath); err != nil {
+		return target
+	}
+	return linkPath
+}
+
+// ResolveOrcaWrapper returns the canonical space-free gemini-desktop-acp binary path.
 // The legacy orca-slot-wrapper.sh shell script has been removed; gemini-desktop-acp
 // natively handles --version probes and arbitrary Orca slot flags.
 func ResolveOrcaWrapper() string {
-	return ResolveACPBin("")
+	return EnsureStableACPPath(ResolveACPBin(""))
 }
 
 // BuiltinModels returns the fallback model catalog.

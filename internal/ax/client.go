@@ -73,19 +73,41 @@ type HelperClient struct {
 }
 
 // ResolveHelperPath locates gemini-ax-helper in priority order:
-// 1. GEMINI_DESKTOP_AX_HELPER env var
-// 2. sibling bin/gemini-ax-helper next to current executable
-// 3. ~/.local/share/gemini-desktop-acp/gemini-ax-helper
-// 4. PATH lookup
+// 1. When running inside a macOS .app bundle, the bundled sibling gemini-ax-helper
+//    always takes precedence so stale config.json paths never hijack the .app's helper.
+// 2. GEMINI_DESKTOP_AX_HELPER env var (when the path exists on disk)
+// 3. sibling gemini-ax-helper or ../bin/gemini-ax-helper next to current executable
+// 4. ~/.local/share/gemini-desktop-acp/gemini-ax-helper
+// 5. PATH lookup
 func ResolveHelperPath() string {
-	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER")); env != "" {
-		return env
-	}
+	var exeDir string
 	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
+			exe = resolved
+		}
+		exeDir = filepath.Dir(exe)
+		if strings.Contains(exe, ".app/Contents/") {
+			for _, c := range []string{
+				filepath.Join(exeDir, "gemini-ax-helper"),
+				filepath.Join(exeDir, "..", "Resources", "bin", "gemini-ax-helper"),
+			} {
+				if st, err := os.Stat(c); err == nil && !st.IsDir() {
+					return c
+				}
+			}
+		}
+	}
+	env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER"))
+	if env != "" {
+		if st, err := os.Stat(env); err == nil && !st.IsDir() {
+			return env
+		}
+	}
+	if exeDir != "" {
 		candidates := []string{
-			filepath.Join(dir, "gemini-ax-helper"),
-			filepath.Join(dir, "..", "bin", "gemini-ax-helper"),
+			filepath.Join(exeDir, "gemini-ax-helper"),
+			filepath.Join(exeDir, "..", "bin", "gemini-ax-helper"),
+			filepath.Join(exeDir, "..", "Resources", "bin", "gemini-ax-helper"),
 		}
 		for _, c := range candidates {
 			if st, err := os.Stat(c); err == nil && !st.IsDir() {
@@ -101,6 +123,9 @@ func ResolveHelperPath() string {
 	}
 	if p, err := exec.LookPath("gemini-ax-helper"); err == nil {
 		return p
+	}
+	if env != "" {
+		return env
 	}
 	return "gemini-ax-helper"
 }

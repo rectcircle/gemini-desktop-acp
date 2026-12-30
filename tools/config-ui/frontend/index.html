@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Gemini ACP 配置</title>
+<title>Gemini ACP</title>
 <style>
   :root {
     --sp-1: 4px;
@@ -1362,10 +1362,12 @@
     line-height: 1.55;
     color: var(--text-secondary);
   }
+  html[lang="zh-CN"] .about-donate-en,
+  html[lang="en"] .about-donate-zh { display: none; }
 </style>
 </head>
 <body>
-<div class="mac-window" id="macWindow" role="application" aria-label="Gemini ACP 配置">
+<div class="mac-window" id="macWindow" role="application" aria-label="Gemini ACP">
   <aside class="sidebar">
     <div class="sb-titlebar">
       <button class="btn btn-ghost btn-xs" id="btnThemeToggle" title="切换浅色或深色外观" data-i18n-title="themeToggleTitle" onclick="toggleTheme()">
@@ -1393,10 +1395,10 @@
           <g transform="translate(278, 718) scale(2.92)"><path d="M130.75 0c5.428 0 10.297 2.81 13.011 7.512l14.214 24.618-.013-.006c2.599 4.504 2.707 9.933.28 14.514-2.618 4.944-7.862 8.014-13.679 8.014h-31.811c-.452 0-.873-.242-1.103-.636a1.268 1.268 0 0 1 0-1.275l3.919-6.78c.223-.394.65-.636 1.102-.636h28.288a5.622 5.622 0 0 0 4.925-2.848 5.615 5.615 0 0 0 0-5.69L135.669 12.17a5.621 5.621 0 0 0-4.925-2.848 5.621 5.621 0 0 0-4.925 2.848l-14.214 24.618a6.269 6.269 0 0 0-.319.644c-.019.05-.044.096-.069.14l-9.493 16.445-.823 1.312-2.529 4.39a1.27 1.27 0 0 1-1.103.636h-7.83c-.452 0-.873-.241-1.102-.636-.23-.395-.23-.88 0-1.275l2.188-3.79H66.803c-3.32 0-6.454-1.122-8.818-3.168a17.141 17.141 0 0 1-3.394-3.96 1.261 1.261 0 0 1-.091-.136L34.2 12.189a5.622 5.622 0 0 0-4.925-2.85 5.621 5.621 0 0 0-4.924 2.85L10.137 36.806a5.615 5.615 0 0 0 0 5.69 5.63 5.63 0 0 0 4.925 2.84h29.862a1.276 1.276 0 0 1 1.102 1.912l-3.912 6.778a1.27 1.27 0 0 1-1.102.638H14.495c-3.32 0-6.454-1.128-8.817-3.173-5.906-5.103-7.36-12.883-3.62-19.362L16.267 7.505C18.872 3 23.517.198 28.697.007 28.88 0 29.052 0 29.23 0c5.378 0 10.45 3.007 13.246 7.85l12.986 22.373L68.58 7.506C71.186 3 75.83.198 81.01.006 81.196 0 81.369 0 81.547 0c4.453 0 8.71 2.04 11.672 5.588.337.408.388.981.127 1.446l-3.765 6.6a1.268 1.268 0 0 1-2.205.007l-.847-1.465a5.623 5.623 0 0 0-4.926-2.849 5.622 5.622 0 0 0-4.924 2.849L62.464 36.794a5.614 5.614 0 0 0 0 5.69 5.628 5.628 0 0 0 4.925 2.841H95.91L117.76 7.486C120.474 2.804 125.335 0 130.75 0Z" fill="#FFFFFF"/></g>
         </svg>
       </div>
-      <div class="brand-name" data-i18n="brandName">Gemini ACP 配置</div>
+      <div class="brand-name" data-i18n="brandName">Gemini ACP</div>
     </div>
 
-    <nav class="nav-list" aria-label="主导航">
+    <nav class="nav-list" aria-label="主导航" data-i18n-aria-label="navMainAria">
       <button class="nav-item active" data-pane="setup" onclick="switchPane('setup', this)">
         <span class="nav-left">
           <span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
@@ -1490,9 +1492,9 @@
                   <div class="poll-strip" id="axPollStrip">
                     <span style="display:inline-flex; align-items:center; gap:7px;">
                       <svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                      <span>拖拽浮窗已置顶，授权成功后将自动返回本窗口...</span>
+                      <span data-i18n="axPollText">拖拽浮窗已置顶，授权成功后将自动返回本窗口...</span>
                     </span>
-                    <button class="btn btn-ghost btn-xs" onclick="stopAxGuide()">关闭浮窗</button>
+                    <button class="btn btn-ghost btn-xs" onclick="stopAxGuide()" data-i18n="btnCloseGuide">关闭浮窗</button>
                   </div>
                   <div class="row row-subtle">
                     <div class="row-right">
@@ -1591,8 +1593,8 @@
                   </div>
                 </div>
                 <div class="step-body">
-                  <div class="row row-subtle">
-                    <div class="row-right">
+                  <div class="row row-subtle" style="display:block;">
+                    <div class="row-right" style="justify-content:flex-end; margin-bottom:8px;">
                       <select class="cfg-sel" style="width:120px;" id="setupOrcaSlot" onchange="syncOrcaSlot(this.value)">
                         <option value="gemini" selected>gemini</option>
                         <option value="grok">grok</option>
@@ -1601,6 +1603,7 @@
                       <button class="btn" onclick="copyOrcaCmd()" data-i18n="btnCopyCmd">复制命令</button>
                       <button class="btn btn-primary" id="btnSetupApplyOrca" onclick="applyOrca()" data-i18n="btnApplyOrca">一键配置 Orca</button>
                     </div>
+                    <div class="hint-note" style="padding:0; line-height:1.5;" data-i18n="orcaManualGuide">手动配置（零风险推荐）：点「复制命令」→ 打开 Orca → Settings → Agents → 选择对应槽位 → 粘贴到 Command（实时生效，无需重启）</div>
                   </div>
                 </div>
               </div>
@@ -1645,7 +1648,7 @@
                     <button class="chat-icon-btn" title="添加图片" data-i18n-title="btnAddImage" onclick="document.getElementById('chatImgInput').click()">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </button>
-                    <select class="chat-model-sel" id="chatModelSelect" title="选择模型" onchange="chatChangeModel(this.value)"></select>
+                    <select class="chat-model-sel" id="chatModelSelect" title="选择模型" aria-label="选择模型" data-i18n-title="chatSelectModel" data-i18n-aria-label="chatSelectModel" onchange="chatChangeModel(this.value)"></select>
                   </div>
                   <button class="btn btn-primary btn-xs" id="btnChatSend" style="height:28px; padding:0 14px; border-radius:7px;" onclick="chatSendOrCancel()" data-i18n="btnSend">发送</button>
                 </div>
@@ -1671,7 +1674,7 @@
           <div class="row">
             <div class="row-main">
               <div class="row-title" data-i18n="prefDefaultModel">默认模型</div>
-              <div class="row-sub" id="cfgModelSub">正在加载可用模型列表...</div>
+              <div class="row-sub" id="cfgModelSub" data-i18n="modelLoading">正在加载可用模型列表...</div>
             </div>
             <div class="row-right">
               <select class="cfg-sel" id="cfgModel" onchange="onModelSelectChange()"></select>
@@ -1699,18 +1702,18 @@
                 <span class="tool-subpanel-text" id="prefMcpSub" data-i18n="prefMcpDisabled">未启用内置 @gemini-local-mcp</span>
               </div>
               <div class="tool-subpanel-actions">
-                <button class="btn btn-ghost btn-xs btn-subtle-danger" id="prefBtnDisableMcp" style="display:none;" onclick="disableLocalTool()">停用</button>
-                <button class="btn btn-xs" id="prefBtnMcp" onclick="openMcpModal()">启用</button>
+                <button class="btn btn-ghost btn-xs btn-subtle-danger" id="prefBtnDisableMcp" style="display:none;" onclick="disableLocalTool()" data-i18n="btnDisableShort">停用</button>
+                <button class="btn btn-xs" id="prefBtnMcp" onclick="openMcpModal()" data-i18n="btnEnableShort">启用</button>
               </div>
             </div>
             <div class="tool-subpanel" id="prefCustomMcpRow" style="display:none; flex-direction:column; align-items:stretch; gap:8px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
-                <span class="tool-subpanel-text">填写你在 Gemini 中配置的 MCP 名称（带 @ 前缀）</span>
-                <input type="text" class="cfg-text" id="cfgPreferredTool" placeholder="例如：@desktop-commander" oninput="markDirty()" />
+                <span class="tool-subpanel-text" data-i18n="prefCustomToolPrompt">填写你在 Gemini 中配置的 MCP 名称（带 @ 前缀）</span>
+                <input type="text" class="cfg-text" id="cfgPreferredTool" placeholder="例如：@desktop-commander" data-i18n-placeholder="prefCustomToolPlaceholder" oninput="markDirty()" />
               </div>
               <div class="mcp-guide-box">
-                <div>1. 在 Gemini 应用中打开「设置 → 关联的应用」，添加并启用你自己的 MCP 工具；</div>
-                <div>2. 在上方填写对应的 MCP 名称（例如 <code>@desktop-commander</code>）并点击右上角「保存」，在 Gemini 对话输入框中输入 <code>@</code> 确认工具可见。</div>
+                <div data-i18n="prefCustomGuide1">1. 在 Gemini 应用中打开「设置 → 关联的应用」，添加并启用你自己的 MCP 工具；</div>
+                <div data-i18n="prefCustomGuide2">2. 在上方填写对应的 MCP 名称（例如 @desktop-commander）并点击右上角「保存」，在 Gemini 对话输入框中输入 @ 确认工具可见。</div>
               </div>
             </div>
           </div>
@@ -1725,6 +1728,13 @@
           <div class="row">
             <div class="row-main"><div class="row-title" data-i18n="prefHubDir">共享工作目录</div></div>
             <input type="text" class="cfg-text" id="cfgHubDir" disabled />
+          </div>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title" data-i18n="prefAuditLogs">本地工具审计日志</div>
+              <div class="row-sub" data-i18n="prefAuditLogsSub">按天记录命令与文件操作（保留 14 天）</div>
+            </div>
+            <button class="btn" type="button" onclick="openAuditLogs()" data-i18n="btnOpenFolder">打开目录</button>
           </div>
         </div>
 
@@ -1754,6 +1764,35 @@
             <input type="number" class="cfg-num" id="cfgBgSec" value="18" min="3" max="300" oninput="markDirty()" />
           </div>
         </div>
+
+        <div class="group-header" style="margin-top:16px;">
+          <span class="group-label" data-i18n="prefAboutTitle">关于</span>
+        </div>
+        <div class="card" id="aboutCard">
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title" style="display:flex; align-items:center; gap:8px;">
+                <span data-i18n="aboutVersion">当前版本</span>
+                <span class="badge" id="appVersionBadge">v0.1.0</span>
+              </div>
+              <div class="row-sub">cn.rectcircle.geminidesktopacp</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn" type="button" onclick="openExternal('https://gemini-acp.rectcircle.cn/')" data-i18n="aboutWebsiteBtn">官网 ↗</button>
+              <button class="btn" type="button" onclick="openExternal('https://github.com/rectcircle/gemini-desktop-acp')">GitHub ↗</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title" data-i18n="aboutDonate">支持与捐赠</div>
+              <div class="row-sub" data-i18n="aboutDonateSub">自愿赞助，软件继续免费开源</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn btn-primary about-donate-zh" type="button" onclick="openExternal('https://afdian.com/a/rectcircle')" data-i18n="aboutAfdianBtn">爱发电 ↗</button>
+              <button class="btn btn-primary about-donate-en" type="button" onclick="openExternal('https://ko-fi.com/rectcircle')" data-i18n="aboutKofiBtn">Ko-fi ↗</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- PANE 4: 客户端接入 -->
@@ -1779,10 +1818,11 @@
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
               <span id="orcaBannerText" data-i18n="clientsBackupHint">写入前自动备份原配置，失败时自动恢复。</span>
             </div>
-            <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px;">
+            <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-bottom:8px;">
               <button class="btn" id="btnCopyOrca" onclick="copyOrcaCmd()" data-i18n="btnCopyCmd">复制命令</button>
               <button class="btn btn-primary" id="btnApplyOrca" onclick="applyOrca()" data-i18n="btnApplyOrca">一键配置 Orca</button>
             </div>
+            <div class="hint-note" style="padding:0; line-height:1.5;" data-i18n="orcaManualGuide">手动配置（零风险推荐）：点「复制命令」→ 打开 Orca → Settings → Agents → 选择对应槽位 → 粘贴到 Command（实时生效，无需重启）</div>
           </div>
         </div>
 
@@ -1806,20 +1846,22 @@
     <span id="toastMsg"></span>
   </div>
 
-  <!-- Orca Restart Confirmation Modal -->
+  <!-- Orca Write Confirmation & Risk Reminder Modal -->
   <div class="modal-mask" id="orcaRestartModal" role="dialog" aria-modal="true" aria-labelledby="orcaRestartTitle">
     <div class="modal-box">
       <div class="modal-head" id="orcaRestartTitle">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-        需要重启 Orca 以应用配置
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span id="orcaModalTitleText" data-i18n="orcaModalTitle">一键写入 Orca 配置提醒</span>
       </div>
       <div class="modal-body">
-        <p>检测到 Orca 正在运行。为了避免 Orca 退出时把旧缓存覆盖写回，一键配置将自动执行：<strong>退出 Orca → 写入配置并清空多余环境变量 → 重新打开 Orca</strong>。</p>
-        <p style="margin-top:8px; font-size:11.5px; color:var(--text-secondary);">如果 Orca 中有正在进行的对话或未保存操作，建议先等待完成后再点击确认。</p>
+        <p data-i18n="orcaModalIntro">一键配置将直接修改 Orca 本地配置存储。写入前会自动备份并严格校验表结构与完整性，如检测到 Orca 升级导致格式变更将自动中止写入。</p>
+        <p id="orcaRunningNote" style="margin-top:8px; display:none;" data-i18n="orcaModalRunningNote">检测到 Orca 正在运行：确认后将自动执行「退出 Orca → 写入配置 → 重新打开 Orca」，建议先等待正在进行的对话结束。</p>
+        <p style="margin-top:8px; font-size:11.5px; color:var(--text-secondary);" data-i18n="orcaModalManualNote">如果更希望零风险手动操作，可点下方「复制命令」，在 Orca 的 Settings → Agents → 选择槽位 → Command 中直接粘贴即可（无需重启 Orca）。</p>
       </div>
       <div class="modal-foot">
-        <button class="btn btn-ghost" id="orcaRestartCancelBtn" onclick="closeOrcaRestartModal()">取消</button>
-        <button class="btn btn-primary" id="orcaRestartConfirmBtn" onclick="confirmApplyOrcaWithRestart()">重启 Orca 并写入配置</button>
+        <button class="btn btn-ghost" id="orcaRestartCancelBtn" onclick="closeOrcaRestartModal()" data-i18n="btnCancel">取消</button>
+        <button class="btn" id="orcaModalCopyBtn" onclick="copyOrcaCmd(); closeOrcaRestartModal();" data-i18n="orcaModalCopyBtn">复制命令手动配置</button>
+        <button class="btn btn-primary" id="orcaRestartConfirmBtn" onclick="confirmApplyOrcaAction()" data-i18n="orcaModalConfirmWrite">确认写入配置</button>
       </div>
     </div>
   </div>
@@ -1857,7 +1899,7 @@
 <script>
   const I18N = {
     zh: {
-      brandName: 'Gemini ACP 配置',
+      brandName: 'Gemini ACP',
       navSetup: '快速设置',
       navChat: '聊天测试',
       navClients: '客户端接入',
@@ -1892,6 +1934,7 @@
       step4Sub: '将当前环境一键接入 Orca 目标位置',
       btnCopyCmd: '复制命令',
       btnApplyOrca: '一键配置 Orca',
+      orcaManualGuide: '手动配置（零风险推荐）：点「复制命令」→ 打开 Orca → Settings → Agents → 选择对应槽位 → 粘贴到 Command（实时生效，无需重启）',
       setupDoneText: '全部 4 步已完成，当前环境已就绪，完成后可随时完全退出本工具。',
       btnGoChat: '前往聊天测试体验',
       btnNewChat: '新建对话',
@@ -1914,6 +1957,9 @@
       prefPromptLang: '提示语言',
       langAuto: '自动',
       prefHubDir: '共享工作目录',
+      prefAuditLogs: '本地工具审计日志',
+      prefAuditLogsSub: '按天记录命令与文件操作（保留 14 天）',
+      btnOpenFolder: '打开目录',
       prefAdvTitle: '高级设置（4 项）',
       advExpand: '展开',
       advCollapse: '收起',
@@ -1921,6 +1967,13 @@
       advTurnTimeout: '单轮超时 (秒)',
       advCooldown: '操作间隔 (ms)',
       advBgSec: '状态检查间隔 (秒)',
+      prefAboutTitle: '关于',
+      aboutVersion: '当前版本',
+      aboutWebsiteBtn: '官网 ↗',
+      aboutDonate: '支持与捐赠',
+      aboutDonateSub: '自愿赞助，软件继续免费开源',
+      aboutAfdianBtn: '爱发电 ↗',
+      aboutKofiBtn: 'Ko-fi ↗',
       clientsOrcaTitle: 'Orca 接入',
       clientsTargetSlot: '目标位置',
       clientsOrcaStatus: 'Orca 运行状态',
@@ -1966,10 +2019,52 @@
       orcaBannerStaleDefault: '检测到旧版配置，请点击下方「一键配置 Orca」重新同步。',
       orcaBannerStaleRestartSuffix: ' 写入完成后重启 Orca 生效。',
       orcaBannerRunningHint: 'Orca 运行中也可直接点击「一键配置 Orca」写入，完成后重启 Orca 生效（也可复制命令手动添加）。',
-      axTargetHelper: '目标组件：gemini-ax-helper'
+      axTargetHelper: '目标组件：gemini-ax-helper',
+      axTargetVerified: '目标组件：gemini-ax-helper（运行时链路已校验）',
+      axPollText: '拖拽浮窗已置顶，授权成功后将自动返回本窗口...',
+      btnCloseGuide: '关闭浮窗',
+      navMainAria: '主导航',
+      btnCancel: '取消',
+      btnDisableShort: '停用',
+      btnStop: '停止',
+      chatNoSessions: '暂无对话',
+      chatEmptyMulti: '发送消息或粘贴图片，测试本地对话链路（支持多会话并发）',
+      chatSelectModel: '选择模型',
+      chatNewSessionTitle: '新对话',
+      chatImageMsgTitle: '图片消息',
+      chatDeleteSession: '删除对话',
+      chatRunning: '执行中',
+      chatRemoveImage: '移除',
+      chatWaitingReply: '正在等待回复...',
+      chatToolCall: '工具调用',
+      chatStepDone: '完成',
+      chatPausedAutoIdle: '检测到活跃操作已临时暂停接管，静默后自动恢复或立即手动恢复',
+      chatPausedManual: '自动接管已暂停，所有客户端（含 Orca 与聊天测试）请求将被拦截',
+      chatActReauth: '前往第 1 步重新授权',
+      chatActResume: '恢复接管',
+      chatActOpenGemini: '打开 Gemini 应用',
+      chatActStop: '停止当前回复',
+      chatActNewRetry: '新建对话重试',
+      modelLoading: '正在加载可用模型列表...',
+      modelSyncing: '正在同步可用模型列表...',
+      modelRefreshing: '刷新中...',
+      modelAutoName: '自动',
+      prefCustomToolPrompt: '填写你在 Gemini 中配置的 MCP 名称（带 @ 前缀）',
+      prefCustomToolPlaceholder: '例如：@desktop-commander',
+      prefCustomGuide1: '1. 在 Gemini 应用中打开「设置 → 关联的应用」，添加并启用你自己的 MCP 工具；',
+      prefCustomGuide2: '2. 在上方填写对应的 MCP 名称（例如 @desktop-commander）并点击右上角「保存」，在 Gemini 对话输入框中输入 @ 确认工具可见。',
+      orcaModalTitle: '一键写入 Orca 配置提醒',
+      orcaModalIntro: '一键配置将直接修改 Orca 本地配置存储。写入前会自动备份并严格校验表结构与完整性，如检测到 Orca 升级导致格式变更将自动中止写入。',
+      orcaModalRunningNote: '检测到 Orca 正在运行：确认后将自动执行「退出 Orca → 写入配置 → 重新打开 Orca」，建议先等待正在进行的对话结束。',
+      orcaModalManualNote: '如果更希望零风险手动操作，可点下方「复制命令」，在 Orca 的 Settings → Agents → 选择槽位 → Command 中直接粘贴即可（无需重启 Orca）。',
+      orcaModalCopyBtn: '复制命令手动配置',
+      orcaModalConfirmWrite: '确认写入配置',
+      orcaModalConfirmRestart: '重启 Orca 并写入配置',
+      orcaModalWriting: '正在校验并写入...',
+      orcaModalRestarting: '正在重启并写入...'
     },
     en: {
-      brandName: 'Gemini ACP Config',
+      brandName: 'Gemini ACP',
       navSetup: 'Quick Setup',
       navChat: 'Chat Test',
       navClients: 'Clients',
@@ -2004,6 +2099,7 @@
       step4Sub: 'Connect this environment to the selected Orca slot in one click',
       btnCopyCmd: 'Copy Command',
       btnApplyOrca: 'Connect Orca',
+      orcaManualGuide: 'Manual setup (zero-risk): Click Copy Command → open Orca → Settings → Agents → choose slot → paste into Command (no restart needed)',
       setupDoneText: 'All 4 steps are complete. You can safely quit this config app anytime.',
       btnGoChat: 'Open Chat Test',
       btnNewChat: 'New Chat',
@@ -2026,6 +2122,9 @@
       prefPromptLang: 'Prompt Language',
       langAuto: 'Auto',
       prefHubDir: 'Shared Workspace Directory',
+      prefAuditLogs: 'Local Tool Audit Logs',
+      prefAuditLogsSub: 'Daily log of commands and file operations (kept 14 days)',
+      btnOpenFolder: 'Open Folder',
       prefAdvTitle: 'Advanced (4 items)',
       advExpand: 'Expand',
       advCollapse: 'Collapse',
@@ -2033,6 +2132,13 @@
       advTurnTimeout: 'Turn Timeout (s)',
       advCooldown: 'Dispatch Cooldown (ms)',
       advBgSec: 'Background Check Interval (s)',
+      prefAboutTitle: 'About',
+      aboutVersion: 'Version',
+      aboutWebsiteBtn: 'Website ↗',
+      aboutDonate: 'Support & Donate',
+      aboutDonateSub: 'Voluntary support · Free & open source',
+      aboutAfdianBtn: 'Afdian ↗',
+      aboutKofiBtn: 'Ko-fi ↗',
       clientsOrcaTitle: 'Orca Integration',
       clientsTargetSlot: 'Target Slot',
       clientsOrcaStatus: 'Orca Status',
@@ -2078,7 +2184,49 @@
       orcaBannerStaleDefault: 'Outdated config detected; click Connect Orca below to re-sync.',
       orcaBannerStaleRestartSuffix: ' Restart Orca after saving.',
       orcaBannerRunningHint: 'You can click Connect Orca while Orca is running, then restart Orca to apply (or copy the command manually).',
-      axTargetHelper: 'Target helper: gemini-ax-helper'
+      axTargetHelper: 'Target helper: gemini-ax-helper',
+      axTargetVerified: 'Target helper: gemini-ax-helper (runtime chain verified)',
+      axPollText: 'Drag helper is pinned on top. This window will return automatically once granted...',
+      btnCloseGuide: 'Close Helper',
+      navMainAria: 'Main Navigation',
+      btnCancel: 'Cancel',
+      btnDisableShort: 'Disable',
+      btnStop: 'Stop',
+      chatNoSessions: 'No chats yet',
+      chatEmptyMulti: 'Send a message or paste an image to test local chat (multi-session supported)',
+      chatSelectModel: 'Select Model',
+      chatNewSessionTitle: 'New Chat',
+      chatImageMsgTitle: 'Image Message',
+      chatDeleteSession: 'Delete chat',
+      chatRunning: 'Running',
+      chatRemoveImage: 'Remove',
+      chatWaitingReply: 'Waiting for reply...',
+      chatToolCall: 'Tool call',
+      chatStepDone: 'Done',
+      chatPausedAutoIdle: 'Automation temporarily paused on manual activity; resumes after idle or click Resume',
+      chatPausedManual: 'Automation is paused; requests from Orca and Chat Test are blocked until resumed',
+      chatActReauth: 'Go to Step 1 to Authorize',
+      chatActResume: 'Resume Takeover',
+      chatActOpenGemini: 'Open Gemini App',
+      chatActStop: 'Stop Current Reply',
+      chatActNewRetry: 'New Chat & Retry',
+      modelLoading: 'Loading available models...',
+      modelSyncing: 'Syncing available models...',
+      modelRefreshing: 'Refreshing...',
+      modelAutoName: 'Auto',
+      prefCustomToolPrompt: 'Enter the MCP tool name configured in Gemini (with @ prefix)',
+      prefCustomToolPlaceholder: 'e.g. @desktop-commander',
+      prefCustomGuide1: '1. In Gemini, open Settings → Connected Apps to add and enable your custom MCP tool.',
+      prefCustomGuide2: '2. Enter its name above (e.g. @desktop-commander), click Save, and type @ in Gemini to verify.',
+      orcaModalTitle: 'Confirm Writing Orca Settings',
+      orcaModalIntro: 'One-click setup writes directly to Orca local storage. A backup and strict schema & integrity check run first; if an Orca update changed the format, writing aborts safely.',
+      orcaModalRunningNote: 'Orca is currently running: confirming will quit Orca, write settings, and reopen Orca. Please wait for active chats to finish first.',
+      orcaModalManualNote: 'For a zero-risk manual setup, click Copy Command below and paste it into Orca Settings → Agents → choose slot → Command (no restart needed).',
+      orcaModalCopyBtn: 'Copy Command (Manual)',
+      orcaModalConfirmWrite: 'Confirm & Write',
+      orcaModalConfirmRestart: 'Restart Orca & Write',
+      orcaModalWriting: 'Verifying & Writing...',
+      orcaModalRestarting: 'Restarting & Writing...'
     }
   };
 
@@ -2116,6 +2264,10 @@
       const k = el.getAttribute('data-i18n-title');
       if (k) el.setAttribute('title', t(k));
     });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+      const k = el.getAttribute('data-i18n-aria-label');
+      if (k) el.setAttribute('aria-label', t(k));
+    });
     const langBtn = document.getElementById('btnLangToggle');
     if (langBtn) langBtn.textContent = state.locale === 'zh' ? 'EN' : '中文';
     const titleEl = document.getElementById('toolbarTitle');
@@ -2131,6 +2283,32 @@
     if (state.report) {
       renderReport(state.report);
     }
+    if (typeof renderModelSelector === 'function') renderModelSelector();
+    if (typeof chatRender === 'function') chatRender();
+  }
+
+  function localizeBackendMsg(msg) {
+    if (!msg || state.locale !== 'en') return msg || '';
+    const map = {
+      '未找到辅助组件文件（gemini-ax-helper），请先重新安装': 'Accessibility helper (gemini-ax-helper) not found; please reinstall',
+      '未找到本地对话服务（gemini-desktop-acp），无法校验运行时权限链': 'Local bridge binary (gemini-desktop-acp) not found; cannot verify runtime permission chain',
+      '运行时链路自检启动失败，请确认本地对话服务可执行': 'Runtime permission self-check failed to start; verify the local bridge binary is executable',
+      '运行时链路自检返回异常，请检查本地对话服务': 'Runtime permission self-check returned an error; please check the local bridge binary',
+      '运行时使用的辅助组件路径与配置不一致，请重新配置': 'Runtime helper path does not match configuration; please reconfigure',
+      '运行时权限链未生效（辅助功能未授权或责任进程未继承），请重新拖拽授权': 'Accessibility permission not active in runtime chain; please drag the helper to authorize again',
+      '启动命令路径过旧，请重新一键配置': 'Outdated command path detected; please reconnect Orca',
+      '当前使用默认模型列表': 'Using built-in default model list',
+      '缓存不可用，已使用默认模型列表': 'Cache unavailable; using built-in default model list',
+      '已加载本地缓存列表': 'Loaded cached model list',
+      '已同步当前可用模型列表': 'Synced available model list',
+      '实时获取失败，已回退本地缓存列表': 'Live refresh failed; fell back to cached model list',
+      '实时获取失败，已回退默认模型列表': 'Live refresh failed; fell back to default model list'
+    };
+    if (map[msg]) return map[msg];
+    if (msg.startsWith('Orca 槽位残留环境变量')) {
+      return 'Leftover environment variables found in Orca slot; please clear or click Connect Orca to clean up';
+    }
+    return msg;
   }
 
   function initLocale() {
@@ -2290,9 +2468,9 @@
     // Quick Setup Step 1: Accessibility (end-to-end runtime chain check)
     const axPathEl = document.getElementById('axHelperPathDisplay');
     if (rep.accessibility_ok) {
-      axPathEl.textContent = rep.helper_path ? '目标组件：gemini-ax-helper（运行时链路已校验）' : '';
+      axPathEl.textContent = rep.helper_path ? t('axTargetVerified') : '';
     } else if (rep.accessibility_diagnosis) {
-      axPathEl.textContent = rep.accessibility_diagnosis;
+      axPathEl.textContent = localizeBackendMsg(rep.accessibility_diagnosis);
     } else {
       axPathEl.textContent = rep.helper_path ? t('axTargetHelper') : '';
     }
@@ -2453,11 +2631,16 @@
     if (sub) {
       const ms = state.modelState || {};
       if (state.modelsRefreshing) {
-        sub.textContent = '正在同步可用模型列表...';
+        sub.textContent = t('modelSyncing');
       } else if (ms.message) {
-        sub.textContent = ms.message + '（共 ' + models.length + ' 项）';
+        const msgText = localizeBackendMsg(ms.message);
+        sub.textContent = state.locale === 'en'
+          ? (msgText + ' (' + models.length + ' available)')
+          : (msgText + '（共 ' + models.length + ' 项）');
       } else {
-        sub.textContent = '共 ' + models.length + ' 项可选模型';
+        sub.textContent = state.locale === 'en'
+          ? (models.length + ' models available')
+          : ('共 ' + models.length + ' 项可选模型');
       }
     }
   }
@@ -2497,7 +2680,7 @@
     const btn = document.getElementById('btnRefreshModels');
     if (btn) {
       btn.disabled = true;
-      btn.textContent = '刷新中...';
+      btn.textContent = t('modelRefreshing');
     }
     const prevSelection = getSelectedModelValue();
     renderModelSelector(prevSelection);
@@ -2518,7 +2701,7 @@
       state.modelsRefreshing = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = '刷新列表';
+        btn.textContent = t('btnRefreshModels');
       }
       renderModelSelector(prevSelection);
     }
@@ -2621,6 +2804,22 @@
     markDirty();
   }
 
+  async function openExternal(url) {
+    try {
+      await callGo('OpenExternalURL', url);
+    } catch (err) {
+      showToast((state.locale === 'en' ? 'Failed to open link: ' : '打开链接失败：') + err);
+    }
+  }
+
+  async function openAuditLogs() {
+    try {
+      await callGo('OpenAuditLogDir');
+    } catch (err) {
+      showToast((state.locale === 'en' ? 'Failed to open audit log folder: ' : '打开审计日志目录失败：') + err);
+    }
+  }
+
   function toggleAdv() {
     const card = document.getElementById('advCard');
     const open = card.style.display === 'none';
@@ -2643,6 +2842,10 @@
       state.zedSnippet = res.zed_snippet || '';
       state.wrapperPath = res.wrapper_path || '';
       state.mcpConfigPath = res.mcp_config_path || '';
+      const verEl = document.getElementById('appVersionBadge');
+      if (verEl && res.app_version) {
+        verEl.textContent = res.app_version.startsWith('v') ? res.app_version : ('v' + res.app_version);
+      }
       document.getElementById('zedSnippet').textContent = state.zedSnippet;
       renderConfigForm();
       renderReport();
@@ -2806,7 +3009,7 @@
     const btn = document.getElementById('btnRecheckAx');
     if (showFeedback && btn) {
       btn.disabled = true;
-      btn.textContent = '复查中...';
+      btn.textContent = t('chipChecking') + '...';
     }
     try {
       const res = await callGo('CheckAccessibility');
@@ -2828,7 +3031,7 @@
       axCheckBusy = false;
       if (showFeedback && btn) {
         btn.disabled = false;
-        btn.textContent = '立即复查';
+        btn.textContent = t('btnRecheckNow');
       }
     }
     return false;
@@ -2951,24 +3154,43 @@
 
   async function applyOrca() {
     const rep = state.report;
-    if (rep && rep.orca && rep.orca.running) {
-      openOrcaRestartModal();
-      return;
+    const isRunning = !!(rep && rep.orca && rep.orca.running);
+    const noteEl = document.getElementById('orcaRunningNote');
+    const confirmBtn = document.getElementById('orcaRestartConfirmBtn');
+    if (noteEl) noteEl.style.display = isRunning ? 'block' : 'none';
+    if (confirmBtn) confirmBtn.textContent = isRunning ? t('orcaModalConfirmRestart') : t('orcaModalConfirmWrite');
+    openOrcaRestartModal();
+  }
+
+  async function confirmApplyOrcaAction() {
+    const rep = state.report;
+    const isRunning = !!(rep && rep.orca && rep.orca.running);
+    if (isRunning) {
+      return confirmApplyOrcaWithRestart();
     }
+    const btn = document.getElementById('orcaRestartConfirmBtn');
+    const cancelBtn = document.getElementById('orcaRestartCancelBtn');
+    if (btn) { btn.disabled = true; btn.textContent = t('orcaModalWriting'); }
+    if (cancelBtn) cancelBtn.disabled = true;
     const slot = document.getElementById('orcaSlot').value;
     try {
       const res = await callGo('ApplyOrcaConfig', slot);
+      closeOrcaRestartModal();
       handleApplyOrcaResult(res);
       await runRecheck(true);
     } catch (err) {
-      showToast('配置 Orca 失败：' + err);
+      closeOrcaRestartModal();
+      showToast((state.locale === 'en' ? 'Failed to configure Orca: ' : '配置 Orca 失败：') + err);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = t('orcaModalConfirmWrite'); }
+      if (cancelBtn) cancelBtn.disabled = false;
     }
   }
 
   async function confirmApplyOrcaWithRestart() {
     const btn = document.getElementById('orcaRestartConfirmBtn');
     const cancelBtn = document.getElementById('orcaRestartCancelBtn');
-    if (btn) { btn.disabled = true; btn.textContent = '正在重启并写入...'; }
+    if (btn) { btn.disabled = true; btn.textContent = t('orcaModalRestarting'); }
     if (cancelBtn) cancelBtn.disabled = true;
     const slot = document.getElementById('orcaSlot').value;
     try {
@@ -2978,9 +3200,9 @@
       await runRecheck(true);
     } catch (err) {
       closeOrcaRestartModal();
-      showToast('配置 Orca 失败：' + err);
+      showToast((state.locale === 'en' ? 'Failed to configure Orca: ' : '配置 Orca 失败：') + err);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '重启 Orca 并写入配置'; }
+      if (btn) { btn.disabled = false; btn.textContent = t('orcaModalConfirmRestart'); }
       if (cancelBtn) cancelBtn.disabled = false;
     }
   }
@@ -3155,7 +3377,7 @@
           { id: 'gemini-4-neon', name: 'Neon' },
           { id: 'gemini-4-carbon', name: 'Carbon' },
           { id: 'gemini-4-helium', name: 'Helium' },
-          { id: 'gemini-auto', name: '自动' },
+          { id: 'gemini-auto', name: t('modelAutoName') },
         ]);
     const current = (activeSess && activeSess.model) || (state.config && state.config.model) || (models[0] && models[0].id) || 'gemini-4-neon';
     const optsKey = models.map(m => m.id + '|' + (m.name || m.id)).join(';;');
@@ -3263,7 +3485,7 @@
     strip.innerHTML = chatState.pendingImages.map((img, i) =>
       '<div class="chat-paste-thumb">'
       + '<img src="' + img.preview_url + '" alt="paste" />'
-      + '<button class="chat-paste-rm" onclick="chatRemovePendingImage(' + i + ')" title="移除">×</button>'
+      + '<button class="chat-paste-rm" onclick="chatRemovePendingImage(' + i + ')" title="' + escHTML(t('chatRemoveImage')) + '">×</button>'
       + '</div>'
     ).join('');
   }
@@ -3277,8 +3499,8 @@
       const txt = document.getElementById('globalTakeoverBannerText');
       if (txt) {
         txt.textContent = tk.state === 'paused_auto_idle'
-          ? '检测到活跃操作已临时暂停接管，静默后自动恢复或立即手动恢复'
-          : '自动接管已暂停，所有客户端（含 Orca 与聊天测试）请求将被拦截';
+          ? t('chatPausedAutoIdle')
+          : t('chatPausedManual');
       }
     }
     const banner = document.getElementById('chatPausedBanner');
@@ -3388,10 +3610,10 @@
   function renderChatStepsHTML(thoughts, isLive) {
     if (!thoughts || thoughts.length === 0) return '';
     const title = isLive
-      ? ('执行中（' + thoughts.length + ' 步）')
-      : ('执行步骤（' + thoughts.length + ' 步）');
+      ? (state.locale === 'en' ? ('Running (' + thoughts.length + ' steps)') : ('执行中（' + thoughts.length + ' 步）'))
+      : (state.locale === 'en' ? ('Steps (' + thoughts.length + ')') : ('执行步骤（' + thoughts.length + ' 步）'));
     const chevron = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>';
-    const doneRow = isLive ? '' : '<div class="chat-step-done">' + SVG_CHECK + '<span>完成</span></div>';
+    const doneRow = isLive ? '' : '<div class="chat-step-done">' + SVG_CHECK + '<span>' + escHTML(t('chatStepDone')) + '</span></div>';
     return '<details class="chat-steps"' + (isLive ? ' open' : '') + '>'
       + '<summary><span>' + escHTML(title) + '</span>' + chevron + '</summary>'
       + '<div class="chat-steps-list">'
@@ -3410,20 +3632,21 @@
     const curSending = !!(curStream && curStream.sending);
 
     if (sendBtn) {
-      sendBtn.textContent = curSending ? '停止' : '发送';
+      sendBtn.textContent = curSending ? t('btnStop') : t('btnSend');
     }
     renderChatPausedBanner();
 
     if (chatState.sessions.length === 0) {
-      listEl.innerHTML = '<div style="padding:14px 8px;text-align:center;color:var(--text-tertiary);font-size:11px;">暂无对话</div>';
+      listEl.innerHTML = '<div style="padding:14px 8px;text-align:center;color:var(--text-tertiary);font-size:11px;">' + escHTML(t('chatNoSessions')) + '</div>';
     } else {
       listEl.innerHTML = chatState.sessions.map(s => {
         const st = chatGetStream(s.id);
-        const busyDot = (st && st.sending) ? '<span class="chat-sess-busy" title="执行中"></span>' : '';
+        const busyDot = (st && st.sending) ? '<span class="chat-sess-busy" title="' + escHTML(t('chatRunning')) + '"></span>' : '';
+        const dispTitle = (!s.title || s.title === '新对话') ? t('chatNewSessionTitle') : s.title;
         return '<div class="chat-sess-item' + (s.id === chatState.activeId ? ' active' : '') + '" onclick="chatSelectSession(\'' + escHTML(s.id) + '\')">'
           + busyDot
-          + '<span class="chat-sess-title">' + escHTML(s.title || '新对话') + '</span>'
-          + '<button class="chat-sess-del" title="删除对话" onclick="chatDeleteSession(event, \'' + escHTML(s.id) + '\')">'
+          + '<span class="chat-sess-title">' + escHTML(dispTitle) + '</span>'
+          + '<button class="chat-sess-del" title="' + escHTML(t('chatDeleteSession')) + '" onclick="chatDeleteSession(event, \'' + escHTML(s.id) + '\')">'
           + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
           + '</button></div>';
       }).join('');
@@ -3433,7 +3656,7 @@
     renderChatModelSelect(active);
     const msgs = (active && active.messages) || [];
     if (msgs.length === 0 && !curSending) {
-      msgEl.innerHTML = '<div class="chat-empty">发送消息或粘贴图片，测试本地对话链路（支持多会话并发）</div>';
+      msgEl.innerHTML = '<div class="chat-empty">' + escHTML(t('chatEmptyMulti')) + '</div>';
       return;
     }
 
@@ -3449,22 +3672,22 @@
       }
       if (m.tool_calls && m.tool_calls.length > 0) {
         inner += '<div class="chat-tool-tags">' + m.tool_calls.map(tc =>
-          '<span class="chat-tool-tag">' + escHTML(tc.title || '工具调用') + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
+          '<span class="chat-tool-tag">' + escHTML(tc.title || t('chatToolCall')) + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
         ).join('') + '</div>';
       }
       if (m.text) inner += escHTML(m.text);
       if (m.error) {
         inner += '<div class="chat-err">' + escHTML(m.error);
         if (m.error_code === 'accessibility_denied') {
-          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="switchPane(\'setup\'); runRecheck();">前往第 1 步重新授权</button></div>';
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="switchPane(\'setup\'); runRecheck();">' + escHTML(t('chatActReauth')) + '</button></div>';
         } else if (m.error_code === 'takeover_paused') {
-          inner += '<div style="margin-top:6px;"><button class="btn btn-sm btn-primary" onclick="chatResumeTakeover()">恢复接管</button></div>';
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm btn-primary" onclick="chatResumeTakeover()">' + escHTML(t('chatActResume')) + '</button></div>';
         } else if (m.error_code === 'gemini_not_running') {
-          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="launchGeminiAndCheck()">打开 Gemini 应用</button></div>';
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="launchGeminiAndCheck()">' + escHTML(t('chatActOpenGemini')) + '</button></div>';
         } else if (m.error_code === 'session_busy') {
-          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatCancelActive()">停止当前回复</button></div>';
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatCancelActive()">' + escHTML(t('chatActStop')) + '</button></div>';
         } else if (m.error_code === 'disconnected') {
-          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatNewSession()">新建对话重试</button></div>';
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatNewSession()">' + escHTML(t('chatActNewRetry')) + '</button></div>';
         }
         inner += '</div>';
       }
@@ -3478,10 +3701,10 @@
       }
       if (curStream.tools.length > 0) {
         live += '<div class="chat-tool-tags">' + curStream.tools.map(tc =>
-          '<span class="chat-tool-tag">' + escHTML(tc.title || '工具调用') + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
+          '<span class="chat-tool-tag">' + escHTML(tc.title || t('chatToolCall')) + (tc.status ? ' · ' + escHTML(tc.status) : '') + '</span>'
         ).join('') + '</div>';
       }
-      live += curStream.text ? escHTML(curStream.text) : '<span style="color:var(--text-tertiary);">正在等待回复...</span>';
+      live += curStream.text ? escHTML(curStream.text) : '<span style="color:var(--text-tertiary);">' + escHTML(t('chatWaitingReply')) + '</span>';
       html += '<div class="chat-msg assistant">' + live + '</div>';
     }
     msgEl.innerHTML = html;

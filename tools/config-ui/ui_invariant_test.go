@@ -79,9 +79,10 @@ func TestInvariant_NoJargonInUI(t *testing.T) {
 		s = s[:start]
 	}
 	visibleText := reHTMLTag.ReplaceAllString(s, " ")
-	// Owner explicitly approved the app brand name "Gemini ACP 配置" / "Gemini ACP Config".
-	visibleText = strings.ReplaceAll(visibleText, "Gemini ACP 配置", "Gemini Config")
-	visibleText = strings.ReplaceAll(visibleText, "Gemini ACP Config", "Gemini Config")
+	// Owner explicitly approved the app brand name "Gemini ACP".
+	visibleText = strings.ReplaceAll(visibleText, "Gemini ACP 配置", "Gemini")
+	visibleText = strings.ReplaceAll(visibleText, "Gemini ACP Config", "Gemini")
+	visibleText = strings.ReplaceAll(visibleText, "Gemini ACP", "Gemini")
 
 	forbidden := []string{
 		"ACP",
@@ -565,8 +566,7 @@ func TestInvariant_BilingualI18nAndDisposableNote(t *testing.T) {
 		t.Errorf("frontend/index.html must not contain misleading copy \"关闭即退出\"")
 	}
 	for _, mustHave := range []string{
-		"Gemini ACP 配置",
-		"Gemini ACP Config",
+		"Gemini ACP",
 		"sb-brand-blue",
 		"配完可完全退出",
 		"Safe to quit after setup",
