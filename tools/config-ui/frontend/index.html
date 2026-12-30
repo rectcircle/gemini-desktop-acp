@@ -1738,15 +1738,18 @@
           </div>
         </div>
 
-        <button class="group-toggle" id="advToggleBtn" onclick="toggleAdv()" aria-expanded="false">
-          <span class="group-label" data-i18n="prefAdvTitle">高级设置（4 项）</span>
-          <span class="group-toggle-action">
-            <span id="advLabel" data-i18n="advExpand">展开</span>
-            <svg class="chev" id="advChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
-          </span>
-        </button>
+        <div class="group-header" style="margin-top:16px;">
+          <span class="group-label" data-i18n="prefAdvTitle">高级设置</span>
+        </div>
 
-        <div class="card" id="advCard" style="display:none;">
+        <div class="card" id="advCard">
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title" data-i18n="advMCPHTTPAddr">本地工具服务地址</div>
+              <div class="row-sub" data-i18n="advMCPHTTPAddrSub">仅限本机回环地址（默认 127.0.0.1:47321），修改后同步到 Gemini 配置；新会话生效，如未生效请重启 Gemini</div>
+            </div>
+            <input type="text" class="cfg-text" id="cfgMCPHTTPAddr" value="127.0.0.1:47321" placeholder="127.0.0.1:47321" style="width:170px;" oninput="markDirty()" />
+          </div>
           <div class="row">
             <div class="row-main"><div class="row-title" data-i18n="advMaxConc">最大并发数</div></div>
             <input type="number" class="cfg-num" id="cfgMaxConc" value="10" min="1" max="20" oninput="markDirty()" />
@@ -1960,9 +1963,12 @@
       prefAuditLogs: '本地工具审计日志',
       prefAuditLogsSub: '按天记录命令与文件操作（保留 14 天）',
       btnOpenFolder: '打开目录',
-      prefAdvTitle: '高级设置（4 项）',
-      advExpand: '展开',
-      advCollapse: '收起',
+      prefAdvTitle: '高级设置',
+      advMCPHTTPAddr: '本地工具服务地址',
+      advMCPHTTPAddrSub: '仅限本机回环地址（默认 127.0.0.1:47321），修改后同步到 Gemini 配置；新会话生效，如未生效请重启 Gemini',
+      toastSaved: '偏好设置已保存',
+      toastSavedPortChanged: '端口已保存并同步到 Gemini 配置；新会话生效，如已打开对话未生效请重开会话或重启 Gemini',
+      toastReset: '已恢复默认设置',
       advMaxConc: '最大并发数',
       advTurnTimeout: '单轮超时 (秒)',
       advCooldown: '操作间隔 (ms)',
@@ -2125,9 +2131,12 @@
       prefAuditLogs: 'Local Tool Audit Logs',
       prefAuditLogsSub: 'Daily log of commands and file operations (kept 14 days)',
       btnOpenFolder: 'Open Folder',
-      prefAdvTitle: 'Advanced (4 items)',
-      advExpand: 'Expand',
-      advCollapse: 'Collapse',
+      prefAdvTitle: 'Advanced',
+      advMCPHTTPAddr: 'Local Tool Address',
+      advMCPHTTPAddrSub: 'Loopback address only (default 127.0.0.1:47321). Syncs to Gemini config on save; applies to new sessions (restart Gemini if needed)',
+      toastSaved: 'Preferences saved',
+      toastSavedPortChanged: 'Address saved and synced to Gemini config. Applies to new sessions; reopen active chats or restart Gemini if needed',
+      toastReset: 'Restored default preferences',
       advMaxConc: 'Max Concurrency',
       advTurnTimeout: 'Turn Timeout (s)',
       advCooldown: 'Dispatch Cooldown (ms)',
@@ -2275,11 +2284,6 @@
     if (titleEl && paneKey) titleEl.textContent = t(paneKey);
     const themeEl = document.getElementById('sbThemeName');
     if (themeEl) themeEl.textContent = state.theme === 'obsidian-dark' ? t('themeDark') : t('themeLight');
-    const advCard = document.getElementById('advCard');
-    const advLabel = document.getElementById('advLabel');
-    if (advCard && advLabel) {
-      advLabel.textContent = advCard.style.display !== 'none' ? t('advCollapse') : t('advExpand');
-    }
     if (state.report) {
       renderReport(state.report);
     }
@@ -2745,6 +2749,8 @@
     if (cooldownInput) cooldownInput.value = cfg.dispatch_cooldown_ms || 2500;
     const bgSecInput = document.getElementById('cfgBgSec');
     if (bgSecInput) bgSecInput.value = cfg.bg_inspect_sec || 18;
+    const mcpAddrInput = document.getElementById('cfgMCPHTTPAddr');
+    if (mcpAddrInput) mcpAddrInput.value = cfg.mcp_http_addr || '127.0.0.1:47321';
 
     state.dirty = false;
     document.getElementById('toolbarSave').classList.remove('dirty');
@@ -2777,6 +2783,7 @@
       turn_timeout_sec: parseInt(document.getElementById('cfgTurnTimeoutSec').value, 10) || 7200,
       dispatch_cooldown_ms: parseInt(document.getElementById('cfgCooldown').value, 10) || 2500,
       bg_inspect_sec: parseInt(document.getElementById('cfgBgSec').value, 10) || 18,
+      mcp_http_addr: ((document.getElementById('cfgMCPHTTPAddr') && document.getElementById('cfgMCPHTTPAddr').value) || '').trim() || '127.0.0.1:47321',
       launch_app: base.launch_app || '',
       bundle_match: base.bundle_match || '',
       ax_helper: base.ax_helper || '',
@@ -2818,15 +2825,6 @@
     } catch (err) {
       showToast((state.locale === 'en' ? 'Failed to open audit log folder: ' : '打开审计日志目录失败：') + err);
     }
-  }
-
-  function toggleAdv() {
-    const card = document.getElementById('advCard');
-    const open = card.style.display === 'none';
-    card.style.display = open ? 'block' : 'none';
-    document.getElementById('advLabel').textContent = open ? t('advCollapse') : t('advExpand');
-    document.getElementById('advChev').classList.toggle('open', open);
-    document.getElementById('advToggleBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   async function loadInitial() {
@@ -3103,24 +3101,28 @@
 
   async function saveConfig() {
     try {
+      const prevAddr = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim();
       const next = collectConfigFromForm();
+      const addrChanged = (next.mcp_http_addr || '127.0.0.1:47321').trim() !== prevAddr;
       state.config = await callGo('SaveConfig', next);
       renderConfigForm();
       await loadInitial();
-      showToast('偏好设置已保存');
+      showToast(addrChanged ? t('toastSavedPortChanged') : t('toastSaved'));
     } catch (err) {
-      showToast('保存失败：' + err);
+      showToast((state.locale === 'en' ? 'Save failed: ' : '保存失败：') + err);
     }
   }
 
   async function resetConfig() {
     try {
+      const prevAddr = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim();
       state.config = await callGo('ResetConfig');
+      const addrChanged = ((state.config && state.config.mcp_http_addr) || '127.0.0.1:47321').trim() !== prevAddr;
       renderConfigForm();
       await loadInitial();
-      showToast('已恢复默认设置');
+      showToast(addrChanged ? t('toastSavedPortChanged') : t('toastReset'));
     } catch (err) {
-      showToast('恢复默认失败：' + err);
+      showToast((state.locale === 'en' ? 'Reset failed: ' : '恢复默认失败：') + err);
     }
   }
 

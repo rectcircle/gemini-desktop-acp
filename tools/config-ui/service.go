@@ -272,24 +272,44 @@ func (s *ConfigService) SaveConfig(cfg cfgstore.Config) (cfgstore.Config, error)
 		return cfg, err
 	}
 	saved, _, _ := cfgstore.Load(s.configPath)
+
+	// When built-in local MCP is already registered in ~/.gemini/config/mcp_config.json
+	// and the loopback address changed, sync ONLY our entry without touching user entries.
+	mcpConfigPath := s.resolvedMCPConfigPath()
+	if saved.MCPHTTPAddr != existing.MCPHTTPAddr &&
+		installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) {
+		endpointURL := cfgstore.BuildLoopbackMCPURL(saved.MCPHTTPAddr)
+		if _, err := installer.MergeMCPConfigJSON(mcpConfigPath, installer.DefaultServerName, endpointURL); err != nil {
+			return saved, fmt.Errorf("配置已保存，但同步 ~/.gemini/config/mcp_config.json 失败：%w", err)
+		}
+	}
 	return saved, nil
 }
 
 func (s *ConfigService) ResetConfig() (cfgstore.Config, error) {
 	def := cfgstore.DefaultConfig()
+	existing, exists, _ := cfgstore.Load(s.configPath)
 	// Scheme A: align default preferred_tool with locally installed built-in MCP
 	// so resetting preferences never silently disables an already-registered gemini-local-mcp.
-	mcpRegistered := installer.IsRegisteredInMCPConfig(s.resolvedMCPConfigPath(), installer.DefaultServerName) ||
+	mcpConfigPath := s.resolvedMCPConfigPath()
+	mcpRegistered := installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) ||
 		installer.IsRegisteredInSettings(s.resolvedSettingsPath(), installer.DefaultServerName)
 	if mcpRegistered {
 		def.PreferredTool = cfgstore.DefaultPreferredToolName
-		if existing, exists, _ := cfgstore.Load(s.configPath); exists {
+		if exists {
 			def.MCPDisclaimerAcceptedAt = existing.MCPDisclaimerAcceptedAt
 			def.MCPAppConnectedAt = existing.MCPAppConnectedAt
 		}
 	}
 	if err := cfgstore.Save(s.configPath, def); err != nil {
 		return def, err
+	}
+	if installer.IsRegisteredInMCPConfig(mcpConfigPath, installer.DefaultServerName) &&
+		(!exists || existing.MCPHTTPAddr != def.MCPHTTPAddr) {
+		endpointURL := cfgstore.BuildLoopbackMCPURL(def.MCPHTTPAddr)
+		if _, err := installer.MergeMCPConfigJSON(mcpConfigPath, installer.DefaultServerName, endpointURL); err != nil {
+			return def, fmt.Errorf("已恢复默认设置，但同步 ~/.gemini/config/mcp_config.json 失败：%w", err)
+		}
 	}
 	return def, nil
 }
@@ -418,6 +438,7 @@ func (s *ConfigService) EnableLocalMCP(acceptedDisclaimer bool) EnableMCPResult 
 		ServerName:     installer.DefaultServerName,
 		SourceBinPath:  acpBin,
 		SandboxBinPath: sandboxBinPath,
+		EndpointURL:    cfgstore.BuildLoopbackMCPURL(cfg.MCPHTTPAddr),
 	})
 
 	binForCLI := pathBRes.BinaryPath

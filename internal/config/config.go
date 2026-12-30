@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,7 @@ const (
 	DefaultTurnTimeoutSec      = 7200
 	DefaultBundleMatch         = "/Veneer/"
 	DefaultPreferredToolName   = "@gemini-local-mcp"
+	DefaultMCPHTTPAddr         = "127.0.0.1:47321"
 )
 
 // FileConfig represents the unified ~/.local/share/gemini-desktop-acp/config.json schema
@@ -50,6 +52,7 @@ type FileConfig struct {
 	BundleMatch        string `json:"bundle_match"`
 	AxHelper           string `json:"ax_helper"`
 	AcpBin             string `json:"acp_bin"`
+	MCPHTTPAddr        string `json:"mcp_http_addr,omitempty"`
 
 	// Metadata
 	MCPDisclaimerAcceptedAt string `json:"mcp_disclaimer_accepted_at,omitempty"`
@@ -99,6 +102,7 @@ func DefaultConfig() FileConfig {
 		BundleMatch:         DefaultBundleMatch,
 		AxHelper:            axHelper,
 		AcpBin:              acpBin,
+		MCPHTTPAddr:         DefaultMCPHTTPAddr,
 	}
 }
 
@@ -187,6 +191,10 @@ func (c *FileConfig) Normalize() {
 	if strings.TrimSpace(c.AcpBin) == "" {
 		c.AcpBin = def.AcpBin
 	}
+	c.MCPHTTPAddr = strings.TrimSpace(c.MCPHTTPAddr)
+	if c.MCPHTTPAddr == "" {
+		c.MCPHTTPAddr = DefaultMCPHTTPAddr
+	}
 }
 
 func clampInt(v, minV, maxV int) int {
@@ -230,6 +238,28 @@ func (c FileConfig) Validate() error {
 	}
 	if c.TurnTimeoutSec < 30 || c.TurnTimeoutSec > 86400 {
 		return fmt.Errorf("turn_timeout_sec %d out of range [30, 86400]", c.TurnTimeoutSec)
+	}
+	if err := validateLoopbackAddr(c.MCPHTTPAddr); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateLoopbackAddr(addr string) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return nil
+	}
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid mcp_http_addr %q: expected host:port", addr)
+	}
+	if host != "127.0.0.1" && host != "::1" && !strings.EqualFold(host, "localhost") {
+		return fmt.Errorf("invalid mcp_http_addr %q: must use loopback host (127.0.0.1, localhost, or ::1)", addr)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid mcp_http_addr %q: port must be 1..65535", addr)
 	}
 	return nil
 }
@@ -329,6 +359,7 @@ func (c FileConfig) EnvMap() map[string]string {
 		"GEMINI_DESKTOP_BUNDLE_MATCH":         c.BundleMatch,
 		"GEMINI_DESKTOP_AX_HELPER":            ExpandHome(c.AxHelper),
 		"GEMINI_DESKTOP_ACP_BIN":              ExpandHome(c.AcpBin),
+		"GEMINI_DESKTOP_MCP_HTTP_ADDR":        c.MCPHTTPAddr,
 	}
 	if strings.TrimSpace(c.PreferredTool) != "" {
 		m["GEMINI_DESKTOP_PREFERRED_TOOL"] = strings.TrimSpace(c.PreferredTool)

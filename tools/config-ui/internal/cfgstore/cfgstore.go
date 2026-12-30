@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -23,6 +25,7 @@ const (
 	DefaultTurnTimeoutSec      = 7200
 	DefaultBundleMatch         = "/Veneer/"
 	DefaultPreferredToolName   = "@gemini-local-mcp"
+	DefaultMCPHTTPAddr         = "127.0.0.1:47321"
 )
 
 // Config represents the unified ~/.local/share/gemini-desktop-acp/config.json.
@@ -44,6 +47,7 @@ type Config struct {
 	BundleMatch         string `json:"bundle_match"`
 	AxHelper            string `json:"ax_helper"`
 	AcpBin              string `json:"acp_bin"`
+	MCPHTTPAddr         string `json:"mcp_http_addr,omitempty"`
 
 	MCPDisclaimerAcceptedAt string `json:"mcp_disclaimer_accepted_at,omitempty"`
 	MCPAppConnectedAt       string `json:"mcp_app_connected_at,omitempty"`
@@ -123,6 +127,7 @@ func DefaultConfig() Config {
 		BundleMatch:         DefaultBundleMatch,
 		AxHelper:            axHelper,
 		AcpBin:              acpBin,
+		MCPHTTPAddr:         DefaultMCPHTTPAddr,
 	}
 }
 
@@ -191,6 +196,10 @@ func (c *Config) Normalize() {
 	if strings.TrimSpace(c.AcpBin) == "" {
 		c.AcpBin = def.AcpBin
 	}
+	c.MCPHTTPAddr = strings.TrimSpace(c.MCPHTTPAddr)
+	if c.MCPHTTPAddr == "" {
+		c.MCPHTTPAddr = DefaultMCPHTTPAddr
+	}
 }
 
 func clampInt(v, minV, maxV int) int {
@@ -234,7 +243,39 @@ func (c Config) Validate() error {
 	if c.TurnTimeoutSec < 30 || c.TurnTimeoutSec > 86400 {
 		return fmt.Errorf("turn_timeout_sec %d out of range [30, 86400]", c.TurnTimeoutSec)
 	}
+	if err := ValidateMCPHTTPAddr(c.MCPHTTPAddr); err != nil {
+		return err
+	}
 	return nil
+}
+
+// ValidateMCPHTTPAddr ensures the configured local MCP address is a valid loopback host:port.
+func ValidateMCPHTTPAddr(addr string) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return nil
+	}
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid mcp_http_addr %q: expected host:port (e.g. 127.0.0.1:47321)", addr)
+	}
+	if host != "127.0.0.1" && host != "::1" && !strings.EqualFold(host, "localhost") {
+		return fmt.Errorf("invalid mcp_http_addr %q: must use loopback host (127.0.0.1, localhost, or ::1)", addr)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid mcp_http_addr %q: port must be between 1 and 65535", addr)
+	}
+	return nil
+}
+
+// BuildLoopbackMCPURL constructs the full Streamable HTTP MCP endpoint URL for addr.
+func BuildLoopbackMCPURL(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		addr = DefaultMCPHTTPAddr
+	}
+	return "http://" + addr + "/mcp"
 }
 
 func Load(path string) (Config, bool, error) {

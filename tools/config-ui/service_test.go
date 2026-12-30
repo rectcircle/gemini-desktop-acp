@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -217,5 +218,78 @@ func TestTakeoverLoadsOlderDiskStateOnStartup(t *testing.T) {
 	snap := mgr.Snapshot()
 	if snap.State != "paused_manual" {
 		t.Fatalf("expected startup syncFromDisk to adopt older paused_manual state from takeover.json, got %+v", snap)
+	}
+}
+
+func TestSaveConfigSyncsMCPHTTPAddrPreservingOtherEntries(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	mcpCfgPath := filepath.Join(dir, "mcp_config.json")
+	settingsPath := filepath.Join(dir, "settings.json")
+
+	// Pre-populate mcp_config.json with both gemini-local-mcp and a third-party user entry.
+	initialMCP := `{
+  "mcpServers": {
+    "gemini-local-mcp": {
+      "command": "http://127.0.0.1:47321/mcp"
+    },
+    "user-custom-mcp": {
+      "command": "/usr/local/bin/my-mcp",
+      "args": ["--serve"]
+    }
+  }
+}`
+	if err := os.WriteFile(mcpCfgPath, []byte(initialMCP), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := &ConfigService{
+		configPath:    cfgPath,
+		mcpConfigPath: mcpCfgPath,
+		settingsPath:  settingsPath,
+	}
+
+	cfg := cfgstore.DefaultConfig()
+	cfg.MCPHTTPAddr = "127.0.0.1:48123"
+	saved, err := svc.SaveConfig(cfg)
+	if err != nil {
+		t.Fatalf("SaveConfig failed: %v", err)
+	}
+	if saved.MCPHTTPAddr != "127.0.0.1:48123" {
+		t.Fatalf("expected saved MCPHTTPAddr=127.0.0.1:48123, got %q", saved.MCPHTTPAddr)
+	}
+
+	raw, err := os.ReadFile(mcpCfgPath)
+	if err != nil {
+		t.Fatalf("read mcp_config.json: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse mcp_config.json: %v", err)
+	}
+	servers := doc["mcpServers"].(map[string]any)
+	local := servers["gemini-local-mcp"].(map[string]any)
+	if local["command"] != "http://127.0.0.1:48123/mcp" {
+		t.Fatalf("expected updated URL http://127.0.0.1:48123/mcp, got %v", local["command"])
+	}
+	other, ok := servers["user-custom-mcp"].(map[string]any)
+	if !ok || other["command"] != "/usr/local/bin/my-mcp" {
+		t.Fatalf("expected user-custom-mcp entry to be preserved untouched, got %+v", other)
+	}
+}
+
+func TestSaveConfigRejectsNonLoopbackMCPHTTPAddr(t *testing.T) {
+	dir := t.TempDir()
+	svc := &ConfigService{
+		configPath:    filepath.Join(dir, "config.json"),
+		mcpConfigPath: filepath.Join(dir, "mcp_config.json"),
+		settingsPath:  filepath.Join(dir, "settings.json"),
+	}
+	for _, bad := range []string{"0.0.0.0:47321", "192.168.1.10:47321", "127.0.0.1:99999", "not-a-host-port"} {
+		cfg := cfgstore.DefaultConfig()
+		cfg.MCPHTTPAddr = bad
+		if _, err := svc.SaveConfig(cfg); err == nil {
+			t.Fatalf("expected SaveConfig to reject invalid mcp_http_addr %q", bad)
+		}
 	}
 }
