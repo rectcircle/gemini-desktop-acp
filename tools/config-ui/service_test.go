@@ -340,3 +340,91 @@ func TestSaveConfigChatClientClosePolicyOnPortChange(t *testing.T) {
 		t.Fatal("expected SaveConfig not to close busy chatClient during an active turn")
 	}
 }
+
+func TestOverlaySyncStateMachine_NoFlickerAndDebounce(t *testing.T) {
+	b1 := TakeoverBounds{X: 100, Y: 100, Width: 900, Height: 700}
+	b2 := TakeoverBounds{X: 140, Y: 120, Width: 900, Height: 700}
+
+	// 1. First appearance creates windows once.
+	op, showing, miss := computeOverlaySyncOp(false, false, TakeoverBounds{}, true, true, b1, 0)
+	if op != overlayOpShowNew || !showing || miss != 0 {
+		t.Fatalf("first show = (%v, %v, %d), want (ShowNew, true, 0)", op, showing, miss)
+	}
+
+	// 2. Steady-state 150ms ticks at identical bounds MUST be pure no-op (zero Z-order swap flicker).
+	for i := 0; i < 20; i++ {
+		op, showing, miss = computeOverlaySyncOp(true, true, b1, true, true, b1, miss)
+		if op != overlayOpNoop || !showing || miss != 0 {
+			t.Fatalf("steady tick %d = (%v, %v, %d), want (Noop, true, 0)", i, op, showing, miss)
+		}
+	}
+
+	// 3. Window moved while already visible -> MoveOnly (never ShowExisting / ShowInactive).
+	op, showing, miss = computeOverlaySyncOp(true, true, b1, true, true, b2, 0)
+	if op != overlayOpMoveOnly || !showing || miss != 0 {
+		t.Fatalf("move while visible = (%v, %v, %d), want (MoveOnly, true, 0)", op, showing, miss)
+	}
+
+	// 4. Single-tick transient query miss while state=controlled -> debounced (stays visible).
+	op, showing, miss = computeOverlaySyncOp(true, true, b2, true, false, TakeoverBounds{}, 0)
+	if op != overlayOpNoop || !showing || miss != 1 {
+		t.Fatalf("transient single miss = (%v, %v, %d), want (Noop, true, 1)", op, showing, miss)
+	}
+
+	// 5. Recovery on next tick resets miss counter with zero flicker.
+	op, showing, miss = computeOverlaySyncOp(true, true, b2, true, true, b2, miss)
+	if op != overlayOpNoop || !showing || miss != 0 {
+		t.Fatalf("recovery tick = (%v, %v, %d), want (Noop, true, 0)", op, showing, miss)
+	}
+
+	// 6. Two consecutive misses hide cleanly.
+	_, showing, miss = computeOverlaySyncOp(true, true, b2, true, false, TakeoverBounds{}, 0)
+	op, showing, miss = computeOverlaySyncOp(showing, true, b2, true, false, TakeoverBounds{}, miss)
+	if op != overlayOpHide || showing || miss != 0 {
+		t.Fatalf("second consecutive miss = (%v, %v, %d), want (Hide, false, 0)", op, showing, miss)
+	}
+
+	// 7. Re-appearing from hidden uses ShowExisting once.
+	op, showing, miss = computeOverlaySyncOp(false, true, b2, true, true, b2, 0)
+	if op != overlayOpShowExisting || !showing || miss != 0 {
+		t.Fatalf("re-show from hidden = (%v, %v, %d), want (ShowExisting, true, 0)", op, showing, miss)
+	}
+
+	// 8. Explicit state exit (idle/paused) hides immediately with zero debounce.
+	op, showing, miss = computeOverlaySyncOp(true, true, b2, false, false, TakeoverBounds{}, 0)
+	if op != overlayOpHide || showing || miss != 0 {
+		t.Fatalf("explicit state exit = (%v, %v, %d), want (Hide, false, 0)", op, showing, miss)
+	}
+
+	// 9. Already hidden + not wanted -> Noop (no redundant Hide calls).
+	op, showing, miss = computeOverlaySyncOp(false, true, b2, false, false, TakeoverBounds{}, 0)
+	if op != overlayOpNoop || showing || miss != 0 {
+		t.Fatalf("already hidden = (%v, %v, %d), want (Noop, false, 0)", op, showing, miss)
+	}
+}
+
+func TestGetBootstrapState_ZeroSubprocessFastPath(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg := cfgstore.DefaultConfig()
+	cfg.StateDir = filepath.Join(dir, "state")
+	if err := cfgstore.Save(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	// checker is intentionally nil: GetBootstrapState must never invoke health.Checker or ProbePrivateSpace.
+	svc := &ConfigService{
+		configPath:    cfgPath,
+		mcpConfigPath: filepath.Join(dir, "mcp_config.json"),
+		takeoverMgr:   NewTakeoverOverlayManager(cfgPath),
+	}
+	boot := svc.GetBootstrapState()
+	if boot.AppVersion == "" {
+		t.Fatal("expected non-empty AppVersion from GetBootstrapState")
+	}
+	if boot.Config.MCPHTTPAddr != cfg.MCPHTTPAddr {
+		t.Fatalf("expected MCPHTTPAddr=%q, got %q", cfg.MCPHTTPAddr, boot.Config.MCPHTTPAddr)
+	}
+	if boot.ZedSnippet == "" {
+		t.Fatal("expected non-empty ZedSnippet from GetBootstrapState")
+	}
+}

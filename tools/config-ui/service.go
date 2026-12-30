@@ -51,7 +51,22 @@ func resolvedAppCommit() string {
 	return "dev"
 }
 
-// InitialState is returned once when the UI loads.
+// BootstrapState is the fast, zero-subprocess startup payload returned immediately
+// so the UI can populate config, version, and cached models without blocking on
+// Accessibility or subprocess health probes.
+type BootstrapState struct {
+	AppVersion    string                        `json:"app_version"`
+	AppCommit     string                        `json:"app_commit"`
+	Config        cfgstore.Config               `json:"config"`
+	Models        []cfgstore.ModelOption        `json:"models"`
+	ModelState    cfgstore.ModelDiscoveryResult `json:"model_state"`
+	Takeover      TakeoverSnapshot              `json:"takeover"`
+	ZedSnippet    string                        `json:"zed_snippet"`
+	WrapperPath   string                        `json:"wrapper_path"`
+	MCPConfigPath string                        `json:"mcp_config_path"`
+}
+
+// InitialState is returned when the caller requests both bootstrap data and health report.
 type InitialState struct {
 	AppVersion    string                        `json:"app_version"`
 	AppCommit     string                        `json:"app_commit"`
@@ -189,26 +204,42 @@ func buildZedSnippet(acpBinPath, _ string) string {
 	return string(b)
 }
 
-func (s *ConfigService) GetInitialState(slot string) InitialState {
-	if strings.TrimSpace(slot) == "" {
-		slot = "gemini"
-	}
+// GetBootstrapState returns local config, cached models, version, and takeover snapshot
+// without spawning any external subprocesses so startup first paint is never blocked.
+func (s *ConfigService) GetBootstrapState() BootstrapState {
 	cfg, _, _ := cfgstore.Load(s.configPath)
 	acpBin := cfgstore.EnsureStableACPPath(cfgstore.ResolveACPBin(cfg.AcpBin))
-	rep := s.checker.CheckAll(context.Background(), slot)
 	modelState := cfgstore.LoadCachedModelsResult(cfg.StateDir)
-	return InitialState{
+	return BootstrapState{
 		AppVersion:    AppVersion,
 		AppCommit:     resolvedAppCommit(),
 		Config:        cfg,
 		Models:        modelState.Models,
 		ModelState:    modelState,
-		Report:        rep,
 		Takeover:      s.takeoverMgr.Snapshot(),
-		SpaceProbe:    s.takeoverMgr.ProbePrivateSpace(),
 		ZedSnippet:    buildZedSnippet(acpBin, cfg.PreferredTool),
 		WrapperPath:   acpBin,
 		MCPConfigPath: s.resolvedMCPConfigPath(),
+	}
+}
+
+func (s *ConfigService) GetInitialState(slot string) InitialState {
+	if strings.TrimSpace(slot) == "" {
+		slot = "gemini"
+	}
+	boot := s.GetBootstrapState()
+	rep := s.checker.CheckAll(context.Background(), slot)
+	return InitialState{
+		AppVersion:    boot.AppVersion,
+		AppCommit:     boot.AppCommit,
+		Config:        boot.Config,
+		Models:        boot.Models,
+		ModelState:    boot.ModelState,
+		Report:        rep,
+		Takeover:      boot.Takeover,
+		ZedSnippet:    boot.ZedSnippet,
+		WrapperPath:   boot.WrapperPath,
+		MCPConfigPath: boot.MCPConfigPath,
 	}
 }
 

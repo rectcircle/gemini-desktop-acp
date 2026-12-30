@@ -19,13 +19,73 @@ import (
 )
 
 const (
-	takeoverBarWidth       = 348
-	takeoverBarHeight      = 56
-	veilPillWidth          = 388
-	veilPillHeight         = 54
-	takeoverRejectCopy     = "用户已暂停接管，请手动恢复"
-	defaultAutoResumeSecUI = 5
+	takeoverBarWidth         = 348
+	takeoverBarHeight        = 56
+	veilPillWidth            = 388
+	veilPillHeight           = 54
+	takeoverRejectCopy       = "用户已暂停接管，请手动恢复"
+	defaultAutoResumeSecUI   = 5
+	overlayHideMissThreshold = 2
 )
+
+// overlaySyncOp describes the exact minimal native window mutation required on a sync tick.
+// Using an explicit state machine prevents redundant ShowInactive()/SetBounds()/Hide() calls
+// every 150ms (which previously re-ordered veilWin in front of veilPillWin on every tick,
+// causing visible banner flickering).
+type overlaySyncOp uint8
+
+const (
+	overlayOpNoop overlaySyncOp = iota
+	overlayOpHide
+	overlayOpShowNew
+	overlayOpShowExisting
+	overlayOpMoveOnly
+)
+
+func computeOverlaySyncOp(
+	currentlyShowing bool,
+	hasWindow bool,
+	prevBounds TakeoverBounds,
+	wantByState bool,
+	queryOK bool,
+	nextBounds TakeoverBounds,
+	missCount int,
+) (op overlaySyncOp, nextShowing bool, nextMissCount int) {
+	if !wantByState {
+		// Explicit state exit (idle/paused) hides immediately with zero debounce.
+		if currentlyShowing {
+			return overlayOpHide, false, 0
+		}
+		return overlayOpNoop, false, 0
+	}
+	if !queryOK {
+		// State still expects overlay, but CGWindowList transiently reported not frontmost/visible.
+		// Debounce by overlayHideMissThreshold ticks to absorb single-tick AX/popover glitches.
+		if !currentlyShowing {
+			return overlayOpNoop, false, 0
+		}
+		nextMiss := missCount + 1
+		if nextMiss < overlayHideMissThreshold {
+			return overlayOpNoop, true, nextMiss
+		}
+		return overlayOpHide, false, 0
+	}
+
+	// State wants overlay and Gemini is visible+frontmost.
+	if !hasWindow {
+		return overlayOpShowNew, true, 0
+	}
+	if !currentlyShowing {
+		return overlayOpShowExisting, true, 0
+	}
+	if prevBounds != nextBounds {
+		// Already visible: update geometry ONLY without calling ShowInactive(), so
+		// veilWin NEVER jumps in front of veilPillWin in Z-order.
+		return overlayOpMoveOnly, true, 0
+	}
+	// Already visible at exact same bounds: complete no-op (zero AppKit calls, zero flicker).
+	return overlayOpNoop, true, 0
+}
 
 // TakeoverBounds matches internal/takeover.WindowBounds.
 type TakeoverBounds struct {
@@ -71,13 +131,20 @@ var takeoverStateEvent = mygo.NewEvent[TakeoverSnapshot]("takeover-state")
 // Gemini.app window and the always-on-top, cross-Space floating pause bar.
 type TakeoverOverlayManager struct {
 	mu              sync.Mutex
+	syncMu          sync.Mutex
 	configPath      string
 	mainWin         *mygo.Window
 	barWin          *mygo.Window
 	barEnabled      bool
 	barShowing      bool
+	barBounds       TakeoverBounds
+	barLastState    string
+	barMissCount    int
 	veilWin         *mygo.Window
 	veilPillWin     *mygo.Window
+	veilShowing     bool
+	veilBounds      TakeoverBounds
+	veilMissCount   int
 	snap            TakeoverSnapshot
 	watchCancel     context.CancelFunc
 	veilTapCount    int
@@ -123,8 +190,7 @@ func (m *TakeoverOverlayManager) AttachMainWindow(w *mygo.Window) {
 	m.mu.Lock()
 	m.mainWin = w
 	m.mu.Unlock()
-	m.syncBarWindow()
-	m.syncVeilWindow()
+	// Start watcher in background instead of synchronously probing CGWindowList on startup.
 	m.startWatcher()
 }
 
@@ -303,28 +369,55 @@ func (m *TakeoverOverlayManager) resolveBarBounds(snap TakeoverSnapshot) (Takeov
 }
 
 func (m *TakeoverOverlayManager) syncBarWindow() {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+
 	m.mu.Lock()
 	snap := m.snap
 	bar := m.barWin
 	mainWin := m.mainWin
+	barShowing := m.barShowing
+	barBounds := m.barBounds
+	barLastState := m.barLastState
+	barMissCount := m.barMissCount
+	enabled := m.barEnabled
 	m.mu.Unlock()
 
 	if mainWin == nil || mainWin.IsDestroyed() {
 		return
 	}
 
-	b, shouldShow := m.resolveBarBounds(snap)
-	if !shouldShow {
-		if bar != nil {
-			bar.Hide()
+	paused := snap.State == "paused_manual" || snap.State == "paused_auto_idle"
+	wantByState := (enabled || paused) && !(snap.State == "controlled" && snap.ActiveTasks > 0)
+	var b TakeoverBounds
+	var queryOK bool
+	if wantByState {
+		b, queryOK = m.resolveBarBounds(snap)
+	}
+
+	op, nextShowing, nextMiss := computeOverlaySyncOp(barShowing, bar != nil, barBounds, wantByState, queryOK, b, barMissCount)
+	switch op {
+	case overlayOpNoop:
+		m.mu.Lock()
+		m.barMissCount = nextMiss
+		m.mu.Unlock()
+		if nextShowing && bar != nil && barLastState != snap.State {
+			m.refreshBarSignals()
 			m.mu.Lock()
-			m.barShowing = false
+			m.barLastState = snap.State
 			m.mu.Unlock()
 		}
 		return
-	}
-
-	if bar == nil {
+	case overlayOpHide:
+		if bar != nil {
+			bar.Hide()
+		}
+		m.mu.Lock()
+		m.barShowing = false
+		m.barMissCount = 0
+		m.mu.Unlock()
+		return
+	case overlayOpShowNew:
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:        "接管控制",
 			Width:        b.Width,
@@ -365,6 +458,9 @@ func (m *TakeoverOverlayManager) syncBarWindow() {
 			if m.barWin == w {
 				m.barWin = nil
 				m.barShowing = false
+				m.barBounds = TakeoverBounds{}
+				m.barLastState = ""
+				m.barMissCount = 0
 				m.barStatusSig = nil
 				m.barSubSig = nil
 				m.barBtnSig = nil
@@ -376,16 +472,39 @@ func (m *TakeoverOverlayManager) syncBarWindow() {
 		m.mu.Lock()
 		m.barWin = w
 		m.barShowing = true
+		m.barBounds = b
+		m.barLastState = snap.State
+		m.barMissCount = 0
+		m.mu.Unlock()
+		return
+	case overlayOpMoveOnly:
+		if barLastState != snap.State {
+			m.refreshBarSignals()
+		}
+		bar.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
+		m.mu.Lock()
+		m.barShowing = true
+		m.barBounds = b
+		m.barLastState = snap.State
+		m.barMissCount = 0
+		m.mu.Unlock()
+		return
+	case overlayOpShowExisting:
+		if barLastState != snap.State {
+			m.refreshBarSignals()
+		}
+		if barBounds != b {
+			bar.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
+		}
+		bar.ShowInactive()
+		m.mu.Lock()
+		m.barShowing = true
+		m.barBounds = b
+		m.barLastState = snap.State
+		m.barMissCount = 0
 		m.mu.Unlock()
 		return
 	}
-
-	m.refreshBarSignals()
-	bar.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
-	bar.ShowInactive()
-	m.mu.Lock()
-	m.barShowing = true
-	m.mu.Unlock()
 }
 
 // OpenBar enables the Gemini-anchored floating pause/resume bar (shown whenever Gemini is foreground).
@@ -410,8 +529,14 @@ func (m *TakeoverOverlayManager) CloseAll() {
 	m.barWin = nil
 	m.barEnabled = false
 	m.barShowing = false
+	m.barBounds = TakeoverBounds{}
+	m.barLastState = ""
+	m.barMissCount = 0
 	m.veilWin = nil
 	m.veilPillWin = nil
+	m.veilShowing = false
+	m.veilBounds = TakeoverBounds{}
+	m.veilMissCount = 0
 	m.watchCancel = nil
 	m.mu.Unlock()
 
@@ -462,14 +587,34 @@ func (m *TakeoverOverlayManager) resolveControlledVeilBounds(snap TakeoverSnapsh
 }
 
 func (m *TakeoverOverlayManager) syncVeilWindow() {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+
 	m.mu.Lock()
 	snap := m.snap
 	veil := m.veilWin
 	pill := m.veilPillWin
+	veilShowing := m.veilShowing
+	veilBounds := m.veilBounds
+	veilMissCount := m.veilMissCount
 	m.mu.Unlock()
 
-	b, shouldShow := m.resolveControlledVeilBounds(snap)
-	if !shouldShow {
+	wantByState := snap.State == "controlled" && snap.ActiveTasks > 0
+	var b TakeoverBounds
+	var queryOK bool
+	if wantByState {
+		b, queryOK = m.resolveControlledVeilBounds(snap)
+	}
+
+	hasWindows := veil != nil && pill != nil
+	op, _, nextMiss := computeOverlaySyncOp(veilShowing, hasWindows, veilBounds, wantByState, queryOK, b, veilMissCount)
+	switch op {
+	case overlayOpNoop:
+		m.mu.Lock()
+		m.veilMissCount = nextMiss
+		m.mu.Unlock()
+		return
+	case overlayOpHide:
 		if pill != nil {
 			pill.SetIgnoreMouseEvents(true)
 			pill.Hide()
@@ -478,84 +623,134 @@ func (m *TakeoverOverlayManager) syncVeilWindow() {
 			veil.SetIgnoreMouseEvents(true)
 			veil.Hide()
 		}
+		m.mu.Lock()
+		m.veilShowing = false
+		m.veilMissCount = 0
+		m.mu.Unlock()
 		return
 	}
 
 	pillX := b.X + (b.Width-veilPillWidth)/2
 	pillY := b.Y + (b.Height-veilPillHeight)/2
 
-	if veil == nil {
-		v := mygo.NewWindow(mygo.WindowOptions{
-			Title:        "受控保护层",
-			X:            b.X,
-			Y:            b.Y,
-			Width:        b.Width,
-			Height:       b.Height,
-			Frameless:    true,
-			DisableFocus: true,
-			AlwaysOnTop:  true,
-			SkipTaskbar:  true,
-			Panel:        true,
-			Transparent:  true,
-			Vibrancy:     mygo.VibrancyGlass,
-			Content:      ui.View(func() { m.renderVeil() }),
-		})
-		v.SetOpacity(0.45)
-		v.SetIgnoreMouseEvents(false)
-		v.OnClosed(func() {
-			m.mu.Lock()
-			if m.veilWin == v {
-				m.veilWin = nil
-			}
-			m.mu.Unlock()
-		})
-		m.mu.Lock()
-		m.veilWin = v
-		m.mu.Unlock()
-	} else {
+	switch op {
+	case overlayOpMoveOnly:
+		// Already visible at previous bounds: ONLY reposition without calling ShowInactive()
+		// or SetOpacity() so veilWin never jumps ahead of veilPillWin in Z-order.
 		veil.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
-		veil.SetOpacity(0.45)
+		pill.SetBounds(mygo.Rectangle{X: pillX, Y: pillY, Width: veilPillWidth, Height: veilPillHeight})
+		m.mu.Lock()
+		m.veilShowing = true
+		m.veilBounds = b
+		m.veilMissCount = 0
+		m.mu.Unlock()
+		return
+
+	case overlayOpShowExisting:
+		// Transitioning hidden -> visible: update bounds if changed, then order veil first
+		// and pill second ONCE so pill sits cleanly on top of veil with zero repeated swaps.
+		if veilBounds != b {
+			veil.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
+			pill.SetBounds(mygo.Rectangle{X: pillX, Y: pillY, Width: veilPillWidth, Height: veilPillHeight})
+		}
 		veil.SetIgnoreMouseEvents(false)
 		veil.ShowInactive()
-	}
-
-	// Separate 100% opaque floating pill centered over the translucent veil so
-	// the prompt text and "暂停接管" button stay razor-sharp with zero bleed-through.
-	if pill == nil {
-		p := mygo.NewWindow(mygo.WindowOptions{
-			Title:        "受控提示",
-			X:            pillX,
-			Y:            pillY,
-			Width:        veilPillWidth,
-			Height:       veilPillHeight,
-			MinWidth:     veilPillWidth,
-			MaxWidth:     veilPillWidth,
-			MinHeight:    veilPillHeight,
-			MaxHeight:    veilPillHeight,
-			Frameless:    true,
-			DisableFocus: true,
-			AlwaysOnTop:  true,
-			SkipTaskbar:  true,
-			Panel:        true,
-			Content:      ui.View(func() { m.renderVeilPill() }),
-		})
-		p.SetOpacity(1.0)
-		p.SetIgnoreMouseEvents(false)
-		p.OnClosed(func() {
-			m.mu.Lock()
-			if m.veilPillWin == p {
-				m.veilPillWin = nil
-			}
-			m.mu.Unlock()
-		})
-		m.mu.Lock()
-		m.veilPillWin = p
-		m.mu.Unlock()
-	} else {
-		pill.SetBounds(mygo.Rectangle{X: pillX, Y: pillY, Width: veilPillWidth, Height: veilPillHeight})
-		pill.SetOpacity(1.0)
 		pill.SetIgnoreMouseEvents(false)
 		pill.ShowInactive()
+		m.mu.Lock()
+		m.veilShowing = true
+		m.veilBounds = b
+		m.veilMissCount = 0
+		m.mu.Unlock()
+		return
+
+	case overlayOpShowNew:
+		if veil == nil {
+			v := mygo.NewWindow(mygo.WindowOptions{
+				Title:        "受控保护层",
+				X:            b.X,
+				Y:            b.Y,
+				Width:        b.Width,
+				Height:       b.Height,
+				Frameless:    true,
+				DisableFocus: true,
+				AlwaysOnTop:  true,
+				SkipTaskbar:  true,
+				Panel:        true,
+				Transparent:  true,
+				Vibrancy:     mygo.VibrancyGlass,
+				Content:      ui.View(func() { m.renderVeil() }),
+			})
+			v.SetOpacity(0.45)
+			v.SetIgnoreMouseEvents(false)
+			v.OnClosed(func() {
+				m.mu.Lock()
+				if m.veilWin == v {
+					m.veilWin = nil
+					m.veilShowing = false
+					m.veilBounds = TakeoverBounds{}
+					m.veilMissCount = 0
+				}
+				m.mu.Unlock()
+			})
+			m.mu.Lock()
+			m.veilWin = v
+			m.mu.Unlock()
+		} else {
+			if veilBounds != b {
+				veil.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height})
+			}
+			veil.SetIgnoreMouseEvents(false)
+			veil.ShowInactive()
+		}
+
+		// Separate 100% opaque floating pill centered over the translucent veil so
+		// the prompt text and "暂停接管" button stay razor-sharp with zero bleed-through.
+		if pill == nil {
+			p := mygo.NewWindow(mygo.WindowOptions{
+				Title:        "受控提示",
+				X:            pillX,
+				Y:            pillY,
+				Width:        veilPillWidth,
+				Height:       veilPillHeight,
+				MinWidth:     veilPillWidth,
+				MaxWidth:     veilPillWidth,
+				MinHeight:    veilPillHeight,
+				MaxHeight:    veilPillHeight,
+				Frameless:    true,
+				DisableFocus: true,
+				AlwaysOnTop:  true,
+				SkipTaskbar:  true,
+				Panel:        true,
+				Content:      ui.View(func() { m.renderVeilPill() }),
+			})
+			p.SetOpacity(1.0)
+			p.SetIgnoreMouseEvents(false)
+			p.OnClosed(func() {
+				m.mu.Lock()
+				if m.veilPillWin == p {
+					m.veilPillWin = nil
+					m.veilShowing = false
+					m.veilBounds = TakeoverBounds{}
+					m.veilMissCount = 0
+				}
+				m.mu.Unlock()
+			})
+			m.mu.Lock()
+			m.veilPillWin = p
+			m.mu.Unlock()
+		} else {
+			if veilBounds != b {
+				pill.SetBounds(mygo.Rectangle{X: pillX, Y: pillY, Width: veilPillWidth, Height: veilPillHeight})
+			}
+			pill.SetIgnoreMouseEvents(false)
+			pill.ShowInactive()
+		}
+		m.mu.Lock()
+		m.veilShowing = true
+		m.veilBounds = b
+		m.veilMissCount = 0
+		m.mu.Unlock()
 	}
 }
 

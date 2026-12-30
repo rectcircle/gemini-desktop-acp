@@ -603,3 +603,47 @@ func TestInvariant_PaneVisibleWithoutOpacityZeroAnimation(t *testing.T) {
 		t.Errorf("Advanced Options card (#advCard) must remain permanently expanded without display:none")
 	}
 }
+
+// TestInvariant_StartupNoWhiteFlashAndOverlayStability guards against regressions of:
+// 1. Startup white screen (window must start Hidden with matching light-dark BackgroundColor and reveal on OnReadyToShow,
+//    and frontend must use zero-subprocess GetBootstrapState + async health check).
+// 2. Takeover overlay banner flicker (syncVeilWindow/syncBarWindow must be serialized with syncMu and gated by computeOverlaySyncOp).
+func TestInvariant_StartupNoWhiteFlashAndOverlayStability(t *testing.T) {
+	mainBytes, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	mainSrc := string(mainBytes)
+	for _, must := range []string{
+		`BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"`,
+		`Hidden:          true`,
+		`OnReadyToShow`,
+	} {
+		if !strings.Contains(mainSrc, must) {
+			t.Errorf("main.go missing startup white-screen prevention guard %q", must)
+		}
+	}
+
+	if !strings.Contains(indexHTML, `callGo('GetBootstrapState')`) {
+		t.Errorf("frontend/index.html must use fast GetBootstrapState on startup")
+	}
+	if !strings.Contains(indexHTML, `let lastFocusRecheckAt = Date.now();`) {
+		t.Errorf("frontend/index.html must suppress duplicate window-focused CheckAll on startup")
+	}
+
+	overlayBytes, err := os.ReadFile("takeover_overlay.go")
+	if err != nil {
+		t.Fatalf("read takeover_overlay.go: %v", err)
+	}
+	overlaySrc := string(overlayBytes)
+	for _, must := range []string{
+		`syncMu`,
+		`computeOverlaySyncOp`,
+		`overlayOpMoveOnly`,
+		`overlayHideMissThreshold`,
+	} {
+		if !strings.Contains(overlaySrc, must) {
+			t.Errorf("takeover_overlay.go missing anti-flicker state machine guard %q", must)
+		}
+	}
+}

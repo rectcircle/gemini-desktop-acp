@@ -4,6 +4,17 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Gemini ACP</title>
+<script>
+(function() {
+  try {
+    var saved = localStorage.getItem('gemini-acp-theme');
+    var theme = (saved === 'aqua-light' || saved === 'obsidian-dark')
+      ? saved
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'obsidian-dark' : 'aqua-light');
+    document.documentElement.setAttribute('data-theme', theme);
+  } catch (e) {}
+})();
+</script>
 <style>
   :root {
     --sp-1: 4px;
@@ -2826,29 +2837,29 @@
 
   async function loadInitial() {
     try {
-      const slot = document.getElementById('orcaSlot').value;
-      const res = await callGo('GetInitialState', slot);
-      state.config = res.config;
-      state.models = res.models || [];
-      state.modelState = res.model_state || null;
-      state.report = res.report;
-      state.takeover = res.takeover || null;
-      state.spaceProbe = res.space_probe || null;
-      state.zedSnippet = res.zed_snippet || '';
-      state.wrapperPath = res.wrapper_path || '';
-      state.mcpConfigPath = res.mcp_config_path || '';
+      const boot = await callGo('GetBootstrapState');
+      state.config = boot.config;
+      state.models = boot.models || [];
+      state.modelState = boot.model_state || null;
+      state.takeover = boot.takeover || null;
+      state.zedSnippet = boot.zed_snippet || '';
+      state.wrapperPath = boot.wrapper_path || '';
+      state.mcpConfigPath = boot.mcp_config_path || '';
       const verEl = document.getElementById('appVersionBadge');
-      if (verEl && res.app_version) {
-        verEl.textContent = res.app_version.startsWith('v') ? res.app_version : ('v' + res.app_version);
+      if (verEl && boot.app_version) {
+        verEl.textContent = boot.app_version.startsWith('v') ? boot.app_version : ('v' + boot.app_version);
       }
       const commitEl = document.getElementById('appCommitVal');
       if (commitEl) {
-        commitEl.textContent = (res.app_commit && String(res.app_commit).trim()) || 'dev';
+        commitEl.textContent = (boot.app_commit && String(boot.app_commit).trim()) || 'dev';
       }
       document.getElementById('zedSnippet').textContent = state.zedSnippet;
       renderConfigForm();
-      renderReport();
       renderTakeoverSection();
+
+      // Run heavy subprocess health check and model refresh asynchronously
+      // so the UI is immediately interactive with zero startup stall.
+      runRecheck(true);
       if (!state.modelsAutoSynced) {
         state.modelsAutoSynced = true;
         refreshModels(false);
@@ -3720,7 +3731,9 @@
         await runRecheck();
         showToast('辅助功能授权成功，已自动返回配置窗口');
       });
-      let lastFocusRecheckAt = 0;
+      // Suppress the initial window-focused event on app launch so startup does not
+      // fire a duplicate CheckAll subprocess concurrently with loadInitial().
+      let lastFocusRecheckAt = Date.now();
       window.mygo.on('window-focused', () => {
         const now = Date.now();
         if (now - lastFocusRecheckAt < 1500) return;
@@ -3748,7 +3761,7 @@
         }
       });
     }
-    setTimeout(loadInitial, 60);
+    loadInitial();
   });
 </script>
 </body>
