@@ -19,6 +19,7 @@ import (
 	"gemini-desktop-acp-config-ui/internal/health"
 	"gemini-desktop-acp-config-ui/internal/installer"
 	"gemini-desktop-acp-config-ui/internal/orca"
+	"gemini-desktop-acp-config-ui/internal/updater"
 )
 
 // AppVersion and AppCommit are injected via -ldflags "-X main.AppVersion=... -X main.AppCommit=..." during packaging.
@@ -104,6 +105,8 @@ type ConfigService struct {
 	dragMgr        *DragHelperManager
 	takeoverMgr    *TakeoverOverlayManager
 	chatClient     *acpclient.Client
+	updaterMgr     *updater.Manager
+	launchAgentMgr *updater.LaunchAgentManager
 	quitFn         func()
 }
 
@@ -169,6 +172,7 @@ func NewConfigService(quitFn func()) *ConfigService {
 		return []string{"GEMINI_DESKTOP_AX_HELPER=" + helperPath}
 	})
 	svc.takeoverMgr.SetChatActiveFn(svc.chatClient.IsActiveTurn)
+	go svc.healLaunchAgentIfMoved()
 	return svc
 }
 

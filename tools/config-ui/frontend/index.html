@@ -1471,6 +1471,15 @@
       <button class="btn btn-primary btn-xs" onclick="chatResumeTakeover()" data-i18n="btnResumeTakeover">恢复接管</button>
     </div>
 
+    <div id="globalUpdateBanner" style="display:none; align-items:center; justify-content:space-between; gap:12px; padding:8px 18px; background:var(--accent-soft, rgba(59,130,246,0.10)); border-bottom:1px solid var(--border); font-size:12px; color:var(--text-primary); flex-shrink:0;">
+      <span id="globalUpdateBannerText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
+      <span style="display:inline-flex; align-items:center; gap:8px; flex-shrink:0;">
+        <button class="btn btn-primary btn-xs" id="globalUpdatePrimaryBtn" type="button" onclick="handleUpdatePrimaryAction()"></button>
+        <button class="btn btn-xs" id="globalUpdateNotesBtn" type="button" onclick="openUpdateReleaseNotes()" data-i18n="updateReleaseNotesBtn">查看说明</button>
+        <button class="btn btn-xs" id="globalUpdateDismissBtn" type="button" onclick="dismissUpdateBanner()" data-i18n="updateDismissBtn">忽略</button>
+      </span>
+    </div>
+
     <div class="pane-scroll">
       <!-- PANE 1: 快速设置（原型 1：进度并入纵轴步骤流，单焦点白卡） -->
       <section class="pane active" id="pane-setup">
@@ -1787,9 +1796,18 @@
               <div class="row-sub"><span data-i18n="aboutBuildCommit">构建版本</span> <code id="appCommitVal">dev</code></div>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn" id="btnCheckUpdates" type="button" onclick="manualCheckUpdates()" data-i18n="updateCheckBtn">检查更新</button>
               <button class="btn" type="button" onclick="openExternal('https://gemini-acp.rectcircle.cn/')" data-i18n="aboutWebsiteBtn">官网 ↗</button>
               <button class="btn" type="button" onclick="openExternal('https://github.com/rectcircle/gemini-desktop-acp')">GitHub ↗</button>
             </div>
+          </div>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title" data-i18n="updateAutoTitle">自动检查更新</div>
+              <div class="row-sub" id="updateAutoSub" data-i18n="updateAutoSub">后台定期检查新版本并发送系统提醒</div>
+              <div class="row-sub" id="updateCheckStatus" style="display:none; margin-top:4px;"></div>
+            </div>
+            <button class="switch" id="chkAutoCheckUpdates" type="button" role="switch" aria-checked="false" onclick="toggleAutoCheckUpdates()"></button>
           </div>
           <div class="row">
             <div class="row-main">
@@ -1982,6 +2000,20 @@
       aboutVersion: '当前版本',
       aboutBuildCommit: '构建版本',
       aboutWebsiteBtn: '官网 ↗',
+      updateCheckBtn: '检查更新',
+      updateCheckingBtn: '检查中...',
+      updateAutoTitle: '自动检查更新',
+      updateAutoSub: '后台定期检查新版本并发送系统提醒',
+      updateReleaseNotesBtn: '查看说明',
+      updateDismissBtn: '忽略',
+      updateDownloadBtn: '下载更新',
+      updateDownloadingBtn: '下载中...',
+      updateOpenInstallerBtn: '打开安装包',
+      updateCopyBrewBtn: '复制升级命令',
+      updateCopiedBtn: '已复制',
+      updateUpToDate: '当前已是最新版本',
+      updateCheckFailed: '暂时无法检查更新，请稍后再试',
+      updateDownloadFailed: '下载失败，请前往官网下载',
       aboutDonate: '支持与捐赠',
       aboutDonateSub: '自愿赞助，软件继续免费开源',
       aboutAfdianBtn: '爱发电 ↗',
@@ -2150,6 +2182,20 @@
       aboutVersion: 'Version',
       aboutBuildCommit: 'Commit',
       aboutWebsiteBtn: 'Website ↗',
+      updateCheckBtn: 'Check for Updates',
+      updateCheckingBtn: 'Checking...',
+      updateAutoTitle: 'Auto-check Updates',
+      updateAutoSub: 'Periodically check for updates in the background and notify you',
+      updateReleaseNotesBtn: 'Release Notes',
+      updateDismissBtn: 'Dismiss',
+      updateDownloadBtn: 'Download',
+      updateDownloadingBtn: 'Downloading...',
+      updateOpenInstallerBtn: 'Open Installer',
+      updateCopyBrewBtn: 'Copy Command',
+      updateCopiedBtn: 'Copied',
+      updateUpToDate: 'You are up to date',
+      updateCheckFailed: 'Unable to check for updates right now',
+      updateDownloadFailed: 'Download failed, please download from website',
       aboutDonate: 'Support & Donate',
       aboutDonateSub: 'Voluntary support · Free & open source',
       aboutAfdianBtn: 'Afdian ↗',
@@ -2854,8 +2900,10 @@
         commitEl.textContent = (boot.app_commit && String(boot.app_commit).trim()) || 'dev';
       }
       document.getElementById('zedSnippet').textContent = state.zedSnippet;
+      setAutoUpdateSwitchUI(!!(state.config && state.config.auto_check_updates));
       renderConfigForm();
       renderTakeoverSection();
+      initUpdateBanner();
 
       // Run heavy subprocess health check and model refresh asynchronously
       // so the UI is immediately interactive with zero startup stall.
@@ -3721,6 +3769,188 @@
     msgEl.scrollTop = msgEl.scrollHeight;
   }
 
+  async function initUpdateBanner() {
+    try {
+      const cached = await callGo('GetUpdateStatus');
+      state.updateStatus = cached;
+      renderUpdateBanner();
+    } catch (_) {}
+    // Delayed background check after first paint so cold startup is never blocked.
+    setTimeout(async () => {
+      try {
+        const res = await callGo('CheckForUpdates', false);
+        state.updateStatus = res;
+        renderUpdateBanner();
+      } catch (_) {}
+    }, 2500);
+  }
+
+  function renderUpdateBanner() {
+    const banner = document.getElementById('globalUpdateBanner');
+    const textEl = document.getElementById('globalUpdateBannerText');
+    const primaryBtn = document.getElementById('globalUpdatePrimaryBtn');
+    const notesBtn = document.getElementById('globalUpdateNotesBtn');
+    if (!banner || !textEl || !primaryBtn) return;
+
+    const st = state.updateStatus;
+    if (!st || !st.has_update || st.ignored || st.is_dev_build || !st.latest_version) {
+      banner.style.display = 'none';
+      return;
+    }
+
+    const ver = st.latest_version.startsWith('v') ? st.latest_version : ('v' + st.latest_version);
+    const isBrew = st.install_source === 'homebrew';
+    if (isBrew) {
+      textEl.textContent = state.locale === 'en'
+        ? ('New version ' + ver + ' available via Homebrew')
+        : ('发现新版本 ' + ver + '，请通过 Homebrew 升级');
+      primaryBtn.textContent = t('updateCopyBrewBtn');
+      primaryBtn.disabled = false;
+    } else {
+      textEl.textContent = state.locale === 'en'
+        ? ('New version ' + ver + ' available')
+        : ('发现新版本 ' + ver);
+      if (state.updateDownloading) {
+        primaryBtn.textContent = t('updateDownloadingBtn');
+        primaryBtn.disabled = true;
+      } else if (st.downloaded_ready && st.downloaded_dmg_path) {
+        primaryBtn.textContent = t('updateOpenInstallerBtn');
+        primaryBtn.disabled = false;
+      } else {
+        primaryBtn.textContent = t('updateDownloadBtn');
+        primaryBtn.disabled = false;
+      }
+    }
+    if (notesBtn) {
+      notesBtn.style.display = st.release_url ? '' : 'none';
+    }
+    banner.style.display = 'flex';
+  }
+
+  async function handleUpdatePrimaryAction() {
+    const st = state.updateStatus;
+    if (!st || !st.has_update) return;
+    if (st.install_source === 'homebrew') {
+      const cmd = st.brew_upgrade_command || 'brew upgrade --cask gemini-acp';
+      try {
+        await navigator.clipboard.writeText(cmd);
+      } catch (_) {
+        try { await callGo('CopyToClipboard', cmd); } catch (__) {}
+      }
+      const btn = document.getElementById('globalUpdatePrimaryBtn');
+      if (btn) {
+        btn.textContent = t('updateCopiedBtn');
+        setTimeout(() => renderUpdateBanner(), 1600);
+      }
+      return;
+    }
+    if (st.downloaded_ready && st.downloaded_dmg_path) {
+      try {
+        await callGo('RevealDownloadedUpdate', st.downloaded_dmg_path);
+      } catch (_) {
+        openExternal(st.release_url || 'https://gemini-acp.rectcircle.cn/');
+      }
+      return;
+    }
+    if (state.updateDownloading) return;
+    state.updateDownloading = true;
+    renderUpdateBanner();
+    try {
+      const dl = await callGo('DownloadLatestUpdate');
+      state.updateDownloading = false;
+      if (dl && dl.ok && dl.path) {
+        state.updateStatus = Object.assign({}, state.updateStatus, {
+          downloaded_ready: true,
+          downloaded_dmg_path: dl.path,
+        });
+        renderUpdateBanner();
+        await callGo('RevealDownloadedUpdate', dl.path);
+      } else {
+        renderUpdateBanner();
+        showToast(t('updateDownloadFailed'));
+      }
+    } catch (_) {
+      state.updateDownloading = false;
+      renderUpdateBanner();
+      showToast(t('updateDownloadFailed'));
+    }
+  }
+
+  function openUpdateReleaseNotes() {
+    const st = state.updateStatus;
+    openExternal((st && st.release_url) || 'https://github.com/rectcircle/gemini-desktop-acp/releases');
+  }
+
+  async function dismissUpdateBanner() {
+    const st = state.updateStatus;
+    if (st && st.latest_version) {
+      try { await callGo('IgnoreUpdateVersion', st.latest_version); } catch (_) {}
+      state.updateStatus = Object.assign({}, st, { ignored: true });
+    }
+    renderUpdateBanner();
+  }
+
+  async function manualCheckUpdates() {
+    const btn = document.getElementById('btnCheckUpdates');
+    const statusEl = document.getElementById('updateCheckStatus');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = t('updateCheckingBtn');
+    }
+    if (statusEl) {
+      statusEl.style.display = 'none';
+      statusEl.textContent = '';
+    }
+    try {
+      const res = await callGo('CheckForUpdates', true);
+      state.updateStatus = res;
+      if (res && res.error) {
+        if (statusEl) {
+          statusEl.textContent = t('updateCheckFailed');
+          statusEl.style.display = '';
+        }
+      } else if (res && res.has_update) {
+        state.updateStatus.ignored = false;
+        renderUpdateBanner();
+      } else if (statusEl) {
+        statusEl.textContent = t('updateUpToDate');
+        statusEl.style.display = '';
+      }
+    } catch (_) {
+      if (statusEl) {
+        statusEl.textContent = t('updateCheckFailed');
+        statusEl.style.display = '';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t('updateCheckBtn');
+      }
+    }
+  }
+
+  function setAutoUpdateSwitchUI(enabled) {
+    const el = document.getElementById('chkAutoCheckUpdates');
+    if (!el) return;
+    el.classList.toggle('on', !!enabled);
+    el.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  }
+
+  async function toggleAutoCheckUpdates() {
+    const el = document.getElementById('chkAutoCheckUpdates');
+    const currentlyOn = !!(el && el.classList.contains('on'));
+    const nextEnabled = !currentlyOn;
+    setAutoUpdateSwitchUI(nextEnabled);
+    try {
+      const res = await callGo('SetAutoCheckUpdates', nextEnabled);
+      if (state.config) state.config.auto_check_updates = !!res;
+      setAutoUpdateSwitchUI(!!res);
+    } catch (err) {
+      setAutoUpdateSwitchUI(currentlyOn);
+      showToast(String(err));
+    }
+  }
+
   initThemeFollow();
   initLocale();
   window.addEventListener('DOMContentLoaded', () => {
@@ -3745,6 +3975,15 @@
         state.takeover = snap;
         renderTakeoverSection();
         renderChatPausedBanner();
+      });
+      window.mygo.on('update-download-progress', (prog) => {
+        if (!prog || !state.updateDownloading) return;
+        const btn = document.getElementById('globalUpdatePrimaryBtn');
+        if (!btn) return;
+        if (prog.total_bytes > 0) {
+          const pct = Math.min(99, Math.round((prog.downloaded_bytes * 100) / prog.total_bytes));
+          btn.textContent = (state.locale === 'en' ? 'Downloading ' : '下载中 ') + pct + '%';
+        }
       });
       window.mygo.on('chat-stream', (ev) => {
         if (!ev || !ev.session_id) return;

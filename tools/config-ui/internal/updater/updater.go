@@ -1,0 +1,269 @@
+package updater
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	InstallSourceDMG      = "dmg"
+	InstallSourceHomebrew = "homebrew"
+	BrewUpgradeCommand    = "brew upgrade --cask gemini-acp"
+)
+
+var DefaultCaskroomDirs = []string{
+	"/opt/homebrew/Caskroom/gemini-acp",
+	"/usr/local/Caskroom/gemini-acp",
+}
+
+// DetectInstallSource classifies whether the current installation is managed by Homebrew Cask.
+func DetectInstallSource(appPath string, caskroomDirs []string) string {
+	if len(caskroomDirs) == 0 {
+		caskroomDirs = DefaultCaskroomDirs
+	}
+	cleanApp := filepath.Clean(strings.TrimSpace(appPath))
+	for _, dir := range caskroomDirs {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			if cleanApp == "" || cleanApp == "/Applications/Gemini ACP.app" || strings.HasPrefix(cleanApp, dir) {
+				return InstallSourceHomebrew
+			}
+		}
+	}
+	return InstallSourceDMG
+}
+
+type CheckResult struct {
+	CurrentVersion     string   `json:"current_version"`
+	LatestVersion      string   `json:"latest_version"`
+	HasUpdate          bool     `json:"has_update"`
+	Ignored            bool     `json:"ignored"`
+	IsDevBuild         bool     `json:"is_dev_build"`
+	InstallSource      string   `json:"install_source"`
+	BrewUpgradeCommand string   `json:"brew_upgrade_command,omitempty"`
+	ReleaseURL         string   `json:"release_url,omitempty"`
+	ChangelogZh        []string `json:"changelog_zh,omitempty"`
+	ChangelogEn        []string `json:"changelog_en,omitempty"`
+	DownloadedDMGPath  string   `json:"downloaded_dmg_path,omitempty"`
+	DownloadedReady    bool     `json:"downloaded_ready"`
+	FromCache          bool     `json:"from_cache"`
+	CheckedAt          string   `json:"checked_at,omitempty"`
+}
+
+type DownloadResult struct {
+	OK         bool   `json:"ok"`
+	Path       string `json:"path,omitempty"`
+	SourceName string `json:"source_name,omitempty"`
+	Version    string `json:"version,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type Manager struct {
+	Client         *Client
+	StatePath      string
+	LockPath       string
+	DownloadsDir   string
+	AppBundlePath  string
+	CaskroomDirs   []string
+	NowFn          func() time.Time
+}
+
+func NewManager(currentVersion, shareDir, downloadsDir, appBundlePath string) *Manager {
+	return &Manager{
+		Client:        NewClient(currentVersion),
+		StatePath:     filepath.Join(shareDir, "update-state.json"),
+		LockPath:      filepath.Join(shareDir, "update.lock"),
+		DownloadsDir:  downloadsDir,
+		AppBundlePath: appBundlePath,
+		CaskroomDirs:  DefaultCaskroomDirs,
+		NowFn:         func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (m *Manager) now() time.Time {
+	if m.NowFn != nil {
+		return m.NowFn().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (m *Manager) InstallSource() string {
+	return DetectInstallSource(m.AppBundlePath, m.CaskroomDirs)
+}
+
+func (m *Manager) buildCheckResult(st State, fromCache bool) CheckResult {
+	cur := strings.TrimSpace(m.Client.CurrentVersion)
+	isDev := IsDevVersion(cur)
+	src := m.InstallSource()
+	res := CheckResult{
+		CurrentVersion: cur,
+		LatestVersion:  st.LatestKnownVersion,
+		IsDevBuild:     isDev,
+		InstallSource:  src,
+		ReleaseURL:     st.LatestReleaseURL,
+		ChangelogZh:    st.LatestChangelogZh,
+		ChangelogEn:    st.LatestChangelogEn,
+		FromCache:      fromCache,
+		CheckedAt:      st.LastSuccessAt,
+	}
+	if src == InstallSourceHomebrew {
+		res.BrewUpgradeCommand = BrewUpgradeCommand
+	}
+	if st.LatestKnownVersion != "" && !isDev {
+		if cmp, err := CompareSemVer(st.LatestKnownVersion, cur); err == nil && cmp > 0 {
+			res.HasUpdate = true
+		}
+	}
+	if res.HasUpdate && st.IgnoredVersion != "" && st.IgnoredVersion == st.LatestKnownVersion {
+		res.Ignored = true
+	}
+	if res.HasUpdate && st.DownloadedVersion == st.LatestKnownVersion && st.DownloadedDMGPath != "" {
+		if _, err := os.Stat(st.DownloadedDMGPath); err == nil {
+			res.DownloadedDMGPath = st.DownloadedDMGPath
+			res.DownloadedReady = true
+		}
+	}
+	return res
+}
+
+// CachedStatus reads local update-state.json without any network call.
+func (m *Manager) CachedStatus() CheckResult {
+	return m.buildCheckResult(LoadState(m.StatePath), true)
+}
+
+// Check performs an update check respecting the 24h throttle and failure backoff unless force is true.
+func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
+	lock, err := AcquireLock(m.LockPath)
+	if err != nil {
+		// Another process is actively checking; return cached state gracefully.
+		return m.CachedStatus(), nil
+	}
+	defer lock.Release()
+
+	now := m.now()
+	st := LoadState(m.StatePath)
+	if !force && st.ShouldSkipAutoCheck(now) {
+		return m.buildCheckResult(st, true), nil
+	}
+
+	st.LastCheckAt = now.Format(time.RFC3339)
+	lp, err := m.Client.FetchLatest(ctx)
+	if err != nil {
+		st.ConsecutiveFailures++
+		_ = SaveState(m.StatePath, st)
+		return m.buildCheckResult(st, true), err
+	}
+
+	st.LastSuccessAt = now.Format(time.RFC3339)
+	st.ConsecutiveFailures = 0
+
+	// Only fetch full release metadata when remote version is newer or metadata is missing for that version.
+	needReleaseFetch := st.LatestKnownVersion != lp.Version || st.LatestDMGSHA256 == ""
+	if !IsDevVersion(m.Client.CurrentVersion) {
+		if cmp, cmpErr := CompareSemVer(lp.Version, m.Client.CurrentVersion); cmpErr == nil && cmp <= 0 {
+			needReleaseFetch = false
+		}
+	}
+	st.LatestKnownVersion = lp.Version
+	st.LatestReleasePath = lp.ReleaseMetaPath
+
+	if needReleaseFetch {
+		rm, relErr := m.Client.FetchRelease(ctx, lp.ReleaseMetaPath)
+		if relErr != nil {
+			_ = SaveState(m.StatePath, st)
+			return m.buildCheckResult(st, false), relErr
+		}
+		st.LatestReleaseURL = rm.ReleaseURL
+		st.LatestChangelogZh = rm.Changelog.Zh
+		st.LatestChangelogEn = rm.Changelog.En
+		st.LatestDMGFilename = rm.Assets.MacOSArm64Dmg.Filename
+		st.LatestDMGURL = rm.Assets.MacOSArm64Dmg.URL
+		st.LatestDMGSHA256 = rm.Assets.MacOSArm64Dmg.SHA256
+		st.LatestDMGSize = rm.Assets.MacOSArm64Dmg.Size
+	}
+
+	_ = SaveState(m.StatePath, st)
+	return m.buildCheckResult(st, false), nil
+}
+
+// DownloadLatest downloads and verifies the latest DMG via community proxies (with GitHub fallback).
+func (m *Manager) DownloadLatest(ctx context.Context, onProgress func(DownloadProgress)) (DownloadResult, error) {
+	if m.InstallSource() == InstallSourceHomebrew {
+		err := errors.New("homebrew installation should upgrade via brew upgrade --cask gemini-acp")
+		return DownloadResult{OK: false, Error: err.Error()}, err
+	}
+
+	lock, err := AcquireLock(m.LockPath)
+	if err != nil {
+		return DownloadResult{OK: false, Error: "another update operation is in progress"}, err
+	}
+	defer lock.Release()
+
+	st := LoadState(m.StatePath)
+	if st.LatestKnownVersion == "" || st.LatestDMGURL == "" || st.LatestDMGSHA256 == "" {
+		// Refresh metadata on demand.
+		lp, err := m.Client.FetchLatest(ctx)
+		if err != nil {
+			return DownloadResult{OK: false, Error: err.Error()}, err
+		}
+		rm, err := m.Client.FetchRelease(ctx, lp.ReleaseMetaPath)
+		if err != nil {
+			return DownloadResult{OK: false, Error: err.Error()}, err
+		}
+		st.LatestKnownVersion = rm.Version
+		st.LatestReleasePath = lp.ReleaseMetaPath
+		st.LatestReleaseURL = rm.ReleaseURL
+		st.LatestChangelogZh = rm.Changelog.Zh
+		st.LatestChangelogEn = rm.Changelog.En
+		st.LatestDMGFilename = rm.Assets.MacOSArm64Dmg.Filename
+		st.LatestDMGURL = rm.Assets.MacOSArm64Dmg.URL
+		st.LatestDMGSHA256 = rm.Assets.MacOSArm64Dmg.SHA256
+		st.LatestDMGSize = rm.Assets.MacOSArm64Dmg.Size
+	}
+
+	proxies, _ := m.Client.FetchProxies(ctx) // If proxies fetch fails, DownloadAndVerify falls back to direct GitHub.
+	asset := AssetInfo{
+		Filename: st.LatestDMGFilename,
+		URL:      st.LatestDMGURL,
+		SHA256:   st.LatestDMGSHA256,
+		Size:     st.LatestDMGSize,
+	}
+	path, sourceName, err := m.Client.DownloadAndVerify(ctx, asset, proxies, m.DownloadsDir, onProgress)
+	if err != nil {
+		return DownloadResult{OK: false, Version: st.LatestKnownVersion, Error: err.Error()}, err
+	}
+	st.DownloadedVersion = st.LatestKnownVersion
+	st.DownloadedDMGPath = path
+	_ = SaveState(m.StatePath, st)
+	return DownloadResult{
+		OK:         true,
+		Path:       path,
+		SourceName: sourceName,
+		Version:    st.LatestKnownVersion,
+	}, nil
+}
+
+func (m *Manager) IgnoreVersion(version string) error {
+	lock, err := AcquireLock(m.LockPath)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	st := LoadState(m.StatePath)
+	st.IgnoredVersion = strings.TrimSpace(version)
+	return SaveState(m.StatePath, st)
+}
+
+func (m *Manager) MarkNotified(version string) error {
+	lock, err := AcquireLock(m.LockPath)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	st := LoadState(m.StatePath)
+	st.NotifiedVersion = strings.TrimSpace(version)
+	return SaveState(m.StatePath, st)
+}

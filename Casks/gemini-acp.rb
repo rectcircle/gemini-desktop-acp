@@ -12,10 +12,12 @@ cask "gemini-acp" do
 
   app "Gemini ACP.app"
 
-  zap trash: [
-    "~/.local/share/gemini-desktop-acp",
-    "~/Library/Preferences/cn.rectcircle.geminidesktopacp.plist",
-  ]
+  zap launchctl: "cn.rectcircle.geminidesktopacp.updater",
+      trash:     [
+        "~/.local/share/gemini-desktop-acp",
+        "~/Library/LaunchAgents/cn.rectcircle.geminidesktopacp.updater.plist",
+        "~/Library/Preferences/cn.rectcircle.geminidesktopacp.plist",
+      ]
 
   caveats <<~EOS
     Gemini ACP is ad-hoc signed and is not notarized by Apple. If you trust this

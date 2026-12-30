@@ -94,6 +94,11 @@ jobs:
                   sys.exit(1)
           PY
 
+      - name: Validate CHANGELOG.md entry exists for target version
+        if: inputs.mode != 'dry-run'
+        run: |
+          python3 scripts/sync-release-metadata.py extract-changelog "${{ steps.ver.outputs.tag }}" >/dev/null
+
   build-macos:
     needs: resolve
     if: inputs.mode == 'draft' || inputs.mode == 'dry-run'
@@ -151,10 +156,24 @@ jobs:
       RELEASE_VER: ${{ needs.resolve.outputs.version }}
       TARGET_SHA: ${{ needs.resolve.outputs.target_sha }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.target_sha }}
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           name: release-macos-arm64
           path: release-assets
+
+      - name: Render release notes with CHANGELOG and proxy download table
+        run: |
+          python3 scripts/sync-release-metadata.py render-notes \
+            "$RELEASE_TAG" \
+            --assets release-assets \
+            --changelog CHANGELOG.md \
+            --proxies website/_meta/proxies.json \
+            --output release-notes.md
 
       - name: Create or update tagless Draft Release
         run: |
@@ -165,6 +184,7 @@ jobs:
           tag = os.environ["RELEASE_TAG"]
           ver = os.environ["RELEASE_VER"]
           target_sha = os.environ["TARGET_SHA"]
+          notes_body = pathlib.Path("release-notes.md").read_text(encoding="utf-8")
           assets_dir = pathlib.Path("release-assets")
           base = f"GeminiACP-{ver}-macos-arm64"
           files = [
@@ -194,9 +214,9 @@ jobs:
                   "tag_name": tag,
                   "target_commitish": target_sha,
                   "name": f"Gemini ACP {tag}",
+                  "body": notes_body,
                   "draft": True,
                   "prerelease": "-" in ver,
-                  "generate_release_notes": True,
               }
               created = json.loads(
                   subprocess.check_output(
@@ -210,14 +230,19 @@ jobs:
               existing_assets = []
           else:
               rel_id = existing["id"]
-              # Update target_commitish to the newly built commit SHA so publish tags the reviewed commit.
+              # Update target_commitish and release notes body to the newly built commit SHA.
+              patch_payload = {
+                  "target_commitish": target_sha,
+                  "name": f"Gemini ACP {tag}",
+                  "body": notes_body,
+              }
               updated = json.loads(
                   subprocess.check_output(
                       [
                           "gh", "api", "-X", "PATCH", f"repos/{repo}/releases/{rel_id}",
-                          "-f", f"target_commitish={target_sha}",
-                          "-f", f"name=Gemini ACP {tag}",
+                          "--input", "-",
                       ],
+                      input=json.dumps(patch_payload),
                       text=True,
                   )
               )
@@ -320,20 +345,22 @@ jobs:
             -f make_latest=true >/dev/null
           echo "Published ${RELEASE_TAG} (release_id=${RELEASE_ID}, commit=${{ steps.draft.outputs.target_commitish }})"
 
-      - name: Sync in-repo Homebrew Cask and website/downloads.json
+      - name: Sync in-repo Homebrew Cask, website/downloads.json, and website/_meta/*
         run: |
           python3 scripts/sync-release-metadata.py sync \
             "$RELEASE_TAG" \
             --assets release-assets \
             --cask Casks/gemini-acp.rb \
-            --downloads website/downloads.json
+            --downloads website/downloads.json \
+            --meta-dir website/_meta \
+            --changelog CHANGELOG.md
 
-          git add Casks/gemini-acp.rb website/downloads.json
+          git add Casks/gemini-acp.rb website/downloads.json website/_meta
           if git diff --cached --quiet; then
             echo "No metadata changes to commit."
             exit 0
           fi
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -m "chore(release): sync Cask and downloads for ${RELEASE_VER}"
+              commit -m "chore(release): sync Cask, downloads, and _meta for ${RELEASE_VER}"
           git push origin HEAD:main

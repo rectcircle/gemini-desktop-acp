@@ -17,6 +17,7 @@ const (
 	DefaultModel               = "gemini-4-neon"
 	DefaultAutoApprove         = true
 	DefaultAutoPauseOnActivity = true
+	DefaultAutoCheckUpdates    = false
 	DefaultAutoPauseResumeSec  = 5
 	DefaultPromptLang          = "auto"
 	DefaultMaxConcurrency      = 10
@@ -35,6 +36,7 @@ type Config struct {
 	AutoApprove         *bool  `json:"auto_approve,omitempty"`
 	AutoPauseOnActivity *bool  `json:"auto_pause_on_activity,omitempty"`
 	AutoPauseResumeSec  int    `json:"auto_pause_resume_sec,omitempty"`
+	AutoCheckUpdates    *bool  `json:"auto_check_updates,omitempty"`
 	PreferredTool       string `json:"preferred_tool"`
 	PromptLang          string `json:"prompt_lang"`
 	HubDir              string `json:"hub_dir"`
@@ -115,6 +117,7 @@ func DefaultConfig() Config {
 		AutoApprove:         BoolPtr(DefaultAutoApprove),
 		AutoPauseOnActivity: BoolPtr(DefaultAutoPauseOnActivity),
 		AutoPauseResumeSec:  DefaultAutoPauseResumeSec,
+		AutoCheckUpdates:    BoolPtr(DefaultAutoCheckUpdates),
 		PreferredTool:       "",
 		PromptLang:          DefaultPromptLang,
 		HubDir:              hubDir,
@@ -145,6 +148,13 @@ func (c Config) AutoPauseEnabled() bool {
 	return *c.AutoPauseOnActivity
 }
 
+func (c Config) AutoCheckUpdatesEnabled() bool {
+	if c.AutoCheckUpdates == nil {
+		return DefaultAutoCheckUpdates
+	}
+	return *c.AutoCheckUpdates
+}
+
 func (c *Config) Normalize() {
 	def := DefaultConfig()
 	c.Mode = strings.TrimSpace(c.Mode)
@@ -160,6 +170,9 @@ func (c *Config) Normalize() {
 	}
 	if c.AutoPauseOnActivity == nil {
 		c.AutoPauseOnActivity = BoolPtr(DefaultAutoPauseOnActivity)
+	}
+	if c.AutoCheckUpdates == nil {
+		c.AutoCheckUpdates = BoolPtr(DefaultAutoCheckUpdates)
 	}
 	if c.AutoPauseResumeSec <= 0 {
 		c.AutoPauseResumeSec = DefaultAutoPauseResumeSec

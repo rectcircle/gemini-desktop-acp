@@ -17,6 +17,12 @@ var indexHTML string
 var windowFocusedEvent = mygo.NewEvent[bool]("window-focused")
 
 func main() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--update-check" {
+			os.Exit(runBackgroundUpdateCheck())
+		}
+	}
+
 	bootStart := time.Now()
 	benchStartup := os.Getenv("GEMINI_CONFIG_UI_STARTUP_BENCH") == "1"
 
