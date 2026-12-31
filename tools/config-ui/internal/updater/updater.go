@@ -185,8 +185,8 @@ func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
 	st.ConsecutiveFailures = 0
 
 	// Fetch full release metadata whenever online latest differs from local version
-	// (including rollback to an older latest) or cached release metadata is missing.
-	needReleaseFetch := st.LatestKnownVersion != lp.Version || st.LatestDMGSHA256 == ""
+	// (including rollback to an older latest) or cached release metadata/changelog is missing.
+	needReleaseFetch := st.LatestKnownVersion != lp.Version || st.LatestDMGSHA256 == "" || (len(st.LatestChangelogZh) == 0 && len(st.LatestChangelogEn) == 0)
 	if !IsDevVersion(m.Client.CurrentVersion) && normalizeVersionTag(lp.Version) == normalizeVersionTag(m.Client.CurrentVersion) {
 		needReleaseFetch = false
 	}

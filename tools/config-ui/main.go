@@ -89,6 +89,7 @@ func main() {
 		win.OnClosed(func() {
 			svc.CloseAccessibilityGuide()
 			svc.CloseTakeoverOverlays()
+			svc.CloseUpdateDialog()
 			svc.CloseChatClient()
 			mygo.App.Quit()
 		})

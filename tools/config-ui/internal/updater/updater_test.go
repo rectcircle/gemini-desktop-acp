@@ -169,17 +169,253 @@ func TestDownloadProxyFallbackAndSHA256Verification(t *testing.T) {
 	if !dl.OK || dl.SourceName != "GitHub" {
 		t.Fatalf("expected fallback to GitHub direct, got %+v", dl)
 	}
-	if proxy1Hits.Load() != 1 || proxy2Hits.Load() != 1 || directHits.Load() != 1 {
-		t.Fatalf("expected 1 hit each on proxy1, proxy2, direct; got %d, %d, %d",
+	if directHits.Load() < 1 {
+		t.Fatalf("expected direct GitHub hit >= 1, got proxy1=%d proxy2=%d direct=%d",
 			proxy1Hits.Load(), proxy2Hits.Load(), directHits.Load())
 	}
-	if _, err := os.Stat(dl.Path + ".part"); !os.IsNotExist(err) {
-		t.Fatalf("expected .part file cleaned up")
-	}
+	assertNoPartFiles(t, downloadsDir)
 	cached := mgr.CachedStatus()
 	if !cached.DownloadedReady || cached.DownloadedDMGPath != dl.Path {
 		t.Fatalf("expected CachedStatus to reflect DownloadedReady=true, got %+v", cached)
 	}
+}
+
+func assertNoPartFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return
+		}
+		t.Fatalf("ReadDir(%s): %v", dir, err)
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".part") {
+			t.Fatalf("leftover .part temp file in %s: %s", dir, e.Name())
+		}
+	}
+}
+
+func TestDownloadAndVerifyConcurrentRaceSelectsFastestAndCancelsOthers(t *testing.T) {
+	// 128 KiB payload split into chunks so the race window fires mid-download.
+	payload := make([]byte, 128*1024)
+	for i := range payload {
+		payload[i] = byte(i%251 + 1)
+	}
+	sum := sha256.Sum256(payload)
+	validSHA := hex.EncodeToString(sum[:])
+
+	var slowCancelled, directCancelled atomic.Bool
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, _ := w.(http.Flusher)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/slow/"):
+			w.WriteHeader(http.StatusOK)
+			// Drip a tiny chunk, then stall until cancelled by the race coordinator.
+			_, _ = w.Write(payload[:1024])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			<-r.Context().Done()
+			slowCancelled.Store(true)
+		case strings.HasPrefix(r.URL.Path, "/fast/"):
+			w.WriteHeader(http.StatusOK)
+			// Send half quickly (so FastProxy clearly leads at race window), then finish after window.
+			_, _ = w.Write(payload[:len(payload)/2])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-time.After(180 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write(payload[len(payload)/2:])
+		case r.URL.Path == "/direct/test.dmg":
+			w.WriteHeader(http.StatusOK)
+			// Stall without sending bytes until cancelled.
+			<-r.Context().Done()
+			directCancelled.Store(true)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	td := t.TempDir()
+	client := NewClient("0.1.0")
+	client.AssetURLPrefix = srv.URL + "/direct/"
+	client.AllowHTTPForDev = true
+	client.RaceWindow = 80 * time.Millisecond
+
+	asset := AssetInfo{
+		Filename: "test.dmg",
+		URL:      srv.URL + "/direct/test.dmg",
+		SHA256:   validSHA,
+		Size:     int64(len(payload)),
+	}
+	proxies := []ProxyEntry{
+		{Name: "SlowProxy", Prefix: srv.URL + "/slow/"},
+		{Name: "FastProxy", Prefix: srv.URL + "/fast/"},
+	}
+
+	path, source, err := client.DownloadAndVerify(context.Background(), asset, proxies, td, nil)
+	if err != nil {
+		t.Fatalf("DownloadAndVerify failed: %v", err)
+	}
+	if source != "FastProxy" {
+		t.Fatalf("expected FastProxy to win race, got %q", source)
+	}
+	if ok, _ := VerifyFileSHA256(path, validSHA); !ok {
+		t.Fatalf("final file failed SHA-256 verification")
+	}
+	// Give server handlers a brief moment to observe context cancellation.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && (!slowCancelled.Load() || !directCancelled.Load()) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !slowCancelled.Load() || !directCancelled.Load() {
+		t.Fatalf("expected slower streams to be cancelled: slowCancelled=%v directCancelled=%v",
+			slowCancelled.Load(), directCancelled.Load())
+	}
+	assertNoPartFiles(t, td)
+}
+
+func TestDownloadAndVerifyCancelCleansUpAllPartFiles(t *testing.T) {
+	payload := make([]byte, 64*1024)
+	sum := sha256.Sum256(payload)
+	validSHA := hex.EncodeToString(sum[:])
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, _ := w.(http.Flusher)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload[:4096])
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	td := t.TempDir()
+	client := NewClient("0.1.0")
+	client.AssetURLPrefix = srv.URL + "/direct/"
+	client.AllowHTTPForDev = true
+	client.RaceWindow = 2 * time.Second
+
+	asset := AssetInfo{
+		Filename: "cancel.dmg",
+		URL:      srv.URL + "/direct/cancel.dmg",
+		SHA256:   validSHA,
+		Size:     int64(len(payload)),
+	}
+	proxies := []ProxyEntry{
+		{Name: "ProxyA", Prefix: srv.URL + "/a/"},
+		{Name: "ProxyB", Prefix: srv.URL + "/b/"},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var cancelled atomic.Bool
+	_, _, err := client.DownloadAndVerify(ctx, asset, proxies, td, func(p DownloadProgress) {
+		if p.DownloadedBytes > 0 && cancelled.CompareAndSwap(false, true) {
+			cancel()
+		}
+	})
+	if err == nil {
+		t.Fatalf("expected cancellation error, got nil")
+	}
+	if _, statErr := os.Stat(filepath.Join(td, "cancel.dmg")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected final dmg not to exist after cancel")
+	}
+	assertNoPartFiles(t, td)
+}
+
+func TestDownloadAndVerifyRaceWinnerSHA256MismatchFallsBack(t *testing.T) {
+	validPayload := make([]byte, 64*1024)
+	for i := range validPayload {
+		validPayload[i] = byte(i%199 + 1)
+	}
+	corruptPayload := make([]byte, 64*1024)
+	for i := range corruptPayload {
+		corruptPayload[i] = 0xAA
+	}
+	sum := sha256.Sum256(validPayload)
+	validSHA := hex.EncodeToString(sum[:])
+
+	var corruptHits, directHits atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, _ := w.(http.Flusher)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/corrupt/"):
+			corruptHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+			// Fast enough to lead during race window, then finishes with corrupt bytes.
+			_, _ = w.Write(corruptPayload[:len(corruptPayload)/2])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-time.After(140 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write(corruptPayload[len(corruptPayload)/2:])
+		case r.URL.Path == "/direct/fallback.dmg":
+			hit := directHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+			if hit == 1 {
+				// Slower than corrupt proxy in round 1 so corrupt proxy wins the race window.
+				_, _ = w.Write(validPayload[:1024])
+				if flusher != nil {
+					flusher.Flush()
+				}
+				<-r.Context().Done()
+				return
+			}
+			// Round 2 fallback: deliver valid payload cleanly.
+			_, _ = w.Write(validPayload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	td := t.TempDir()
+	client := NewClient("0.1.0")
+	client.AssetURLPrefix = srv.URL + "/direct/"
+	client.AllowHTTPForDev = true
+	client.RaceWindow = 70 * time.Millisecond
+
+	asset := AssetInfo{
+		Filename: "fallback.dmg",
+		URL:      srv.URL + "/direct/fallback.dmg",
+		SHA256:   validSHA,
+		Size:     int64(len(validPayload)),
+	}
+	proxies := []ProxyEntry{
+		{Name: "CorruptFastProxy", Prefix: srv.URL + "/corrupt/"},
+	}
+
+	path, source, err := client.DownloadAndVerify(context.Background(), asset, proxies, td, nil)
+	if err != nil {
+		t.Fatalf("expected fallback to succeed, got err: %v", err)
+	}
+	if source != "GitHub" {
+		t.Fatalf("expected fallback source GitHub, got %q", source)
+	}
+	if corruptHits.Load() != 1 || directHits.Load() < 2 {
+		t.Fatalf("expected corrupt proxy hit once and direct retried in fallback; got corrupt=%d direct=%d",
+			corruptHits.Load(), directHits.Load())
+	}
+	if ok, _ := VerifyFileSHA256(path, validSHA); !ok {
+		t.Fatalf("fallback file failed SHA-256 verification")
+	}
+	assertNoPartFiles(t, td)
 }
 
 func TestFailureBackoffAndBrewDetection(t *testing.T) {

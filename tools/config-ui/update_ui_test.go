@@ -77,10 +77,12 @@ func TestUpdateBannerMarkupPresent(t *testing.T) {
 		"globalUpdateBanner",
 		"btnCheckUpdates",
 		"chkAutoCheckUpdates",
-		"handleUpdatePrimaryAction",
+		"openNativeUpdateDialog",
+		"hideUpdateBannerForSession",
 		"manualCheckUpdates",
 		"toggleAutoCheckUpdates",
 		"setAutoUpdateSwitchUI",
+		"update-state-changed",
 	} {
 		if !strings.Contains(html, id) {
 			t.Fatalf("frontend/index.html missing %q", id)

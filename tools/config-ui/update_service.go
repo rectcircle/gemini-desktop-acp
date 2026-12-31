@@ -116,8 +116,34 @@ func (s *ConfigService) GetUpdateStatus() UpdateCheckResponse {
 	}
 }
 
+// SetUILocale syncs the current UI language ("zh" or "en") to native MyGo dialog windows.
+func (s *ConfigService) SetUILocale(locale string) {
+	if s.updateDialogMgr != nil {
+		s.updateDialogMgr.SetLocale(locale)
+	}
+}
+
+// OpenUpdateDialog opens the standalone native MyGo UI update dialog for the latest update.
+func (s *ConfigService) OpenUpdateDialog() {
+	if s.updateDialogMgr == nil {
+		return
+	}
+	res := s.ensureUpdater().CachedStatus()
+	if res.HasUpdate && !res.IsDevBuild && strings.TrimSpace(res.LatestVersion) != "" {
+		s.updateDialogMgr.Open(res)
+	}
+}
+
+// CloseUpdateDialog closes the standalone native MyGo UI update dialog if open.
+func (s *ConfigService) CloseUpdateDialog() {
+	if s.updateDialogMgr != nil {
+		s.updateDialogMgr.Close()
+	}
+}
+
 // CheckForUpdates checks for a new release using the official website _meta/ endpoints.
 // When force is false, respects the 24h throttle and exponential failure backoff.
+// When an update is available (and not ignored on automatic checks), opens the native MyGo UI update dialog.
 func (s *ConfigService) CheckForUpdates(force bool) UpdateCheckResponse {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -125,6 +151,12 @@ func (s *ConfigService) CheckForUpdates(force bool) UpdateCheckResponse {
 	resp := UpdateCheckResponse{CheckResult: res}
 	if err != nil && force {
 		resp.Error = err.Error()
+		return resp
+	}
+	if err == nil && res.HasUpdate && !res.IsDevBuild && strings.TrimSpace(res.LatestVersion) != "" {
+		if (force || !res.Ignored) && s.updateDialogMgr != nil && s.mainWin != nil && !s.mainWin.IsDestroyed() {
+			s.updateDialogMgr.Open(res)
+		}
 	}
 	return resp
 }
@@ -161,6 +193,11 @@ func (s *ConfigService) DownloadLatestUpdate() updater.DownloadResult {
 // IgnoreUpdateVersion marks a specific remote version as dismissed by the user.
 func (s *ConfigService) IgnoreUpdateVersion(version string) error {
 	return s.ensureUpdater().IgnoreVersion(version)
+}
+
+// OpenDownloadedUpdate mounts/opens the downloaded verified DMG installer directly.
+func (s *ConfigService) OpenDownloadedUpdate(path string) error {
+	return openDMGInstallerFile(path)
 }
 
 // RevealDownloadedUpdate highlights the downloaded verified DMG in Finder.

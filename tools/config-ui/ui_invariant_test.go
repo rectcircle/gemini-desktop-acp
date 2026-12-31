@@ -680,10 +680,12 @@ func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
 		}
 	}
 
-	// 2. Step 2 not-installed guide + official URL + post-launch model refresh
+	// 2. Step 2 not-installed guide + official URL + post-launch & unified refresh
 	for _, must := range []string{
 		`const GEMINI_DOWNLOAD_URL = 'https://gemini.google.com/app/download';`,
 		`id="btnDownloadGemini"`,
+		`id="btnRefreshStep2"`,
+		`async function refreshStep2()`,
 		`function openGeminiDownload()`,
 		`rep.gemini_installed === false`,
 		`chipNotInstalled`,
@@ -691,10 +693,57 @@ func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
 		`btnDownloadGemini`,
 		`pendingModelRefreshAfterLaunch`,
 		`refreshModels(true, { silent: true })`,
+		`white-space: normal;`,
 	} {
 		if !strings.Contains(s, must) {
 			t.Errorf("frontend/index.html missing Step 2 guide / model refresh marker %q", must)
 		}
+	}
+	if strings.Contains(s, `仅检测进程运行状态`) {
+		t.Errorf("frontend/index.html must not contain verbose truncated Step 2 copy")
+	}
+
+	// 2b. Native MyGo UI update dialog (zero WebView)
+	dialogBytes, err := os.ReadFile("update_dialog.go")
+	if err != nil {
+		t.Fatalf("read update_dialog.go: %v", err)
+	}
+	dialogSrc := string(dialogBytes)
+	for _, must := range []string{
+		`ui.View(`,
+		`ui.ScrollView()`,
+		`ui.PrimaryButton(`,
+		`buildUpdateDialogCopy`,
+		`formatReleaseNotesBlock`,
+		`handleCancelDownload`,
+		`downloadingSig`,
+		`cancelLabelSig`,
+		`Parent: parentWin`,
+		`w.Invalidate()`,
+	} {
+		if !strings.Contains(dialogSrc, must) {
+			t.Errorf("update_dialog.go missing native MyGo UI marker %q", must)
+		}
+	}
+	clientBytes, err := os.ReadFile(filepath.Join("internal", "updater", "client.go"))
+	if err != nil {
+		t.Fatalf("read internal/updater/client.go: %v", err)
+	}
+	clientSrc := string(clientBytes)
+	for _, must := range []string{
+		`DefaultDownloadRaceWindow`,
+		`runRaceBatch`,
+		`os.CreateTemp(`,
+	} {
+		if !strings.Contains(clientSrc, must) {
+			t.Errorf("internal/updater/client.go missing concurrent racing download marker %q", must)
+		}
+	}
+	if !strings.Contains(s, `if (typeof renderUpdateBanner === 'function') renderUpdateBanner();`) {
+		t.Errorf("frontend/index.html applyLocale must re-render update banner on live locale switch")
+	}
+	if strings.Contains(dialogSrc, `LoadHTML`) {
+		t.Errorf("update_dialog.go must render with native MyGo UI, not WebView LoadHTML")
 	}
 
 	// 3. i18n t() empty-string & missing-key guardrail (prevents literal key / cross-locale leakage)
