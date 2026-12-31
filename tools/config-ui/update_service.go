@@ -52,11 +52,10 @@ func resolveAppBundlePath(execPath string) string {
 }
 
 func defaultDownloadsDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return filepath.Join(cfgstore.ShareDir(), "downloads")
-	}
-	return filepath.Join(home, "Downloads")
+	// Store update artifacts under the user share directory (~/.local/share/gemini-desktop-acp/updates)
+	// rather than ~/Downloads so ad-hoc cdhash changes across app updates never re-trigger macOS
+	// Files & Folders (Downloads) TCC prompts or block background LaunchAgent pre-downloads.
+	return filepath.Join(cfgstore.ShareDir(), "updates")
 }
 
 func newDefaultUpdateManager() *updater.Manager {
@@ -193,6 +192,26 @@ func (s *ConfigService) DownloadLatestUpdate() updater.DownloadResult {
 // IgnoreUpdateVersion marks a specific remote version as dismissed by the user.
 func (s *ConfigService) IgnoreUpdateVersion(version string) error {
 	return s.ensureUpdater().IgnoreVersion(version)
+}
+
+// InstallDownloadedUpdate launches the detached swap script to replace the running
+// .app bundle after a graceful quit, then exits the app so the swap proceeds cleanly.
+// Returns an error without quitting if prerequisites fail so the caller can fall back
+// to OpenDownloadedUpdate (manual DMG mount).
+func (s *ConfigService) InstallDownloadedUpdate(path string) error {
+	if err := s.ensureUpdater().StartSelfInstall(path, os.Getpid()); err != nil {
+		return err
+	}
+	// Gracefully close auxiliary windows and quit the main app loop on a short goroutine
+	// so the UI click handler returns cleanly before AppKit tears down the process.
+	go func() {
+		time.Sleep(80 * time.Millisecond)
+		s.CloseAccessibilityGuide()
+		s.CloseTakeoverOverlays()
+		s.CloseUpdateDialog()
+		s.Quit()
+	}()
+	return nil
 }
 
 // OpenDownloadedUpdate mounts/opens the downloaded verified DMG installer directly.

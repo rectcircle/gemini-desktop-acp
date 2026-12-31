@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"gemini-desktop-acp-config-ui/internal/cfgstore"
 	"gemini-desktop-acp-config-ui/internal/updater"
 )
 
@@ -420,20 +423,24 @@ func TestUpdateDialogLocaleSwitchRenderMatrix(t *testing.T) {
 	}
 	brewRes := dmgRes
 	brewRes.InstallSource = updater.InstallSourceHomebrew
+	autoDmgRes := dmgRes
+	autoDmgRes.CanAutoInstall = true
 
 	cases := []struct {
-		name      string
-		res       updater.CheckResult
-		phase     updateDialogPhase
-		dlBytes   int64
-		totBytes  int64
-		occlude   bool
+		name     string
+		res      updater.CheckResult
+		phase    updateDialogPhase
+		dlBytes  int64
+		totBytes int64
+		occlude  bool
 	}{
 		{name: "idle", res: dmgRes, phase: updatePhaseIdle},
 		{name: "downloading", res: dmgRes, phase: updatePhaseDownloading, dlBytes: 3 * 1024 * 1024, totBytes: 12 * 1024 * 1024},
 		{name: "verifying", res: dmgRes, phase: updatePhaseVerifying, dlBytes: 12 * 1024 * 1024, totBytes: 12 * 1024 * 1024},
 		{name: "cancelled", res: dmgRes, phase: updatePhaseCancelled},
-		{name: "ready", res: dmgRes, phase: updatePhaseReady},
+		{name: "ready_dmg_fallback", res: dmgRes, phase: updatePhaseReady},
+		{name: "ready_auto_install", res: autoDmgRes, phase: updatePhaseReady},
+		{name: "installing", res: autoDmgRes, phase: updatePhaseInstalling},
 		{name: "failed", res: dmgRes, phase: updatePhaseFailed},
 		{name: "brew", res: brewRes, phase: updatePhaseBrew},
 		{name: "brew_copied", res: brewRes, phase: updatePhaseBrewCopied},
@@ -734,4 +741,143 @@ func TestUpdateDialogPhaseTransitionRenderMatrix(t *testing.T) {
 		assertDialogContains(t, tester, "cancelled", "Download cancelled. You can retry anytime.", "Download & Install", "Skip This Version", "Later")
 		assertDialogExcludes(t, tester, "cancelled", "Cancel", "Downloading...")
 	})
+}
+
+func TestUpdateDialogAutoInstallSingleClickAndFallback(t *testing.T) {
+	baseRes := updater.CheckResult{
+		CurrentVersion:    "0.1.0",
+		LatestVersion:     "0.2.0",
+		HasUpdate:         true,
+		InstallSource:     updater.InstallSourceDMG,
+		DownloadedReady:   true,
+		DownloadedDMGPath: "/tmp/GeminiACP-0.2.0.dmg",
+		CanAutoInstall:    true,
+		ChangelogZh:       []string{"支持自动替换升级"},
+		ChangelogEn:       []string{"Support automatic in-place upgrade"},
+	}
+
+	t.Run("single_click_restart_and_install_succeeds", func(t *testing.T) {
+		var installedPath, openedPath string
+		mgr := NewUpdateDialogManager(
+			nil, nil,
+			func(path string) error {
+				openedPath = path
+				return nil
+			},
+			nil, nil,
+		)
+		mgr.SetInstallFn(func(path string) error {
+			installedPath = path
+			return nil
+		})
+		mgr.res = baseRes
+		mgr.locale = "zh"
+		mgr.phase = updatePhaseReady
+		var tester *ui.Tester
+		mgr.onRefreshHook = func() {
+			mgr.syncSignalsFromState(nil)
+			if tester != nil {
+				tester.Frame()
+			}
+		}
+		tester = mountTestDialog(mgr)
+
+		assertDialogContains(t, tester, "auto_ready_zh", "重启并安装", "下载完成，SHA-256 校验通过。点击重启并自动安装。")
+		assertDialogExcludes(t, tester, "auto_ready_zh", "打开安装包")
+
+		mgr.handlePrimaryClick()
+		if installedPath != baseRes.DownloadedDMGPath {
+			t.Fatalf("expected installFn called with %q, got %q", baseRes.DownloadedDMGPath, installedPath)
+		}
+		if openedPath != "" {
+			t.Fatalf("expected openDMGFn NOT called on successful auto-install, got %q", openedPath)
+		}
+		assertDialogContains(t, tester, "installing_zh", "正在重启...", "正在安装更新并重启...")
+		assertDialogExcludes(t, tester, "installing_zh", "忽略此版本", "稍后")
+	})
+
+	t.Run("auto_install_error_falls_back_to_open_dmg", func(t *testing.T) {
+		var openedPath string
+		mgr := NewUpdateDialogManager(
+			nil, nil,
+			func(path string) error {
+				openedPath = path
+				return nil
+			},
+			nil, nil,
+		)
+		mgr.SetInstallFn(func(path string) error {
+			return errors.New("app management denied")
+		})
+		mgr.res = baseRes
+		mgr.locale = "en"
+		mgr.phase = updatePhaseReady
+		var tester *ui.Tester
+		mgr.onRefreshHook = func() {
+			mgr.syncSignalsFromState(nil)
+			if tester != nil {
+				tester.Frame()
+			}
+		}
+		tester = mountTestDialog(mgr)
+
+		assertDialogContains(t, tester, "auto_ready_en", "Restart & Install", "Download verified (SHA-256). Click to restart and install.")
+
+		mgr.handlePrimaryClick()
+		if openedPath != baseRes.DownloadedDMGPath {
+			t.Fatalf("expected fallback to openDMGFn(%q), got %q", baseRes.DownloadedDMGPath, openedPath)
+		}
+		assertDialogContains(t, tester, "fallback_ready_en", "Open Installer", "Download complete — SHA-256 verified. Open the DMG to install.")
+		assertDialogExcludes(t, tester, "fallback_ready_en", "Restart & Install", "Restarting...")
+	})
+
+	t.Run("homebrew_install_ignores_auto_install_and_copies_brew_command", func(t *testing.T) {
+		var copied, installedPath string
+		brewRes := baseRes
+		brewRes.InstallSource = updater.InstallSourceHomebrew
+		brewRes.BrewUpgradeCommand = updater.BrewUpgradeCommand
+		brewRes.CanAutoInstall = true // even if erroneously set, brew must stay on copy-command flow
+
+		mgr := NewUpdateDialogManager(
+			nil, nil, nil,
+			func(text string) error {
+				copied = text
+				return nil
+			},
+			nil,
+		)
+		mgr.SetInstallFn(func(path string) error {
+			installedPath = path
+			return nil
+		})
+		mgr.res = brewRes
+		mgr.locale = "zh"
+		mgr.phase = updatePhaseBrew
+		var tester *ui.Tester
+		mgr.onRefreshHook = func() {
+			mgr.syncSignalsFromState(nil)
+			if tester != nil {
+				tester.Frame()
+			}
+		}
+		tester = mountTestDialog(mgr)
+
+		assertDialogContains(t, tester, "brew_zh", "复制升级命令")
+		mgr.handlePrimaryClick()
+		if copied != updater.BrewUpgradeCommand || installedPath != "" {
+			t.Fatalf("homebrew should copy brew command and never run self-install: copied=%q installed=%q", copied, installedPath)
+		}
+		assertDialogContains(t, tester, "brew_copied_zh", "已复制命令")
+	})
+}
+
+func TestDefaultDownloadsDirUsesShareUpdates(t *testing.T) {
+	got := defaultDownloadsDir()
+	want := filepath.Join(cfgstore.ShareDir(), "updates")
+	if got != want {
+		t.Fatalf("defaultDownloadsDir() = %q, want %q (must not target ~/Downloads)", got, want)
+	}
+	if strings.HasSuffix(got, string(filepath.Separator)+"Downloads") {
+		t.Fatalf("defaultDownloadsDir() must not use ~/Downloads: %q", got)
+	}
 }

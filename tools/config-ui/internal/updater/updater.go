@@ -49,6 +49,7 @@ type CheckResult struct {
 	ChangelogEn        []string `json:"changelog_en,omitempty"`
 	DownloadedDMGPath  string   `json:"downloaded_dmg_path,omitempty"`
 	DownloadedReady    bool     `json:"downloaded_ready"`
+	CanAutoInstall     bool     `json:"can_auto_install"`
 	FromCache          bool     `json:"from_cache"`
 	CheckedAt          string   `json:"checked_at,omitempty"`
 }
@@ -67,9 +68,10 @@ type Manager struct {
 	LockPath      string
 	LogPath       string
 	DownloadsDir  string
-	AppBundlePath string
-	CaskroomDirs  []string
-	NowFn         func() time.Time
+	AppBundlePath    string
+	CaskroomDirs     []string
+	CanAutoReplaceFn func(appPath, installSource string) (bool, string)
+	NowFn            func() time.Time
 }
 
 func NewManager(currentVersion, shareDir, downloadsDir, appBundlePath string) *Manager {
@@ -130,6 +132,8 @@ func (m *Manager) buildCheckResult(st State, fromCache bool) CheckResult {
 	}
 	if src == InstallSourceHomebrew {
 		res.BrewUpgradeCommand = BrewUpgradeCommand
+	} else if canAuto, _ := m.CanAutoInstall(); canAuto {
+		res.CanAutoInstall = true
 	}
 	// Latest-authoritative policy: any version difference from online _meta/latest.json
 	// prompts an update (including rollback when local version is newer than online latest).

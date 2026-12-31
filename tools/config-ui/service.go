@@ -193,6 +193,9 @@ func NewConfigService(quitFn func()) *ConfigService {
 			}
 		},
 	)
+	svc.updateDialogMgr.SetInstallFn(func(path string) error {
+		return svc.InstallDownloadedUpdate(path)
+	})
 	go svc.healLaunchAgentIfMoved()
 	return svc
 }

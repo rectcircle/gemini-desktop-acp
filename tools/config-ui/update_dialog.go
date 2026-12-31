@@ -32,6 +32,7 @@ const (
 	updatePhaseVerifying   updateDialogPhase = "verifying"
 	updatePhaseCancelled   updateDialogPhase = "cancelled"
 	updatePhaseReady       updateDialogPhase = "ready"
+	updatePhaseInstalling  updateDialogPhase = "installing"
 	updatePhaseFailed      updateDialogPhase = "failed"
 	updatePhaseBrew        updateDialogPhase = "brew"
 	updatePhaseBrewCopied  updateDialogPhase = "brew_copied"
@@ -154,12 +155,33 @@ func buildUpdateDialogCopy(res updater.CheckResult, locale string, phase updateD
 	case updatePhaseReady:
 		c.ShowProgress = true
 		c.ProgressPct = 100
-		if en {
-			c.PrimaryLabel = "Open Installer"
-			c.StatusText = "Download complete — SHA-256 verified. Open the DMG to install."
+		if res.CanAutoInstall && !isBrew {
+			if en {
+				c.PrimaryLabel = "Restart & Install"
+				c.StatusText = "Download verified (SHA-256). Click to restart and install."
+			} else {
+				c.PrimaryLabel = "重启并安装"
+				c.StatusText = "下载完成，SHA-256 校验通过。点击重启并自动安装。"
+			}
 		} else {
-			c.PrimaryLabel = "打开安装包"
-			c.StatusText = "下载完成，SHA-256 校验通过。点击打开 DMG 完成安装。"
+			if en {
+				c.PrimaryLabel = "Open Installer"
+				c.StatusText = "Download complete — SHA-256 verified. Open the DMG to install."
+			} else {
+				c.PrimaryLabel = "打开安装包"
+				c.StatusText = "下载完成，SHA-256 校验通过。点击打开 DMG 完成安装。"
+			}
+		}
+	case updatePhaseInstalling:
+		c.IsDownloading = true
+		c.ShowProgress = true
+		c.ProgressPct = 100
+		if en {
+			c.PrimaryLabel = "Restarting..."
+			c.StatusText = "Installing update and restarting..."
+		} else {
+			c.PrimaryLabel = "正在重启..."
+			c.StatusText = "正在安装更新并重启..."
 		}
 	case updatePhaseFailed:
 		if en {
@@ -249,6 +271,7 @@ type UpdateDialogManager struct {
 	// Callbacks wired to ConfigService
 	downloadFn func(ctx context.Context, onProgress func(updater.DownloadProgress)) updater.DownloadResult
 	ignoreFn   func(version string) error
+	installFn  func(dmgPath string) error
 	openDMGFn  func(path string) error
 	copyFn     func(text string) error
 	onStateFn  func(res updater.CheckResult)
@@ -289,6 +312,12 @@ func NewUpdateDialogManager(
 func (m *UpdateDialogManager) AttachMainWindow(w *mygo.Window) {
 	m.mu.Lock()
 	m.mainWin = w
+	m.mu.Unlock()
+}
+
+func (m *UpdateDialogManager) SetInstallFn(fn func(dmgPath string) error) {
+	m.mu.Lock()
+	m.installFn = fn
 	m.mu.Unlock()
 }
 
@@ -603,11 +632,12 @@ func (m *UpdateDialogManager) handlePrimaryClick() {
 	phase := m.phase
 	res := m.res
 	copyFn := m.copyFn
+	installFn := m.installFn
 	openDMGFn := m.openDMGFn
 	downloadFn := m.downloadFn
 	m.mu.Unlock()
 
-	if phase == updatePhaseDownloading || phase == updatePhaseVerifying {
+	if phase == updatePhaseDownloading || phase == updatePhaseVerifying || phase == updatePhaseInstalling {
 		return
 	}
 
@@ -624,6 +654,21 @@ func (m *UpdateDialogManager) handlePrimaryClick() {
 	}
 
 	if phase == updatePhaseReady && strings.TrimSpace(res.DownloadedDMGPath) != "" {
+		if res.CanAutoInstall && installFn != nil {
+			m.mu.Lock()
+			m.phase = updatePhaseInstalling
+			m.mu.Unlock()
+			m.refreshSignals()
+			if err := installFn(res.DownloadedDMGPath); err == nil {
+				return
+			}
+			// Auto-replace failed or became ineligible: gracefully fall back to manual DMG open.
+			m.mu.Lock()
+			m.res.CanAutoInstall = false
+			m.phase = updatePhaseReady
+			m.mu.Unlock()
+			m.refreshSignals()
+		}
 		if openDMGFn != nil {
 			_ = openDMGFn(res.DownloadedDMGPath)
 		}
