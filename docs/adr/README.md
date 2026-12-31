@@ -13,3 +13,5 @@
 | [0007](./0007-reset-config-mcp-alignment-scheme-a.md) | 恢复默认配置与已安装 MCP 双向对齐（Scheme A） | Accepted | `tools/config-ui/service.go` |
 | [0008](./0008-takeover-auto-pause-and-resume-ux.md) | 产品级人工接管自动暂停与恢复接管入口设计 | Accepted | `internal/takeover`, `tools/config-ui` |
 | [0009](./0009-task-done-retry-and-owner-recovery.md) | Task 模式裸 `DONE` 回退防护（延迟重试与 `.task-owner` 安全恢复） | Accepted | `internal/runner/runner.go` |
+| [0010](./0010-update-check-ux-and-mygo-runtime-guardrails.md) | 更新检查 UX、并发竞速下载与 MyGo 运行时护栏 | Accepted | `tools/config-ui/internal/updater`, `cfgstore`, `update_dialog.go`, `main.go` |
+| [0011](./0011-brew-cask-quarantine-and-source-build-guidance.md) | AD HOC 签名下的 Homebrew Cask 去隔离标记与源码自行编译指引 | Accepted | `Casks/gemini-acp.rb`, `README.md`, `website/` |
