@@ -147,19 +147,19 @@ func (c *Checker) CheckAccessibilityChain(ctx context.Context, acpBin, expectedH
 	}
 	if !res.HelperExists {
 		res.BrokenStage = "helper_missing"
-		res.Diagnosis = "未找到辅助组件文件（gemini-ax-helper），请先重新安装"
+		res.Diagnosis = "未找到辅助组件，请重新安装"
 		return res
 	}
 	if !res.ACPBinExists {
 		res.BrokenStage = "acp_missing"
-		res.Diagnosis = "未找到本地对话服务（gemini-desktop-acp），无法校验运行时权限链"
+		res.Diagnosis = "未找到核心服务，请重新安装"
 		return res
 	}
 
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	extraEnv := []string{"GEMINI_DESKTOP_AX_HELPER=" + expectedHelperPath}
-	out, runErr := c.runDisclaimedCmdWithEnv(cctx, extraEnv, acpBin, "check")
+	out, _ := c.runDisclaimedCmdWithEnv(cctx, extraEnv, acpBin, "check")
 
 	var parsed struct {
 		OK         bool   `json:"ok"`
@@ -174,11 +174,7 @@ func (c *Checker) CheckAccessibilityChain(ctx context.Context, acpBin, expectedH
 	trimmed := bytes.TrimSpace(out)
 	if len(trimmed) == 0 || json.Unmarshal(trimmed, &parsed) != nil {
 		res.BrokenStage = "spawn_failed"
-		if runErr != nil {
-			res.Diagnosis = "运行时链路自检启动失败，请确认本地对话服务可执行"
-		} else {
-			res.Diagnosis = "运行时链路自检返回异常，请检查本地对话服务"
-		}
+		res.Diagnosis = "权限检查启动失败，请重试"
 		return res
 	}
 
@@ -190,13 +186,17 @@ func (c *Checker) CheckAccessibilityChain(ctx context.Context, acpBin, expectedH
 
 	if res.RuntimeHelper != "" && canonicalPath(res.RuntimeHelper) != canonicalPath(expectedHelperPath) {
 		res.BrokenStage = "path_mismatch"
-		res.Diagnosis = "运行时使用的辅助组件路径与配置不一致，请重新配置"
+		res.Diagnosis = "辅助组件路径不一致，请重新授权"
 		return res
 	}
 
 	if parsed.Result == nil || !parsed.Result.AccessibilityOK {
 		res.BrokenStage = "tcc_untrusted"
-		res.Diagnosis = "运行时权限链未生效（辅助功能未授权或责任进程未继承），请重新拖拽授权"
+		if cfgstore.HelperUpgradedThisRun() {
+			res.Diagnosis = "辅助组件已升级，请重新拖入授权"
+		} else {
+			res.Diagnosis = "未授权，请重新拖入授权"
+		}
 		return res
 	}
 

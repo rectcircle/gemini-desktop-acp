@@ -678,7 +678,7 @@ func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
 
 	// 2. Step 2 not-installed guide + official URL + post-launch model refresh
 	for _, must := range []string{
-		`const GEMINI_DOWNLOAD_URL = 'https://gemini.google/mac';`,
+		`const GEMINI_DOWNLOAD_URL = 'https://gemini.google.com/app/download';`,
 		`id="btnDownloadGemini"`,
 		`function openGeminiDownload()`,
 		`rep.gemini_installed === false`,
@@ -705,5 +705,23 @@ func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
 		if !strings.Contains(s, must) {
 			t.Errorf("frontend/index.html missing safe i18n t() guardrail %q", must)
 		}
+	}
+
+	// 4. Concise AX diagnosis copy (no verbose internal TCC/chain jargon)
+	healthBytes, err := os.ReadFile(filepath.Join("internal", "health", "health.go"))
+	if err != nil {
+		t.Fatalf("read internal/health/health.go: %v", err)
+	}
+	if strings.Contains(string(healthBytes), "运行时权限链未生效（辅助功能未授权或责任进程未继承）") {
+		t.Errorf("health.go must use concise actionable AX diagnosis copy without internal jargon")
+	}
+
+	// 5. Latest-authoritative updater policy (no SemVer gate blocking rollback)
+	updaterBytes, err := os.ReadFile(filepath.Join("internal", "updater", "updater.go"))
+	if err != nil {
+		t.Fatalf("read internal/updater/updater.go: %v", err)
+	}
+	if strings.Contains(string(updaterBytes), "CompareSemVer(") {
+		t.Errorf("updater.go must follow latest-authoritative equality check rather than CompareSemVer gate")
 	}
 }

@@ -2037,10 +2037,10 @@
       updateOpenInstallerBtn: '打开安装包',
       updateCopyBrewBtn: '复制升级命令',
       updateCopiedBtn: '已复制',
-      updateUpToDate: '当前已是最新版本',
-      updateUpToDatePrefix: '已是最新版本 ',
+      updateUpToDate: '已是线上最新版本',
+      updateUpToDatePrefix: '已是线上最新 ',
       updateUpToDateSuffix: '',
-      updateAvailablePrefix: '发现新版本 ',
+      updateAvailablePrefix: '线上最新 ',
       updateCheckedAtPrefix: ' · ',
       updateCheckedAtSuffix: ' 检查',
       updateCheckFailed: '检查更新失败，请稍后再试',
@@ -2229,10 +2229,10 @@
       updateOpenInstallerBtn: 'Open Installer',
       updateCopyBrewBtn: 'Copy Command',
       updateCopiedBtn: 'Copied',
-      updateUpToDate: 'You are up to date',
-      updateUpToDatePrefix: 'Up to date (',
-      updateUpToDateSuffix: ')',
-      updateAvailablePrefix: 'Update available: ',
+      updateUpToDate: 'Matches online latest',
+      updateUpToDatePrefix: 'Matches latest ',
+      updateUpToDateSuffix: '',
+      updateAvailablePrefix: 'Online latest: ',
       updateCheckedAtPrefix: ' · Checked ',
       updateCheckedAtSuffix: '',
       updateCheckFailed: 'Update check failed, please try again later',
@@ -2402,12 +2402,12 @@
   function localizeBackendMsg(msg) {
     if (!msg || state.locale !== 'en') return msg || '';
     const map = {
-      '未找到辅助组件文件（gemini-ax-helper），请先重新安装': 'Accessibility helper (gemini-ax-helper) not found; please reinstall',
-      '未找到本地对话服务（gemini-desktop-acp），无法校验运行时权限链': 'Local bridge binary (gemini-desktop-acp) not found; cannot verify runtime permission chain',
-      '运行时链路自检启动失败，请确认本地对话服务可执行': 'Runtime permission self-check failed to start; verify the local bridge binary is executable',
-      '运行时链路自检返回异常，请检查本地对话服务': 'Runtime permission self-check returned an error; please check the local bridge binary',
-      '运行时使用的辅助组件路径与配置不一致，请重新配置': 'Runtime helper path does not match configuration; please reconfigure',
-      '运行时权限链未生效（辅助功能未授权或责任进程未继承），请重新拖拽授权': 'Accessibility permission not active in runtime chain; please drag the helper to authorize again',
+      '未找到辅助组件，请重新安装': 'Helper binary not found; please reinstall',
+      '未找到核心服务，请重新安装': 'Core service not found; please reinstall',
+      '权限检查启动失败，请重试': 'Permission check failed to start; please retry',
+      '辅助组件路径不一致，请重新授权': 'Helper path mismatch; please authorize again',
+      '未授权，请重新拖入授权': 'Not authorized; please drag again',
+      '辅助组件已升级，请重新拖入授权': 'Helper upgraded; please drag to authorize again',
       '启动命令路径过旧，请重新一键配置': 'Outdated command path detected; please reconnect Orca',
       '当前使用默认模型列表': 'Using built-in default model list',
       '缓存不可用，已使用默认模型列表': 'Cache unavailable; using built-in default model list',
@@ -2431,7 +2431,7 @@
     applyLocale(state.locale === 'zh' ? 'en' : 'zh');
   }
 
-  const GEMINI_DOWNLOAD_URL = 'https://gemini.google/mac';
+  const GEMINI_DOWNLOAD_URL = 'https://gemini.google.com/app/download';
 
   const state = {
     locale: 'zh',
@@ -3913,14 +3913,14 @@
     const isBrew = st.install_source === 'homebrew';
     if (isBrew) {
       textEl.textContent = state.locale === 'en'
-        ? ('New version ' + ver + ' available via Homebrew')
-        : ('发现新版本 ' + ver + '，请通过 Homebrew 升级');
+        ? ('Online latest ' + ver + ' available via Homebrew')
+        : ('线上最新 ' + ver + '，请通过 Homebrew 更新');
       primaryBtn.textContent = t('updateCopyBrewBtn');
       primaryBtn.disabled = false;
     } else {
       textEl.textContent = state.locale === 'en'
-        ? ('New version ' + ver + ' available')
-        : ('发现新版本 ' + ver);
+        ? ('Online latest ' + ver + ' available')
+        : ('线上最新 ' + ver);
       if (state.updateDownloading) {
         if (typeof state.updateDownloadPercent === 'number' && state.updateDownloadPercent >= 0) {
           primaryBtn.textContent = (state.locale === 'en' ? 'Downloading ' : '下载中 ') + state.updateDownloadPercent + '%';
@@ -4077,10 +4077,10 @@
         };
       } else {
         const badgeEl = document.getElementById('appVersionBadge');
-        const currentVer = (res && res.current_version) || (badgeEl ? badgeEl.textContent : '');
+        const latestVer = (res && res.latest_version) || (res && res.current_version) || (badgeEl ? badgeEl.textContent : '');
         state.manualUpdateFeedback = {
           kind: 'up_to_date',
-          version: currentVer,
+          version: latestVer,
           checkedAt
         };
       }

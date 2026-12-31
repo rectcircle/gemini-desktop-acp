@@ -212,3 +212,71 @@ func TestFailureBackoffAndBrewDetection(t *testing.T) {
 		t.Fatalf("expected DownloadLatest to reject homebrew installation")
 	}
 }
+
+func TestCheckLatestMismatchIncludesRollback(t *testing.T) {
+	var releaseHits atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_meta/latest.json":
+			_ = json.NewEncoder(w).Encode(LatestPointer{
+				SchemaVersion:   1,
+				Version:         "0.1.0",
+				PublishedAt:     "2026-12-31T00:00:00Z",
+				ReleaseMetaPath: "/_meta/releases/0.1.0.json",
+			})
+		case "/_meta/releases/0.1.0.json":
+			releaseHits.Add(1)
+			var rm ReleaseMeta
+			rm.SchemaVersion = 1
+			rm.Version = "0.1.0"
+			rm.ReleaseURL = srv.URL + "/releases/tag/v0.1.0"
+			rm.Assets.MacOSArm64Dmg = AssetInfo{
+				Filename: "GeminiACP-0.1.0-macos-arm64.dmg",
+				URL:      srv.URL + "/direct/GeminiACP-0.1.0-macos-arm64.dmg",
+				SHA256:   strings.Repeat("a", 64),
+				Size:     1024,
+			}
+			_ = json.NewEncoder(w).Encode(rm)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// Local test build 0.1.1-ucux.1 vs online latest 0.1.0 -> must report HasUpdate=true (rollback supported).
+	td := t.TempDir()
+	mgr := NewManager("0.1.1-ucux.1", td, filepath.Join(td, "Downloads"), "/Applications/Gemini ACP.app")
+	mgr.CaskroomDirs = []string{filepath.Join(td, "no-brew")}
+	mgr.Client.BaseURL = srv.URL
+	mgr.Client.AssetURLPrefix = srv.URL + "/direct/"
+	mgr.Client.AllowHTTPForDev = true
+
+	res, err := mgr.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if !res.HasUpdate || res.LatestVersion != "0.1.0" {
+		t.Fatalf("expected HasUpdate=true with LatestVersion=0.1.0 for rollback, got %+v", res)
+	}
+	if releaseHits.Load() != 1 {
+		t.Fatalf("expected release metadata fetched for rollback target, got %d hits", releaseHits.Load())
+	}
+
+	// Local v0.1.0 vs online latest 0.1.0 -> equal after normalizing leading v -> HasUpdate=false.
+	td2 := t.TempDir()
+	mgrSame := NewManager("v0.1.0", td2, filepath.Join(td2, "Downloads"), "/Applications/Gemini ACP.app")
+	mgrSame.CaskroomDirs = []string{filepath.Join(td2, "no-brew")}
+	mgrSame.Client.BaseURL = srv.URL
+
+	resSame, err := mgrSame.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Check(same) failed: %v", err)
+	}
+	if resSame.HasUpdate {
+		t.Fatalf("expected HasUpdate=false when local v0.1.0 matches latest 0.1.0, got %+v", resSame)
+	}
+	if releaseHits.Load() != 1 {
+		t.Fatalf("expected no extra release fetch when versions match, got %d hits", releaseHits.Load())
+	}
+}

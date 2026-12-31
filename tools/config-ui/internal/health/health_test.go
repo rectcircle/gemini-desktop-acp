@@ -218,7 +218,7 @@ func TestCheckAccessibilityChainBrokenStages(t *testing.T) {
 		return []byte(`{"ok":true,"helper_path":"` + otherAxBin + `","result":{"accessibility_ok":true,"gemini_running":true}}`), nil
 	}
 	res = chk.CheckAccessibilityChain(context.Background(), acpBin, axBin)
-	if res.Trusted || res.BrokenStage != "path_mismatch" || !strings.Contains(res.Diagnosis, "路径与配置不一致") {
+	if res.Trusted || res.BrokenStage != "path_mismatch" || !strings.Contains(res.Diagnosis, "路径不一致") {
 		t.Fatalf("expected path_mismatch, got %+v", res)
 	}
 

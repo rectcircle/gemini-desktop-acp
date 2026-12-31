@@ -278,11 +278,11 @@ const extractText = (h) => h.replace(/<[^>]+>/g, '');
 state.locale = 'zh';
 state.manualUpdateFeedback = { kind: 'up_to_date', version: '0.1.0', checkedAt: '11:15' };
 renderManualUpdateFeedback();
-assertEq('zh-uptodate-rendered', extractText(fakeEl.innerHTML), '已是最新版本 v0.1.0 · 11:15 检查');
+assertEq('zh-uptodate-rendered', extractText(fakeEl.innerHTML), '已是线上最新 v0.1.0 · 11:15 检查');
 
-state.manualUpdateFeedback = { kind: 'available', version: '0.2.0', checkedAt: '11:15' };
+state.manualUpdateFeedback = { kind: 'available', version: '0.1.0', checkedAt: '11:15' };
 renderManualUpdateFeedback();
-assertEq('zh-available-rendered', extractText(fakeEl.innerHTML), '发现新版本 v0.2.0 · 11:15 检查');
+assertEq('zh-available-rendered', extractText(fakeEl.innerHTML), '线上最新 v0.1.0 · 11:15 检查');
 
 state.manualUpdateFeedback = { kind: 'error', checkedAt: '11:15' };
 renderManualUpdateFeedback();
@@ -291,11 +291,11 @@ assertEq('zh-error-rendered', extractText(fakeEl.innerHTML), '检查更新失败
 state.locale = 'en';
 state.manualUpdateFeedback = { kind: 'up_to_date', version: '0.1.0', checkedAt: '11:15' };
 renderManualUpdateFeedback();
-assertEq('en-uptodate-rendered', extractText(fakeEl.innerHTML), 'Up to date (v0.1.0) · Checked 11:15');
+assertEq('en-uptodate-rendered', extractText(fakeEl.innerHTML), 'Matches latest v0.1.0 · Checked 11:15');
 
-state.manualUpdateFeedback = { kind: 'available', version: '0.2.0', checkedAt: '11:15' };
+state.manualUpdateFeedback = { kind: 'available', version: '0.1.0', checkedAt: '11:15' };
 renderManualUpdateFeedback();
-assertEq('en-available-rendered', extractText(fakeEl.innerHTML), 'Update available: v0.2.0 · Checked 11:15');
+assertEq('en-available-rendered', extractText(fakeEl.innerHTML), 'Online latest: v0.1.0 · Checked 11:15');
 
 state.manualUpdateFeedback = { kind: 'error', checkedAt: '11:15' };
 renderManualUpdateFeedback();

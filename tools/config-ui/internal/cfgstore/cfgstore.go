@@ -104,9 +104,6 @@ func DefaultConfig() Config {
 		axHelper = filepath.Join(home, ".local", "share", "gemini-desktop-acp", "gemini-ax-helper")
 		acpBin = filepath.Join(home, ".local", "bin", "gemini-desktop-acp")
 	}
-	if bundled := bundledBinPath("gemini-ax-helper"); bundled != "" {
-		axHelper = bundled
-	}
 	if bundled := bundledBinPath("gemini-desktop-acp"); bundled != "" {
 		acpBin = bundled
 	}
@@ -363,12 +360,17 @@ func bundledBinPath(name string) string {
 	return ""
 }
 
-// ResolveHelperPath locates gemini-ax-helper, preferring the app bundle's embedded binary.
+// ResolveHelperPath locates gemini-ax-helper, syncing the app bundle's embedded binary
+// into the stable share directory (~/.local/share/gemini-desktop-acp/gemini-ax-helper)
+// by internal version so app updates do not invalidate macOS Accessibility grants.
 func ResolveHelperPath(configured string) string {
 	if env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER")); env != "" {
 		return ExpandHome(env)
 	}
 	if bundled := bundledBinPath("gemini-ax-helper"); bundled != "" {
+		if res := EnsureStableHelper(bundled, ShareDir()); res.Path != "" {
+			return res.Path
+		}
 		return bundled
 	}
 	if c := ExpandHome(configured); c != "" {
