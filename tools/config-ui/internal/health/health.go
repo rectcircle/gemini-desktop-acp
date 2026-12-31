@@ -67,6 +67,7 @@ type Report struct {
 	HelperPath             string         `json:"helper_path"`
 	RuntimeHelperPath      string         `json:"runtime_helper_path,omitempty"`
 	HelperExists           bool           `json:"helper_exists"`
+	GeminiInstalled        bool           `json:"gemini_installed"`
 	GeminiRunning          bool           `json:"gemini_running"`
 	GeminiModel            string         `json:"gemini_model"`
 	OrcaStatus             orca.Status    `json:"orca"`
@@ -84,6 +85,7 @@ type Checker struct {
 	RunCmdFn              func(ctx context.Context, name string, args ...string) ([]byte, error)
 	RunDisclaimedCmdFn    func(ctx context.Context, name string, args ...string) ([]byte, error)
 	RunDisclaimedEnvCmdFn func(ctx context.Context, extraEnv []string, name string, args ...string) ([]byte, error)
+	GeminiInstalledFn     func() bool
 }
 
 func NewChecker(configPath string, orcaMgr *orca.Manager) *Checker {
@@ -247,9 +249,17 @@ func (c *Checker) CheckAll(ctx context.Context, orcaSlot string) Report {
 		item1.Action = "去授权"
 	}
 
-	// 2. Gemini 应用（复用同一次运行时链路自检返回的进程与模型状态）
+	// 2. Gemini 应用（复用同一次运行时链路自检返回的进程与模型状态，并在未运行时检测是否已安装）
 	geminiRunning := chain.GeminiRunning
 	geminiModel := chain.GeminiModel
+	geminiInstalled := geminiRunning
+	if !geminiInstalled {
+		if c.GeminiInstalledFn != nil {
+			geminiInstalled = c.GeminiInstalledFn()
+		} else {
+			geminiInstalled = cfgstore.IsGeminiAppInstalled()
+		}
+	}
 	item2 := CheckItem{ID: "gemini_app", Title: "Gemini 应用", Pane: "setup"}
 	if geminiRunning {
 		item2.Status = "ok"
@@ -258,6 +268,10 @@ func (c *Checker) CheckAll(ctx context.Context, orcaSlot string) Report {
 		} else {
 			item2.Summary = "已在运行"
 		}
+	} else if !geminiInstalled {
+		item2.Status = "warn"
+		item2.Summary = "未安装"
+		item2.Action = "下载 Gemini"
 	} else {
 		item2.Status = "warn"
 		item2.Summary = "未运行"
@@ -334,6 +348,7 @@ func (c *Checker) CheckAll(ctx context.Context, orcaSlot string) Report {
 		HelperPath:             helperPath,
 		RuntimeHelperPath:      chain.RuntimeHelper,
 		HelperExists:           helperExists,
+		GeminiInstalled:        geminiInstalled,
 		GeminiRunning:          geminiRunning,
 		GeminiModel:            geminiModel,
 		OrcaStatus:             orcaSt,

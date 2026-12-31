@@ -451,6 +451,31 @@
   .dot-neutral { background: var(--text-tertiary); opacity: 0.65; }
   .dot-hidden { opacity: 0; }
 
+  .update-feedback {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .update-feedback-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .update-feedback.ok { color: var(--ok); }
+  .update-feedback.ok .update-feedback-dot { background: var(--ok); }
+  .update-feedback.info { color: var(--accent); }
+  .update-feedback.info .update-feedback-dot { background: var(--accent); }
+  .update-feedback.err { color: var(--err); }
+  .update-feedback.err .update-feedback-dot { background: var(--err); }
+
   .spin { animation: spin360 1s linear infinite; }
   @keyframes spin360 { to { transform: rotate(360deg); } }
 
@@ -1547,6 +1572,7 @@
                   <div class="row row-subtle">
                     <div class="row-right">
                       <button class="btn btn-primary" id="btnLaunchGemini" onclick="launchGeminiAndCheck()" data-i18n="btnOpenGemini">打开 Gemini</button>
+                      <button class="btn btn-primary" id="btnDownloadGemini" type="button" style="display:none;" onclick="openGeminiDownload()" data-i18n="btnDownloadGemini">下载 Gemini ↗</button>
                       <button class="btn" onclick="runRecheck()" data-i18n="btnRefreshStatus">刷新状态</button>
                     </div>
                   </div>
@@ -1787,13 +1813,14 @@
           <span class="group-label" data-i18n="prefAboutTitle">关于</span>
         </div>
         <div class="card" id="aboutCard">
-          <div class="row">
+          <div class="row" id="aboutVersionRow">
             <div class="row-main">
               <div class="row-title" style="display:flex; align-items:center; gap:8px;">
                 <span data-i18n="aboutVersion">当前版本</span>
                 <span class="badge" id="appVersionBadge">v0.1.0</span>
               </div>
               <div class="row-sub"><span data-i18n="aboutBuildCommit">构建版本</span> <code id="appCommitVal">dev</code></div>
+              <div class="row-sub update-feedback" id="manualUpdateFeedback" role="status" aria-live="polite" style="display:none;"></div>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
               <button class="btn" id="btnCheckUpdates" type="button" onclick="manualCheckUpdates()" data-i18n="updateCheckBtn">检查更新</button>
@@ -1801,11 +1828,10 @@
               <button class="btn" type="button" onclick="openExternal('https://github.com/rectcircle/gemini-desktop-acp')">GitHub ↗</button>
             </div>
           </div>
-          <div class="row">
+          <div class="row" id="aboutAutoUpdateRow">
             <div class="row-main">
               <div class="row-title" data-i18n="updateAutoTitle">自动检查更新</div>
               <div class="row-sub" id="updateAutoSub" data-i18n="updateAutoSub">后台定期检查新版本并发送系统提醒</div>
-              <div class="row-sub" id="updateCheckStatus" style="display:none; margin-top:4px;"></div>
             </div>
             <button class="switch" id="chkAutoCheckUpdates" type="button" role="switch" aria-checked="false" onclick="toggleAutoCheckUpdates()"></button>
           </div>
@@ -2012,7 +2038,12 @@
       updateCopyBrewBtn: '复制升级命令',
       updateCopiedBtn: '已复制',
       updateUpToDate: '当前已是最新版本',
-      updateCheckFailed: '暂时无法检查更新，请稍后再试',
+      updateUpToDatePrefix: '已是最新版本 ',
+      updateUpToDateSuffix: '',
+      updateAvailablePrefix: '发现新版本 ',
+      updateCheckedAtPrefix: ' · ',
+      updateCheckedAtSuffix: ' 检查',
+      updateCheckFailed: '检查更新失败，请稍后再试',
       updateDownloadFailed: '下载失败，请前往官网下载',
       aboutDonate: '支持与捐赠',
       aboutDonateSub: '自愿赞助，软件继续免费开源',
@@ -2046,6 +2077,11 @@
       step2SubModelSuffix: '（本地工具关联在下一步）',
       step2SubRunningOnly: '仅检测到应用进程已在运行（不含本地工具关联状态）',
       step2SubNotRunning: '请先打开桌面端 Gemini 应用并确认已登录',
+      step2SubNotInstalled: '未检测到桌面端 Gemini 应用，请先前往官网下载并安装后打开',
+      chipNotInstalled: '未安装',
+      btnDownloadGemini: '下载 Gemini ↗',
+      toastLaunchingGemini: '正在打开 Gemini 应用...',
+      toastModelsSynced: '已同步可用模型列表',
       mcpHintEnabled: '已写入 Gemini 配置文件（0600 权限），请在 Gemini 对话输入框中输入 @ 查看并使用 @gemini-local-mcp',
       mcpHintPartial: '仅命令行配置已写入，尚未写入 Gemini 配置文件，请点击右侧按钮补写',
       prefMcpEnabled: '已启用 @gemini-local-mcp，可在 Gemini 输入框 @ 使用',
@@ -2194,7 +2230,12 @@
       updateCopyBrewBtn: 'Copy Command',
       updateCopiedBtn: 'Copied',
       updateUpToDate: 'You are up to date',
-      updateCheckFailed: 'Unable to check for updates right now',
+      updateUpToDatePrefix: 'Up to date (',
+      updateUpToDateSuffix: ')',
+      updateAvailablePrefix: 'Update available: ',
+      updateCheckedAtPrefix: ' · Checked ',
+      updateCheckedAtSuffix: '',
+      updateCheckFailed: 'Update check failed, please try again later',
       updateDownloadFailed: 'Download failed, please download from website',
       aboutDonate: 'Support & Donate',
       aboutDonateSub: 'Voluntary support · Free & open source',
@@ -2228,6 +2269,11 @@
       step2SubModelSuffix: ' (local tools are in step 3)',
       step2SubRunningOnly: 'Gemini app process is running (local tools are configured in step 3)',
       step2SubNotRunning: 'Please open the macOS Gemini desktop app and make sure you are signed in',
+      step2SubNotInstalled: 'Gemini desktop app not found. Download and install it from the official site, then open it',
+      chipNotInstalled: 'Not Installed',
+      btnDownloadGemini: 'Download Gemini ↗',
+      toastLaunchingGemini: 'Opening Gemini app...',
+      toastModelsSynced: 'Model list refreshed',
       mcpHintEnabled: 'Written to Gemini config (0600). Type @ in Gemini chat to use @gemini-local-mcp',
       mcpHintPartial: 'CLI config written, but Gemini app config is missing. Click to complete.',
       prefMcpEnabled: '@gemini-local-mcp enabled; type @ in Gemini chat to use it',
@@ -2300,9 +2346,18 @@
     return nav.startsWith('zh') ? 'zh' : 'en';
   }
 
-  function t(key) {
+  function t(key, fallback) {
     const dict = I18N[state.locale] || I18N.zh;
-    return dict[key] || I18N.zh[key] || key;
+    if (Object.prototype.hasOwnProperty.call(dict, key) && typeof dict[key] === 'string') {
+      return dict[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(I18N.zh, key) && typeof I18N.zh[key] === 'string') {
+      return I18N.zh[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(I18N.en, key) && typeof I18N.en[key] === 'string') {
+      return I18N.en[key];
+    }
+    return typeof fallback === 'string' ? fallback : '';
   }
 
   function applyLocale(lang) {
@@ -2339,6 +2394,7 @@
     if (state.report) {
       renderReport(state.report);
     }
+    if (typeof renderManualUpdateFeedback === 'function') renderManualUpdateFeedback();
     if (typeof renderModelSelector === 'function') renderModelSelector();
     if (typeof chatRender === 'function') chatRender();
   }
@@ -2375,6 +2431,8 @@
     applyLocale(state.locale === 'zh' ? 'en' : 'zh');
   }
 
+  const GEMINI_DOWNLOAD_URL = 'https://gemini.google/mac';
+
   const state = {
     locale: 'zh',
     theme: 'aqua-light',
@@ -2385,6 +2443,10 @@
     modelState: null,
     modelsRefreshing: false,
     modelsAutoSynced: false,
+    queuedForceModelRefresh: false,
+    wasGeminiRunning: null,
+    pendingModelRefreshAfterLaunch: false,
+    manualUpdateFeedback: null,
     report: null,
     zedSnippet: '',
     wrapperPath: '',
@@ -2546,19 +2608,38 @@
     document.getElementById('axPollStrip').classList.toggle('show', state.axPolling && !rep.accessibility_ok);
     syncAutoAxWatch(!rep.accessibility_ok);
 
-    // Quick Setup Step 2: Gemini App (strictly process-running status, not MCP installation)
+    // Quick Setup Step 2: Gemini App (strictly process-running / installed status, not MCP installation)
     const step2Badge = document.getElementById('step2Badge');
     const step2Sub = document.getElementById('step2Sub');
-    if (rep.gemini_running) {
+    const btnLaunchGemini = document.getElementById('btnLaunchGemini');
+    const btnDownloadGemini = document.getElementById('btnDownloadGemini');
+    const prevGeminiRunning = state.wasGeminiRunning;
+    const nowGeminiRunning = !!rep.gemini_running;
+    state.wasGeminiRunning = nowGeminiRunning;
+    if (nowGeminiRunning) {
       step2Badge.className = 'badge badge-ok step-badge';
       step2Badge.textContent = t('chipGeminiRunning');
       step2Sub.textContent = rep.gemini_model
         ? (t('step2SubModelPrefix') + rep.gemini_model + t('step2SubModelSuffix'))
         : t('step2SubRunningOnly');
+      if (btnLaunchGemini) btnLaunchGemini.style.display = '';
+      if (btnDownloadGemini) btnDownloadGemini.style.display = 'none';
+      if (state.pendingModelRefreshAfterLaunch || prevGeminiRunning === false) {
+        state.pendingModelRefreshAfterLaunch = false;
+        refreshModels(true, { silent: true });
+      }
+    } else if (rep.gemini_installed === false) {
+      step2Badge.className = 'badge badge-neutral step-badge';
+      step2Badge.textContent = t('chipNotInstalled');
+      step2Sub.textContent = t('step2SubNotInstalled');
+      if (btnLaunchGemini) btnLaunchGemini.style.display = 'none';
+      if (btnDownloadGemini) btnDownloadGemini.style.display = '';
     } else {
       step2Badge.className = 'badge badge-neutral step-badge';
       step2Badge.textContent = t('chipNotRunning');
       step2Sub.textContent = t('step2SubNotRunning');
+      if (btnLaunchGemini) btnLaunchGemini.style.display = '';
+      if (btnDownloadGemini) btnDownloadGemini.style.display = 'none';
     }
 
     // Quick Setup Step 3 + Preferences Builtin MCP status
@@ -2732,8 +2813,12 @@
     markDirty();
   }
 
-  async function refreshModels(force) {
-    if (state.modelsRefreshing) return;
+  async function refreshModels(force, opts) {
+    const silent = !!(opts && opts.silent);
+    if (state.modelsRefreshing) {
+      if (force) state.queuedForceModelRefresh = true;
+      return;
+    }
     state.modelsRefreshing = true;
     const btn = document.getElementById('btnRefreshModels');
     if (btn) {
@@ -2749,11 +2834,15 @@
         state.modelState = res;
       }
       if (force) {
-        showToast((res && res.message) || '模型列表已更新');
+        if (!silent) {
+          showToast(localizeBackendMsg((res && res.message) || '模型列表已更新'));
+        } else if (res && res.source === 'live') {
+          showToast(t('toastModelsSynced'));
+        }
       }
     } catch (err) {
-      if (force) {
-        showToast('刷新模型列表失败，已保留当前列表');
+      if (force && !silent) {
+        showToast(state.locale === 'en' ? 'Failed to refresh model list; kept current list' : '刷新模型列表失败，已保留当前列表');
       }
     } finally {
       state.modelsRefreshing = false;
@@ -2762,6 +2851,10 @@
         btn.textContent = t('btnRefreshModels');
       }
       renderModelSelector(prevSelection);
+      if (state.queuedForceModelRefresh) {
+        state.queuedForceModelRefresh = false;
+        refreshModels(true, { silent: true });
+      }
     }
   }
 
@@ -2997,7 +3090,11 @@
       return;
     }
     if (itemId === 'gemini_app') {
-      await launchGeminiAndCheck();
+      if (state.report && state.report.gemini_installed === false) {
+        openGeminiDownload();
+      } else {
+        await launchGeminiAndCheck();
+      }
       return;
     }
     if (itemId === 'local_mcp') {
@@ -3022,19 +3119,32 @@
     const rep = state.report;
     if (!rep) { await runRecheck(); return; }
     if (!rep.accessibility_ok) { await startAxGuide(); return; }
-    if (!rep.gemini_running) { await launchGeminiAndCheck(); return; }
+    if (!rep.gemini_running) {
+      if (rep.gemini_installed === false) { openGeminiDownload(); return; }
+      await launchGeminiAndCheck();
+      return;
+    }
     if (!(rep.local_mcp && rep.local_mcp.enabled)) { openMcpModal(); return; }
     if (!(rep.orca && rep.orca.configured)) { await applyOrca(); return; }
     await runRecheck();
   }
 
+  function openGeminiDownload() {
+    openExternal(GEMINI_DOWNLOAD_URL);
+  }
+
   async function launchGeminiAndCheck() {
+    state.pendingModelRefreshAfterLaunch = true;
     try {
       await callGo('LaunchGeminiApp');
-      showToast('正在打开 Gemini 应用...');
-      setTimeout(runRecheck, 1800);
+      showToast(t('toastLaunchingGemini'));
+      setTimeout(() => runRecheck(true), 1800);
+      setTimeout(() => {
+        if (state.pendingModelRefreshAfterLaunch) runRecheck(true);
+      }, 3800);
     } catch (err) {
-      showToast('打开失败：' + err);
+      state.pendingModelRefreshAfterLaunch = false;
+      showToast((state.locale === 'en' ? 'Launch failed: ' : '打开失败：') + err);
     }
   }
 
@@ -3898,37 +4008,86 @@
     renderUpdateBanner();
   }
 
+  function formatCheckTimeHHMM(d) {
+    const dt = d instanceof Date ? d : new Date();
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return hh + ':' + mm;
+  }
+
+  function formatVersionLabel(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    return s.startsWith('v') ? s : ('v' + s);
+  }
+
+  function renderManualUpdateFeedback() {
+    const el = document.getElementById('manualUpdateFeedback');
+    if (!el) return;
+    const fb = state.manualUpdateFeedback;
+    if (!fb) {
+      el.style.display = 'none';
+      el.className = 'row-sub update-feedback';
+      el.innerHTML = '';
+      return;
+    }
+    let tone = 'ok';
+    let text = '';
+    const timeSuffix = fb.checkedAt ? (t('updateCheckedAtPrefix') + fb.checkedAt + t('updateCheckedAtSuffix')) : '';
+    if (fb.kind === 'error') {
+      tone = 'err';
+      text = t('updateCheckFailed') + (fb.checkedAt ? (' · ' + fb.checkedAt) : '');
+    } else if (fb.kind === 'available') {
+      tone = 'info';
+      const ver = formatVersionLabel(fb.version);
+      text = t('updateAvailablePrefix') + ver + timeSuffix;
+    } else {
+      tone = 'ok';
+      const ver = formatVersionLabel(fb.version);
+      text = ver
+        ? (t('updateUpToDatePrefix') + ver + t('updateUpToDateSuffix') + timeSuffix)
+        : (t('updateUpToDate') + timeSuffix);
+    }
+    el.className = 'row-sub update-feedback ' + tone;
+    el.innerHTML = '<span class="update-feedback-dot"></span><span>' + escHTML(text) + '</span>';
+    el.style.display = 'inline-flex';
+  }
+
   async function manualCheckUpdates() {
     const btn = document.getElementById('btnCheckUpdates');
-    const statusEl = document.getElementById('updateCheckStatus');
     if (btn) {
       btn.disabled = true;
       btn.textContent = t('updateCheckingBtn');
     }
-    if (statusEl) {
-      statusEl.style.display = 'none';
-      statusEl.textContent = '';
-    }
+    state.manualUpdateFeedback = null;
+    renderManualUpdateFeedback();
     try {
       const res = await callGo('CheckForUpdates', true);
+      const checkedAt = formatCheckTimeHHMM(new Date());
       state.updateStatus = res;
       if (res && res.error) {
-        if (statusEl) {
-          statusEl.textContent = t('updateCheckFailed');
-          statusEl.style.display = '';
-        }
+        state.manualUpdateFeedback = { kind: 'error', checkedAt };
       } else if (res && res.has_update) {
         state.updateStatus.ignored = false;
         renderUpdateBanner();
-      } else if (statusEl) {
-        statusEl.textContent = t('updateUpToDate');
-        statusEl.style.display = '';
+        state.manualUpdateFeedback = {
+          kind: 'available',
+          version: res.latest_version || '',
+          checkedAt
+        };
+      } else {
+        const badgeEl = document.getElementById('appVersionBadge');
+        const currentVer = (res && res.current_version) || (badgeEl ? badgeEl.textContent : '');
+        state.manualUpdateFeedback = {
+          kind: 'up_to_date',
+          version: currentVer,
+          checkedAt
+        };
       }
+      renderManualUpdateFeedback();
     } catch (_) {
-      if (statusEl) {
-        statusEl.textContent = t('updateCheckFailed');
-        statusEl.style.display = '';
-      }
+      state.manualUpdateFeedback = { kind: 'error', checkedAt: formatCheckTimeHHMM(new Date()) };
+      renderManualUpdateFeedback();
     } finally {
       if (btn) {
         btn.disabled = false;

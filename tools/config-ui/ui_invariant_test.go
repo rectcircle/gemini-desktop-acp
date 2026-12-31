@@ -647,3 +647,63 @@ func TestInvariant_StartupNoWhiteFlashAndOverlayStability(t *testing.T) {
 		}
 	}
 }
+
+// TestInvariant_ManualUpdateFeedbackAndStep2Guide guards:
+// 1. Manual update check feedback is isolated inside #aboutVersionRow (never mixed into #aboutAutoUpdateRow).
+// 2. Quick Setup Step 2 detects uninstalled Gemini.app, offers the official Google Gemini macOS download URL,
+//    and triggers model list refresh via existing refreshModels(true) once Gemini is launched/running.
+func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
+	s := indexHTML
+
+	// 1. Manual update feedback placement & semantics
+	verIdx := strings.Index(s, `id="aboutVersionRow"`)
+	autoIdx := strings.Index(s, `id="aboutAutoUpdateRow"`)
+	fbIdx := strings.Index(s, `id="manualUpdateFeedback"`)
+	if verIdx < 0 || autoIdx < 0 || fbIdx < 0 || !(verIdx < fbIdx && fbIdx < autoIdx) {
+		t.Errorf("manual update feedback (#manualUpdateFeedback) must be placed inside #aboutVersionRow before #aboutAutoUpdateRow")
+	}
+	if strings.Contains(s, `id="updateCheckStatus"`) {
+		t.Errorf("legacy #updateCheckStatus inside auto-check row must not exist")
+	}
+	for _, must := range []string{
+		`renderManualUpdateFeedback`,
+		`updateUpToDatePrefix`,
+		`updateAvailablePrefix`,
+		`updateCheckedAtPrefix`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing manual update feedback marker %q", must)
+		}
+	}
+
+	// 2. Step 2 not-installed guide + official URL + post-launch model refresh
+	for _, must := range []string{
+		`const GEMINI_DOWNLOAD_URL = 'https://gemini.google/mac';`,
+		`id="btnDownloadGemini"`,
+		`function openGeminiDownload()`,
+		`rep.gemini_installed === false`,
+		`chipNotInstalled`,
+		`step2SubNotInstalled`,
+		`btnDownloadGemini`,
+		`pendingModelRefreshAfterLaunch`,
+		`refreshModels(true, { silent: true })`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing Step 2 guide / model refresh marker %q", must)
+		}
+	}
+
+	// 3. i18n t() empty-string & missing-key guardrail (prevents literal key / cross-locale leakage)
+	if strings.Contains(s, `return dict[key] || I18N.zh[key] || key;`) {
+		t.Errorf("t() must not use || fallback chain that breaks empty-string i18n values or leaks literal keys")
+	}
+	for _, must := range []string{
+		`function t(key, fallback)`,
+		`Object.prototype.hasOwnProperty.call(dict, key)`,
+		`return typeof fallback === 'string' ? fallback : '';`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing safe i18n t() guardrail %q", must)
+		}
+	}
+}
