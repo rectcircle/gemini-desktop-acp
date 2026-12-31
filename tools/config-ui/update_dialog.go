@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -18,8 +19,10 @@ import (
 )
 
 const (
-	updateDialogWidth  = 480
-	updateDialogHeight = 420
+	updateDialogWidth       = 480
+	updateDialogHeight      = 420
+	defaultBrewPollInterval = 3 * time.Second
+	defaultBrewPollTimeout  = 30 * time.Minute
 )
 
 var updateStateChangedEvent = mygo.NewEvent[UpdateCheckResponse]("update-state-changed")
@@ -263,18 +266,24 @@ type UpdateDialogManager struct {
 	downloadedBytes int64
 	totalBytes      int64
 	lastErr         string
-	cancelDL        context.CancelFunc
-	dlGen           uint64
-	flushQueued     atomic.Bool
-	onRefreshHook   func()
+	cancelDL         context.CancelFunc
+	dlGen            uint64
+	cancelBrewPoll   context.CancelFunc
+	brewPollGen      uint64
+	brewPollInterval time.Duration
+	brewPollTimeout  time.Duration
+	flushQueued      atomic.Bool
+	onRefreshHook    func()
+	onCloseHook      func()
 
 	// Callbacks wired to ConfigService
-	downloadFn func(ctx context.Context, onProgress func(updater.DownloadProgress)) updater.DownloadResult
-	ignoreFn   func(version string) error
-	installFn  func(dmgPath string) error
-	openDMGFn  func(path string) error
-	copyFn     func(text string) error
-	onStateFn  func(res updater.CheckResult)
+	downloadFn     func(ctx context.Context, onProgress func(updater.DownloadProgress)) updater.DownloadResult
+	ignoreFn       func(version string) error
+	installFn      func(dmgPath string) error
+	installedVerFn func() string
+	openDMGFn      func(path string) error
+	copyFn         func(text string) error
+	onStateFn      func(res updater.CheckResult)
 
 	// Reactive signals bound to the native MyGo UI window
 	headlineSig     *ui.Signal[string]
@@ -321,6 +330,12 @@ func (m *UpdateDialogManager) SetInstallFn(fn func(dmgPath string) error) {
 	m.mu.Unlock()
 }
 
+func (m *UpdateDialogManager) SetInstalledVersionFn(fn func() string) {
+	m.mu.Lock()
+	m.installedVerFn = fn
+	m.mu.Unlock()
+}
+
 func (m *UpdateDialogManager) SetLocale(locale string) {
 	loc := strings.ToLower(strings.TrimSpace(locale))
 	if loc != "en" {
@@ -348,6 +363,7 @@ func (m *UpdateDialogManager) Open(res updater.CheckResult) {
 	sameVersion := m.res.LatestVersion == res.LatestVersion
 	m.res = res
 	var cancelStale context.CancelFunc
+	var cancelStaleBrew context.CancelFunc
 	cachedReady := res.InstallSource != updater.InstallSourceHomebrew &&
 		res.DownloadedReady && strings.TrimSpace(res.DownloadedDMGPath) != ""
 	if cachedReady {
@@ -355,12 +371,14 @@ func (m *UpdateDialogManager) Open(res updater.CheckResult) {
 			cancelStale = m.cancelDL
 			m.cancelDL = nil
 		}
+		cancelStaleBrew = m.stopBrewPollLocked()
 		m.dlGen++
 		m.phase = updatePhaseReady
 		m.downloadedBytes = 0
 		m.totalBytes = 0
 		m.lastErr = ""
-	} else if !sameVersion || (m.phase != updatePhaseDownloading && m.phase != updatePhaseVerifying) {
+	} else if !sameVersion || (m.phase != updatePhaseDownloading && m.phase != updatePhaseVerifying && m.phase != updatePhaseBrewCopied) {
+		cancelStaleBrew = m.stopBrewPollLocked()
 		if res.InstallSource == updater.InstallSourceHomebrew {
 			m.phase = updatePhaseBrew
 		} else {
@@ -380,15 +398,24 @@ func (m *UpdateDialogManager) Open(res updater.CheckResult) {
 	if cancelStale != nil {
 		cancelStale()
 	}
+	if cancelStaleBrew != nil {
+		cancelStaleBrew()
+	}
 
 	if existing != nil && !existing.IsDestroyed() {
 		m.refreshSignals()
+		if phase == updatePhaseBrewCopied {
+			m.startBrewPoll()
+		}
 		existing.Show()
 		existing.Focus()
 		return
 	}
 	if hasHookView {
 		m.refreshSignals()
+		if phase == updatePhaseBrewCopied {
+			m.startBrewPoll()
+		}
 		return
 	}
 
@@ -437,11 +464,13 @@ func (m *UpdateDialogManager) Open(res updater.CheckResult) {
 
 	w.OnClosed(func() {
 		m.mu.Lock()
+		var cancelBrew context.CancelFunc
 		if m.win == w {
 			if m.cancelDL != nil {
 				m.cancelDL()
 				m.cancelDL = nil
 			}
+			cancelBrew = m.stopBrewPollLocked()
 			m.dlGen++
 			m.win = nil
 			m.headlineSig = nil
@@ -458,17 +487,26 @@ func (m *UpdateDialogManager) Open(res updater.CheckResult) {
 			m.progressPctSig = nil
 		}
 		m.mu.Unlock()
+		if cancelBrew != nil {
+			cancelBrew()
+		}
 	})
 
 	m.mu.Lock()
 	m.win = w
+	shouldResumeBrewPoll := m.phase == updatePhaseBrewCopied
 	m.mu.Unlock()
+	if shouldResumeBrewPoll {
+		m.startBrewPoll()
+	}
 }
 
 func (m *UpdateDialogManager) Close() {
 	m.mu.Lock()
 	w := m.win
 	cancel := m.cancelDL
+	cancelBrew := m.stopBrewPollLocked()
+	onClose := m.onCloseHook
 	m.win = nil
 	m.cancelDL = nil
 	m.mu.Unlock()
@@ -476,9 +514,97 @@ func (m *UpdateDialogManager) Close() {
 	if cancel != nil {
 		cancel()
 	}
+	if cancelBrew != nil {
+		cancelBrew()
+	}
 	if w != nil && !w.IsDestroyed() {
 		w.Close()
 	}
+	if onClose != nil {
+		onClose()
+	}
+}
+
+// stopBrewPollLocked cancels and invalidates any active brew upgrade poll.
+// Caller must hold m.mu and invoke the returned CancelFunc after unlocking.
+func (m *UpdateDialogManager) stopBrewPollLocked() context.CancelFunc {
+	m.brewPollGen++
+	cancel := m.cancelBrewPoll
+	m.cancelBrewPoll = nil
+	return cancel
+}
+
+// startBrewPoll monitors the installed bundle version on disk after the user copies
+// the Homebrew upgrade command, and automatically closes the update dialog once the
+// installed version matches the target online latest version.
+func (m *UpdateDialogManager) startBrewPoll() {
+	m.mu.Lock()
+	if m.res.InstallSource != updater.InstallSourceHomebrew || m.phase != updatePhaseBrewCopied {
+		m.mu.Unlock()
+		return
+	}
+	latestVer := strings.TrimSpace(m.res.LatestVersion)
+	verFn := m.installedVerFn
+	if latestVer == "" || verFn == nil {
+		m.mu.Unlock()
+		return
+	}
+	interval := m.brewPollInterval
+	if interval <= 0 {
+		interval = defaultBrewPollInterval
+	}
+	timeout := m.brewPollTimeout
+	if timeout <= 0 {
+		timeout = defaultBrewPollTimeout
+	}
+	prevCancel := m.stopBrewPollLocked()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	m.cancelBrewPoll = cancel
+	gen := m.brewPollGen
+	m.mu.Unlock()
+
+	if prevCancel != nil {
+		prevCancel()
+	}
+
+	go func() {
+		defer cancel()
+		checkOnce := func() bool {
+			installed := verFn()
+			if !updater.ShouldAutoCloseAfterBrewUpgrade(installed, latestVer) {
+				return false
+			}
+			m.mu.Lock()
+			stillCurrent := m.brewPollGen == gen && m.phase == updatePhaseBrewCopied
+			m.mu.Unlock()
+			if !stillCurrent {
+				return true
+			}
+			m.Close()
+			return true
+		}
+
+		if checkOnce() {
+			return
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				m.mu.Lock()
+				if m.brewPollGen == gen {
+					m.cancelBrewPoll = nil
+				}
+				m.mu.Unlock()
+				return
+			case <-ticker.C:
+				if checkOnce() {
+					return
+				}
+			}
+		}
+	}()
 }
 
 func formatReleaseNotesBlock(res updater.CheckResult, locale, fallback string) string {
@@ -650,6 +776,7 @@ func (m *UpdateDialogManager) handlePrimaryClick() {
 		m.phase = updatePhaseBrewCopied
 		m.mu.Unlock()
 		m.refreshSignals()
+		m.startBrewPoll()
 		return
 	}
 

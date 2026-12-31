@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -880,4 +881,175 @@ func TestDefaultDownloadsDirUsesShareUpdates(t *testing.T) {
 	if strings.HasSuffix(got, string(filepath.Separator)+"Downloads") {
 		t.Fatalf("defaultDownloadsDir() must not use ~/Downloads: %q", got)
 	}
+}
+
+func TestUpdateDialogBrewCopiedAutoClosesOnDiskUpgrade(t *testing.T) {
+	brewRes := updater.CheckResult{
+		CurrentVersion:     "0.1.0",
+		LatestVersion:      "0.2.0",
+		HasUpdate:          true,
+		InstallSource:      updater.InstallSourceHomebrew,
+		BrewUpgradeCommand: updater.BrewUpgradeCommand,
+		ChangelogZh:        []string{"修复 Homebrew 升级体验"},
+		ChangelogEn:        []string{"Improve Homebrew upgrade flow"},
+	}
+
+	t.Run("polls_disk_version_and_auto_closes_when_upgraded", func(t *testing.T) {
+		var diskVer atomic.Value
+		diskVer.Store("0.1.0")
+		var polls atomic.Int32
+		closedCh := make(chan struct{}, 2)
+
+		mgr := NewUpdateDialogManager(
+			nil, nil, nil,
+			func(text string) error { return nil },
+			nil,
+		)
+		mgr.SetInstalledVersionFn(func() string {
+			polls.Add(1)
+			return diskVer.Load().(string)
+		})
+		mgr.brewPollInterval = 15 * time.Millisecond
+		mgr.brewPollTimeout = 2 * time.Second
+		mgr.onCloseHook = func() {
+			select {
+			case closedCh <- struct{}{}:
+			default:
+			}
+		}
+		mgr.res = brewRes
+		mgr.locale = "zh"
+		mgr.phase = updatePhaseBrew
+		var tester *ui.Tester
+		mgr.onRefreshHook = func() {
+			mgr.syncSignalsFromState(nil)
+			if tester != nil {
+				tester.Frame()
+			}
+		}
+		tester = mountTestDialog(mgr)
+
+		// Click "复制升级命令" -> transitions to brew_copied and begins polling.
+		mgr.handlePrimaryClick()
+		assertDialogContains(t, tester, "brew_copied_zh", "已复制命令", "已复制到剪贴板："+updater.BrewUpgradeCommand)
+
+		// Wait for at least 2 polls while still on old version -> must NOT close yet.
+		deadline := time.After(time.Second)
+		for polls.Load() < 2 {
+			select {
+			case <-closedCh:
+				t.Fatalf("dialog must not auto-close while installed version is still 0.1.0")
+			case <-deadline:
+				t.Fatalf("timed out waiting for brew version polls")
+			default:
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		select {
+		case <-closedCh:
+			t.Fatalf("dialog closed prematurely before brew upgrade completed")
+		default:
+		}
+
+		// Simulate `brew upgrade --cask gemini-acp` updating Info.plist to 0.2.0.
+		diskVer.Store("0.2.0")
+		select {
+		case <-closedCh:
+		case <-time.After(time.Second):
+			t.Fatalf("expected dialog to auto-close once disk version reached 0.2.0")
+		}
+	})
+
+	t.Run("manual_close_stops_poll_and_reopen_resumes_monitoring", func(t *testing.T) {
+		var diskVer atomic.Value
+		diskVer.Store("0.1.0")
+		var polls atomic.Int32
+		closedCh := make(chan struct{}, 4)
+
+		mgr := NewUpdateDialogManager(
+			nil, nil, nil,
+			func(text string) error { return nil },
+			nil,
+		)
+		mgr.SetInstalledVersionFn(func() string {
+			polls.Add(1)
+			return diskVer.Load().(string)
+		})
+		mgr.brewPollInterval = 15 * time.Millisecond
+		mgr.brewPollTimeout = 2 * time.Second
+		mgr.onCloseHook = func() {
+			select {
+			case closedCh <- struct{}{}:
+			default:
+			}
+		}
+		mgr.res = brewRes
+		mgr.locale = "en"
+		mgr.phase = updatePhaseBrew
+		var tester *ui.Tester
+		mgr.onRefreshHook = func() {
+			mgr.syncSignalsFromState(nil)
+			if tester != nil {
+				tester.Frame()
+			}
+		}
+		tester = mountTestDialog(mgr)
+
+		mgr.handlePrimaryClick()
+		assertDialogContains(t, tester, "brew_copied_en", "Copied", "Copied: "+updater.BrewUpgradeCommand)
+
+		// Wait for poll to start, then manually close the dialog.
+		for polls.Load() < 1 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		mgr.Close()
+		<-closedCh
+
+		// Verify polling stopped cleanly after manual close.
+		time.Sleep(40 * time.Millisecond)
+		afterClose := polls.Load()
+		time.Sleep(60 * time.Millisecond)
+		if polls.Load() != afterClose {
+			t.Fatalf("expected brew poll to stop after manual close: before=%d after=%d", afterClose, polls.Load())
+		}
+
+		// Re-open dialog for the same version -> resumes monitoring and auto-closes when upgraded.
+		mgr.Open(brewRes)
+		diskVer.Store("v0.2.0")
+		select {
+		case <-closedCh:
+		case <-time.After(time.Second):
+			t.Fatalf("expected reopened brew_copied dialog to resume polling and auto-close on v0.2.0")
+		}
+	})
+
+	t.Run("poll_timeout_stops_cleanly_without_closing", func(t *testing.T) {
+		var polls atomic.Int32
+		closed := false
+		mgr := NewUpdateDialogManager(
+			nil, nil, nil,
+			func(text string) error { return nil },
+			nil,
+		)
+		mgr.SetInstalledVersionFn(func() string {
+			polls.Add(1)
+			return "0.1.0"
+		})
+		mgr.brewPollInterval = 15 * time.Millisecond
+		mgr.brewPollTimeout = 60 * time.Millisecond
+		mgr.onCloseHook = func() { closed = true }
+		mgr.res = brewRes
+		mgr.phase = updatePhaseBrew
+
+		mgr.handlePrimaryClick()
+		time.Sleep(130 * time.Millisecond)
+		afterTimeout := polls.Load()
+		time.Sleep(60 * time.Millisecond)
+		if polls.Load() != afterTimeout {
+			t.Fatalf("expected brew poll to stop after timeout: before=%d after=%d", afterTimeout, polls.Load())
+		}
+		if closed {
+			t.Fatalf("dialog must not auto-close on poll timeout when version did not update")
+		}
+	})
 }
