@@ -3,7 +3,9 @@ package cfgstore
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestEnsureStableHelperReuseAndUpgrade(t *testing.T) {
@@ -70,5 +72,87 @@ func TestEnsureStableHelperReuseAndUpgrade(t *testing.T) {
 	ver, ok := readHelperVersionFile(filepath.Join(shareDir, axHelperVersionFile))
 	if !ok || ver != 2 {
 		t.Fatalf("expected recorded version 2, got ver=%d ok=%v", ver, ok)
+	}
+}
+
+func TestEnsureStableHelperOldHelperWithoutVersionCommand(t *testing.T) {
+	dir := t.TempDir()
+	shareDir := filepath.Join(dir, "share")
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stablePath := filepath.Join(shareDir, axHelperBinName)
+	bundledPath := filepath.Join(dir, "bundle", axHelperBinName)
+	if err := os.MkdirAll(filepath.Dir(bundledPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate Dec 27 legacy helper that has no `version` subcommand and exits non-zero.
+	oldScript := "#!/bin/sh\necho '{\"ok\":false,\"code\":2,\"error\":\"unknown command: version\"}'\nexit 1\n"
+	if err := os.WriteFile(stablePath, []byte(oldScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newScript := "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"ok\":true,\"version\":1,\"code\":0}'; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(bundledPath, []byte(newScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	res := EnsureStableHelper(bundledPath, shareDir)
+	if res.Path != stablePath || !res.Copied || !res.Updated || res.Reused || res.Version != 1 {
+		t.Fatalf("expected legacy helper upgrade, got %+v", res)
+	}
+	ver, ok := readHelperVersionFile(filepath.Join(shareDir, axHelperVersionFile))
+	if !ok || ver != 1 {
+		t.Fatalf("expected version sidecar 1, got ver=%d ok=%v", ver, ok)
+	}
+}
+
+func TestProbeHelperInternalVersionBoundedTimeoutOnHang(t *testing.T) {
+	dir := t.TempDir()
+	hangBin := filepath.Join(dir, "hang-helper")
+	if err := os.WriteFile(hangBin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	ver, ok := probeHelperInternalVersionWithTimeout(hangBin, 150*time.Millisecond)
+	elapsed := time.Since(start)
+	if ok || ver != 0 {
+		t.Fatalf("expected hanging helper probe to fail safely, got ver=%d ok=%v", ver, ok)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("hanging helper probe took too long: %v", elapsed)
+	}
+}
+
+func TestEnsureStableHelperConcurrentCallsRaceSafe(t *testing.T) {
+	dir := t.TempDir()
+	shareDir := filepath.Join(dir, "share")
+	bundledPath := filepath.Join(dir, "bundle", axHelperBinName)
+	if err := os.MkdirAll(filepath.Dir(bundledPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newScript := "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"ok\":true,\"version\":1,\"code\":0}'; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(bundledPath, []byte(newScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	stablePath := filepath.Join(shareDir, axHelperBinName)
+	var wg sync.WaitGroup
+	errs := make(chan string, 16)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res := EnsureStableHelper(bundledPath, shareDir)
+			if res.Path != stablePath {
+				errs <- "unexpected path: " + res.Path
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
 	}
 }

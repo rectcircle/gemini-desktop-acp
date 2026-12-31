@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -15,6 +15,22 @@ import (
 var indexHTML string
 
 var windowFocusedEvent = mygo.NewEvent[bool]("window-focused")
+
+// newLockFreeRevealOnce guarantees show runs at most once without holding a mutex
+// across main-thread mygo calls.
+// GUARDRAIL: Never wrap win.Show()/win.IsDestroyed() in sync.Once when invoked from both
+// the AppKit main thread (OnReadyToShow) and a background timer goroutine (time.AfterFunc):
+// sync.Once holds a mutex while the timer goroutine blocks inside mygo.onMain waiting for
+// the main thread, causing an AB-BA deadlock if OnReadyToShow arrives on the main thread.
+func newLockFreeRevealOnce(show func(source string)) func(source string) {
+	var revealed atomic.Bool
+	return func(source string) {
+		if !revealed.CompareAndSwap(false, true) {
+			return
+		}
+		show(source)
+	}
+}
 
 func main() {
 	for _, arg := range os.Args[1:] {
@@ -46,24 +62,25 @@ func main() {
 			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)",
 			Hidden:          true,
 		})
-		var showOnce sync.Once
-		revealWindow := func(source string) {
-			showOnce.Do(func() {
-				if benchStartup {
-					fmt.Fprintf(os.Stderr, "[startup-bench] reveal(%s)_ms=%d\n", source, time.Since(bootStart).Milliseconds())
-				}
-				if !win.IsDestroyed() {
-					win.Show()
-				}
-			})
-		}
+		var fallbackTimer atomic.Pointer[time.Timer]
+		revealWindow := newLockFreeRevealOnce(func(source string) {
+			if t := fallbackTimer.Load(); t != nil {
+				t.Stop()
+			}
+			if benchStartup {
+				fmt.Fprintf(os.Stderr, "[startup-bench] reveal(%s)_ms=%d\n", source, time.Since(bootStart).Milliseconds())
+			}
+			if !win.IsDestroyed() {
+				win.Show()
+			}
+		})
 		win.OnReadyToShow(func() {
 			revealWindow("ready_to_show")
 		})
 		// Safety net: ensure window always appears even if dom-ready is delayed.
-		time.AfterFunc(1500*time.Millisecond, func() {
+		fallbackTimer.Store(time.AfterFunc(1500*time.Millisecond, func() {
 			revealWindow("fallback_timeout")
-		})
+		}))
 
 		win.OnFocus(func() {
 			_ = windowFocusedEvent.Emit(win, true)

@@ -3,7 +3,10 @@ package ax
 import (
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestEnsureStableBundledHelperReuseAndUpgrade(t *testing.T) {
@@ -59,5 +62,82 @@ func TestEnsureStableBundledHelperReuseAndUpgrade(t *testing.T) {
 	}
 	if b, err := os.ReadFile(stablePath); err != nil || string(b) != "v2-upgraded" {
 		t.Fatalf("expected v2-upgraded, got %q err=%v", string(b), err)
+	}
+}
+
+func TestEnsureStableBundledHelperOldHelperAndTimeoutGuard(t *testing.T) {
+	dir := t.TempDir()
+	shareDir := filepath.Join(dir, "share")
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stablePath := filepath.Join(shareDir, "gemini-ax-helper")
+	bundledPath := filepath.Join(dir, "bundle", "gemini-ax-helper")
+	if err := os.MkdirAll(filepath.Dir(bundledPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	oldScript := "#!/bin/sh\necho '{\"ok\":false,\"code\":2,\"error\":\"unknown command: version\"}'\nexit 1\n"
+	if err := os.WriteFile(stablePath, []byte(oldScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newScript := "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"ok\":true,\"version\":1,\"code\":0}'; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(bundledPath, []byte(newScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ensureStableBundledHelper(bundledPath, shareDir, probeHelperVersion)
+	if got != stablePath {
+		t.Fatalf("got %q, want %q", got, stablePath)
+	}
+	ver, ok := readVersionInt(filepath.Join(shareDir, "gemini-ax-helper.version"))
+	if !ok || ver != 1 {
+		t.Fatalf("expected version 1 after legacy upgrade, got ver=%d ok=%v", ver, ok)
+	}
+
+	hangBin := filepath.Join(dir, "hang-helper")
+	if err := os.WriteFile(hangBin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if v, ok := probeHelperVersionWithTimeout(hangBin, 150*time.Millisecond); ok || v != 0 {
+		t.Fatalf("expected hanging helper probe to fail safely, got v=%d ok=%v", v, ok)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("hanging helper probe took too long: %v", time.Since(start))
+	}
+}
+
+func TestEnsureStableBundledHelperCachedConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	shareDir := filepath.Join(dir, "share")
+	bundledPath := filepath.Join(dir, "bundle", "gemini-ax-helper")
+	if err := os.MkdirAll(filepath.Dir(bundledPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundledPath, []byte("v1-bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var probeCalls atomic.Int32
+	probe := func(string) (int, bool) {
+		probeCalls.Add(1)
+		return 1, true
+	}
+
+	stablePath := filepath.Join(shareDir, "gemini-ax-helper")
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got := ensureStableBundledHelperCached(bundledPath, shareDir, probe); got != stablePath {
+				t.Errorf("got %q, want %q", got, stablePath)
+			}
+		}()
+	}
+	wg.Wait()
+	if calls := probeCalls.Load(); calls != 1 {
+		t.Fatalf("expected cached sync to probe bundled helper once, got %d calls", calls)
 	}
 }

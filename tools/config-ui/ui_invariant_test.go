@@ -618,10 +618,14 @@ func TestInvariant_StartupNoWhiteFlashAndOverlayStability(t *testing.T) {
 		`BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"`,
 		`Hidden:          true`,
 		`OnReadyToShow`,
+		`newLockFreeRevealOnce`,
 	} {
 		if !strings.Contains(mainSrc, must) {
-			t.Errorf("main.go missing startup white-screen prevention guard %q", must)
+			t.Errorf("main.go missing startup white-screen/deadlock prevention guard %q", must)
 		}
+	}
+	if strings.Contains(mainSrc, `var showOnce sync.Once`) {
+		t.Errorf("main.go must NOT wrap win.Show() in sync.Once across OnReadyToShow and time.AfterFunc (causes AB-BA main-thread deadlock)")
 	}
 
 	if !strings.Contains(indexHTML, `callGo('GetBootstrapState')`) {

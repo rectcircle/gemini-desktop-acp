@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -102,7 +103,7 @@ func ResolveHelperPath() string {
 				filepath.Join(exeDir, "..", "Resources", "bin", "gemini-ax-helper"),
 			} {
 				if st, err := os.Stat(c); err == nil && !st.IsDir() {
-					if stable := ensureStableBundledHelper(c, defaultHelperShareDir(), probeHelperVersion); stable != "" {
+					if stable := ensureStableBundledHelperCached(c, defaultHelperShareDir(), probeHelperVersion); stable != "" {
 						return stable
 					}
 					return c
@@ -181,12 +182,48 @@ func ensureStableBundledHelper(bundledPath, shareDir string, probeFn func(string
 	return stablePath
 }
 
+const (
+	helperVersionProbeTimeout   = 1500 * time.Millisecond
+	helperVersionProbeWaitDelay = 500 * time.Millisecond
+)
+
+var (
+	helperSyncMu    sync.Mutex
+	helperSyncCache = map[string]string{}
+)
+
+func ensureStableBundledHelperCached(bundledPath, shareDir string, probeFn func(string) (int, bool)) string {
+	key := bundledPath + "\x00" + shareDir
+	helperSyncMu.Lock()
+	defer helperSyncMu.Unlock()
+	if cached, ok := helperSyncCache[key]; ok && cached != "" {
+		if st, err := os.Stat(cached); err == nil && !st.IsDir() {
+			return cached
+		}
+	}
+	res := ensureStableBundledHelper(bundledPath, shareDir, probeFn)
+	if res != "" {
+		helperSyncCache[key] = res
+	}
+	return res
+}
+
 func probeHelperVersion(binPath string) (int, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	return probeHelperVersionWithTimeout(binPath, helperVersionProbeTimeout)
+}
+
+func probeHelperVersionWithTimeout(binPath string, timeout time.Duration) (int, bool) {
+	if timeout <= 0 {
+		timeout = helperVersionProbeTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, "version")
+	cmd.Stdin = nil
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = helperVersionProbeWaitDelay
 	if err := cmd.Run(); err != nil {
 		return 0, false
 	}

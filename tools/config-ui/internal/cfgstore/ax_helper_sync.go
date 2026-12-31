@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	axHelperBinName     = "gemini-ax-helper"
-	axHelperVersionFile = "gemini-ax-helper.version"
+	axHelperBinName             = "gemini-ax-helper"
+	axHelperVersionFile         = "gemini-ax-helper.version"
+	helperVersionProbeTimeout   = 1500 * time.Millisecond
+	helperVersionProbeWaitDelay = 500 * time.Millisecond
 )
 
 // SyncHelperResult describes the outcome of synchronizing the bundled gemini-ax-helper
@@ -32,6 +34,8 @@ type SyncHelperResult struct {
 var (
 	helperSyncMu      sync.Mutex
 	helperWasUpgraded bool
+	helperSyncOpMu    sync.Mutex
+	helperSyncCache   = map[string]SyncHelperResult{}
 )
 
 // HelperUpgradedThisRun reports whether an existing stable gemini-ax-helper binary was
@@ -56,9 +60,27 @@ func markHelperUpgraded(updated bool) {
 // On subsequent app updates, if the bundled helper's internal version matches the installed
 // stable copy, the stable copy is reused untouched so its ad-hoc cdhash and macOS TCC
 // Accessibility grant remain valid.
+// Concurrent callers are serialized and successful syncs are cached per process as long as
+// the resolved target remains present on disk.
 func EnsureStableHelper(bundledPath, shareDir string) SyncHelperResult {
-	res := ensureStableHelperWithProbe(bundledPath, shareDir, probeHelperInternalVersion)
+	normBundled := ExpandHome(strings.TrimSpace(bundledPath))
+	normShare := strings.TrimSpace(shareDir)
+	if normShare == "" {
+		normShare = ShareDir()
+	}
+	cacheKey := normBundled + "\x00" + normShare
+
+	helperSyncOpMu.Lock()
+	defer helperSyncOpMu.Unlock()
+
+	if cached, ok := helperSyncCache[cacheKey]; ok && cached.Path != "" && isRegularFile(cached.Path) {
+		return cached
+	}
+	res := ensureStableHelperWithProbe(normBundled, normShare, probeHelperInternalVersion)
 	markHelperUpgraded(res.Updated)
+	if res.Path != "" && isRegularFile(res.Path) {
+		helperSyncCache[cacheKey] = res
+	}
 	return res
 }
 
@@ -119,11 +141,21 @@ func ensureStableHelperWithProbe(bundledPath, shareDir string, probeFn func(stri
 }
 
 func probeHelperInternalVersion(binPath string) (int, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	return probeHelperInternalVersionWithTimeout(binPath, helperVersionProbeTimeout)
+}
+
+func probeHelperInternalVersionWithTimeout(binPath string, timeout time.Duration) (int, bool) {
+	if timeout <= 0 {
+		timeout = helperVersionProbeTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, "version")
+	cmd.Stdin = nil
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = helperVersionProbeWaitDelay
 	if err := cmd.Run(); err != nil {
 		return 0, false
 	}
