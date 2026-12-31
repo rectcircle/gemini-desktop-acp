@@ -20,8 +20,13 @@ cask "gemini-acp" do
       ]
 
   caveats <<~EOS
-    Gemini ACP is ad-hoc signed and is not notarized by Apple. If you trust this
-    tap and its release artifacts, remove quarantine after installation with:
+    Gemini ACP is ad-hoc signed and is not notarized by Apple (the maintainer
+    does not have an Apple Developer account). If you trust this tap and its
+    release artifacts, remove quarantine after installation with:
       /usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
+
+    If you do not trust the prebuilt artifacts, do not remove quarantine;
+    review the source and build locally from:
+      https://github.com/rectcircle/gemini-desktop-acp
   EOS
 end

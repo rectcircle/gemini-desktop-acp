@@ -14,32 +14,44 @@
 ### Option 1: Homebrew (Recommended)
 
 ```sh
+brew tap rectcircle/gemini-desktop-acp https://github.com/rectcircle/gemini-desktop-acp
 brew install --cask rectcircle/gemini-desktop-acp/gemini-acp
+/usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
 ```
 
-Upgrade anytime with:
+Upgrade to the latest version:
 
 ```sh
-brew upgrade --cask gemini-acp
+brew upgrade --cask rectcircle/gemini-desktop-acp/gemini-acp
+/usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
 ```
+
+> **Signing & Security Note**: The maintainer does not have an Apple Developer account; current releases use ad-hoc signing and are not notarized by Apple. The final command explicitly invokes macOS `/usr/bin/xattr` to remove quarantine only from `Gemini ACP.app`, bypassing Gatekeeper's first-launch block for this app. **It does not disable Gatekeeper globally or grant permissions such as Accessibility.** The Cask pins both the version and SHA-256 checksum, but you should still run this command only if you trust this repository and its release artifacts.
 
 ### Option 2: Direct Download (DMG)
 
-1. Download `GeminiACP-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases) or [gemini-acp.rectcircle.cn](https://gemini-acp.rectcircle.cn/#download).
+1. Download `GeminiACP-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/rectcircle/gemini-desktop-acp/releases) or [gemini-acp.rectcircle.cn](https://gemini-acp.rectcircle.cn/#download) (a matching `.tar.gz` archive is also provided).
 2. Double-click the DMG and drag **Gemini ACP.app** into **Applications**.
-3. Current releases use ad-hoc signing (not notarized by Apple). If macOS blocks the first launch and you trust this release, remove quarantine once:
+3. The app uses an ad-hoc signature and is not notarized by Apple. Only after confirming you trust the release artifacts, allow it in System Settings or remove its quarantine attribute:
    ```sh
    /usr/bin/xattr -dr com.apple.quarantine "/Applications/Gemini ACP.app"
    ```
 
-### Option 3: Build Locally from Source
+### Option 3: Review Source & Build Locally
 
-Requires Go and Xcode Command Line Tools (`swiftc`):
+If you do not trust the prebuilt artifacts, **do not remove quarantine**. Review the [source repository](https://github.com/rectcircle/gemini-desktop-acp) yourself (or with a code agent—especially `Casks/gemini-acp.rb`, `native/ax_helper.swift`, `internal/ax`, and `scripts/package-release.sh`), then build and install locally from a pinned release tag (requires macOS 15+, Go, and Xcode Command Line Tools):
 
 ```sh
+git clone https://github.com/rectcircle/gemini-desktop-acp.git
+cd gemini-desktop-acp
+git checkout "<pinned-tag, e.g. v0.1.0>"
+go test ./...
+(cd tools/config-ui && go test ./...)
 make package VERSION=0.1.0
 open bin/release/GeminiACP-0.1.0-macos-arm64.dmg
 ```
+
+A local build regenerates all executables and applies a local ad-hoc signature; it normally does not carry the download quarantine attribute.
 
 ## How to Use (4 Steps)
 

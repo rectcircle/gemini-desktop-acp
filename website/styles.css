@@ -3800,7 +3800,7 @@ body {
 
 .dl-cmd-box {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
@@ -3812,6 +3812,7 @@ body {
 .dl-cmd-text {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;
+  line-height: 1.65;
   color: #e0f2fe;
   background: transparent;
   padding: 0;
@@ -3871,6 +3872,57 @@ body {
 
 .dl-inline-link:hover {
   text-decoration: underline;
+}
+
+.dl-trust-note {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dl-trust-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dl-trust-copy strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.dl-trust-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.dl-trust-cmd {
+  display: block;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(4, 10, 22, 0.85);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #cbd5e1;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dl-trust-link {
+  flex-shrink: 0;
 }
 
 .dl-win-card {
@@ -4265,6 +4317,8 @@ code {
   .dl-copy-btn { justify-content: center; }
   .dl-btn-group { flex-direction: column; }
   .dl-btn-group .btn { width: 100%; }
+  .dl-trust-note { flex-direction: column; align-items: stretch; }
+  .dl-trust-link { width: 100%; justify-content: center; }
   .sponsor-card { padding: 18px 16px; }
   .sponsor-actions { width: 100%; flex-direction: column; align-items: stretch; }
   .sponsor-actions .btn,
