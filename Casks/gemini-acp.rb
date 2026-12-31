@@ -1,6 +1,6 @@
 cask "gemini-acp" do
   version "0.1.0"
-  sha256 :no_check
+  sha256 "35a41bd95d536ee5f466e989d888baa09140209644dfae1832595794f31377a3"
 
   url "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v#{version}/GeminiACP-#{version}-macos-arm64.tar.gz"
   name "Gemini ACP"

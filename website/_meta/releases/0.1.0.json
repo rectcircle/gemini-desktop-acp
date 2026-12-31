@@ -2,34 +2,34 @@
   "schemaVersion": 1,
   "version": "0.1.0",
   "prerelease": false,
-  "publishedAt": "2026-12-30T00:00:00Z",
+  "publishedAt": "2026-12-31T02:49:31Z",
   "releaseUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/tag/v0.1.0",
   "changelog": {
     "zh": [
       "发布首个公开版本 Gemini ACP，支持从 Orca 及 ACP 兼容工作区驱动 macOS Gemini Desktop。",
       "提供原生 macOS 配置工具（Gemini ACP.app），支持一键诊断、辅助功能引导、内置 MCP 配置、模型与偏好设置及中英双语界面。",
       "支持桥接进程端口热切、高级 loopback MCP 端口配置、接管遮罩与启动性能优化。",
-      "提供 GitHub Releases 独立安装包（.dmg / .tar.gz）与 Homebrew Cask 分发支持。"
+      "提供 GitHub Releases 独立安装包（`.dmg` / `.tar.gz`）与 Homebrew Cask 分发支持。"
     ],
     "en": [
       "Initial public release of Gemini ACP for driving macOS Gemini Desktop from Orca and ACP-compatible workspaces.",
-      "Provide the native macOS configuration app (Gemini ACP.app) with one-click diagnostics, Accessibility guidance, built-in MCP setup, model and preference controls, and Chinese/English localization.",
+      "Provide the native macOS configuration app (`Gemini ACP.app`) with one-click diagnostics, Accessibility guidance, built-in MCP setup, model and preference controls, and Chinese/English localization.",
       "Support hot-switching bridge ports, configurable loopback MCP ports, takeover overlays, and startup responsiveness improvements.",
-      "Distribute macOS .dmg / .tar.gz packages via GitHub Releases and Homebrew Cask."
+      "Distribute macOS `.dmg` / `.tar.gz` packages via GitHub Releases and Homebrew Cask."
     ]
   },
   "assets": {
     "macosArm64Dmg": {
       "filename": "GeminiACP-0.1.0-macos-arm64.dmg",
       "url": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.0/GeminiACP-0.1.0-macos-arm64.dmg",
-      "sha256": "",
-      "size": 0
+      "sha256": "29bbcbc7806494532b6eb03a6f867df6fdb54e1e1e228c8b67a2c0091f4b8fcc",
+      "size": 12396167
     },
     "macosArm64Tar": {
       "filename": "GeminiACP-0.1.0-macos-arm64.tar.gz",
       "url": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.0/GeminiACP-0.1.0-macos-arm64.tar.gz",
-      "sha256": "",
-      "size": 0
+      "sha256": "35a41bd95d536ee5f466e989d888baa09140209644dfae1832595794f31377a3",
+      "size": 11221498
     }
   }
 }
