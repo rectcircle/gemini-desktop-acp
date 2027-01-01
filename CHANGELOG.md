@@ -6,6 +6,8 @@ This file records notable changes to Gemini ACP. It follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
 ### 新增
 
 - 新增极简后台更新检查（`launchd` LaunchAgent，按需唤醒、零常驻内存）与应用内更新提示条，支持通过官网多文件隐藏元数据校验 SHA-256、社区免费 GitHub 代理加速下载以及 Homebrew Cask 安装分流引导。
