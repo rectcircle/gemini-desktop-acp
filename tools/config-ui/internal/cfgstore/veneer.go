@@ -34,12 +34,7 @@ func VeneerRegistryPath() string {
 	return filepath.Join(home, "Library", "Application Support", "Veneer", "registry.json")
 }
 
-// ResolveGeminiLaunchApp returns the preferred macOS .app bundle path to launch Gemini.
-// Priority is hardcoded:
-//  1. Veneer-created desktop shortcut targeting Gemini (from Veneer registry.json, newest existing)
-//  2. Legacy Veneer default path (/Applications/Gemini-Proxy.app)
-//  3. System default (/Applications/Gemini.app, then ~/Applications/Gemini.app)
-func ResolveGeminiLaunchApp() string {
+func defaultGeminiAppCandidates() []string {
 	home, _ := os.UserHomeDir()
 	candidates := []string{
 		"/Applications/Gemini-Proxy.app",
@@ -48,7 +43,37 @@ func ResolveGeminiLaunchApp() string {
 	if home != "" {
 		candidates = append(candidates, filepath.Join(home, "Applications", "Gemini.app"))
 	}
-	return resolveGeminiLaunchAppFrom(VeneerRegistryPath(), candidates, os.Stat)
+	return candidates
+}
+
+// ResolveGeminiLaunchApp returns the preferred macOS .app bundle path to launch Gemini.
+// Priority is hardcoded:
+//  1. Veneer-created desktop shortcut targeting Gemini (from Veneer registry.json, newest existing)
+//  2. Legacy Veneer default path (/Applications/Gemini-Proxy.app)
+//  3. System default (/Applications/Gemini.app, then ~/Applications/Gemini.app)
+func ResolveGeminiLaunchApp() string {
+	return resolveGeminiLaunchAppFrom(VeneerRegistryPath(), defaultGeminiAppCandidates(), os.Stat)
+}
+
+// IsGeminiAppInstalled reports whether a launchable Gemini.app bundle exists locally
+// (via Veneer shortcut registry or standard macOS Applications paths).
+func IsGeminiAppInstalled() bool {
+	return isGeminiAppInstalledFrom(VeneerRegistryPath(), defaultGeminiAppCandidates(), os.Stat)
+}
+
+func isGeminiAppInstalledFrom(registryPath string, fallbackCandidates []string, statFn func(string) (os.FileInfo, error)) bool {
+	if p := findVeneerGeminiApp(registryPath, statFn); p != "" {
+		return true
+	}
+	for _, c := range fallbackCandidates {
+		if c == "" {
+			continue
+		}
+		if _, err := statFn(c); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveGeminiLaunchAppFrom(registryPath string, fallbackCandidates []string, statFn func(string) (os.FileInfo, error)) string {

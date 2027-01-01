@@ -49,6 +49,7 @@ type CheckResult struct {
 	ChangelogEn        []string `json:"changelog_en,omitempty"`
 	DownloadedDMGPath  string   `json:"downloaded_dmg_path,omitempty"`
 	DownloadedReady    bool     `json:"downloaded_ready"`
+	CanAutoInstall     bool     `json:"can_auto_install"`
 	FromCache          bool     `json:"from_cache"`
 	CheckedAt          string   `json:"checked_at,omitempty"`
 }
@@ -67,9 +68,10 @@ type Manager struct {
 	LockPath      string
 	LogPath       string
 	DownloadsDir  string
-	AppBundlePath string
-	CaskroomDirs  []string
-	NowFn         func() time.Time
+	AppBundlePath    string
+	CaskroomDirs     []string
+	CanAutoReplaceFn func(appPath, installSource string) (bool, string)
+	NowFn            func() time.Time
 }
 
 func NewManager(currentVersion, shareDir, downloadsDir, appBundlePath string) *Manager {
@@ -105,6 +107,14 @@ func (m *Manager) InstallSource() string {
 	return DetectInstallSource(m.AppBundlePath, m.CaskroomDirs)
 }
 
+func normalizeVersionTag(v string) string {
+	s := strings.TrimSpace(v)
+	if len(s) > 0 && (s[0] == 'v' || s[0] == 'V') {
+		s = s[1:]
+	}
+	return strings.TrimSpace(s)
+}
+
 func (m *Manager) buildCheckResult(st State, fromCache bool) CheckResult {
 	cur := strings.TrimSpace(m.Client.CurrentVersion)
 	isDev := IsDevVersion(cur)
@@ -122,9 +132,13 @@ func (m *Manager) buildCheckResult(st State, fromCache bool) CheckResult {
 	}
 	if src == InstallSourceHomebrew {
 		res.BrewUpgradeCommand = BrewUpgradeCommand
+	} else if canAuto, _ := m.CanAutoInstall(); canAuto {
+		res.CanAutoInstall = true
 	}
+	// Latest-authoritative policy: any version difference from online _meta/latest.json
+	// prompts an update (including rollback when local version is newer than online latest).
 	if st.LatestKnownVersion != "" && !isDev {
-		if cmp, err := CompareSemVer(st.LatestKnownVersion, cur); err == nil && cmp > 0 {
+		if normalizeVersionTag(st.LatestKnownVersion) != normalizeVersionTag(cur) {
 			res.HasUpdate = true
 		}
 	}
@@ -174,12 +188,11 @@ func (m *Manager) Check(ctx context.Context, force bool) (CheckResult, error) {
 	st.LastSuccessAt = now.Format(time.RFC3339)
 	st.ConsecutiveFailures = 0
 
-	// Only fetch full release metadata when remote version is newer or metadata is missing for that version.
-	needReleaseFetch := st.LatestKnownVersion != lp.Version || st.LatestDMGSHA256 == ""
-	if !IsDevVersion(m.Client.CurrentVersion) {
-		if cmp, cmpErr := CompareSemVer(lp.Version, m.Client.CurrentVersion); cmpErr == nil && cmp <= 0 {
-			needReleaseFetch = false
-		}
+	// Fetch full release metadata whenever online latest differs from local version
+	// (including rollback to an older latest) or cached release metadata/changelog is missing.
+	needReleaseFetch := st.LatestKnownVersion != lp.Version || st.LatestDMGSHA256 == "" || (len(st.LatestChangelogZh) == 0 && len(st.LatestChangelogEn) == 0)
+	if !IsDevVersion(m.Client.CurrentVersion) && normalizeVersionTag(lp.Version) == normalizeVersionTag(m.Client.CurrentVersion) {
+		needReleaseFetch = false
 	}
 	st.LatestKnownVersion = lp.Version
 	st.LatestReleasePath = lp.ReleaseMetaPath

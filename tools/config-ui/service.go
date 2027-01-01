@@ -105,9 +105,10 @@ type ConfigService struct {
 	dragMgr        *DragHelperManager
 	takeoverMgr    *TakeoverOverlayManager
 	chatClient     *acpclient.Client
-	updaterMgr     *updater.Manager
-	launchAgentMgr *updater.LaunchAgentManager
-	quitFn         func()
+	updaterMgr      *updater.Manager
+	launchAgentMgr  *updater.LaunchAgentManager
+	updateDialogMgr *UpdateDialogManager
+	quitFn          func()
 }
 
 func (s *ConfigService) resolvedSettingsPath() string {
@@ -172,6 +173,32 @@ func NewConfigService(quitFn func()) *ConfigService {
 		return []string{"GEMINI_DESKTOP_AX_HELPER=" + helperPath}
 	})
 	svc.takeoverMgr.SetChatActiveFn(svc.chatClient.IsActiveTurn)
+	svc.updateDialogMgr = NewUpdateDialogManager(
+		func(ctx context.Context, onProgress func(updater.DownloadProgress)) updater.DownloadResult {
+			res, _ := svc.ensureUpdater().DownloadLatest(ctx, onProgress)
+			return res
+		},
+		func(version string) error {
+			return svc.IgnoreUpdateVersion(version)
+		},
+		func(path string) error {
+			return svc.OpenDownloadedUpdate(path)
+		},
+		func(text string) error {
+			return svc.CopyText(text)
+		},
+		func(res updater.CheckResult) {
+			if svc.mainWin != nil && !svc.mainWin.IsDestroyed() {
+				_ = updateStateChangedEvent.Emit(svc.mainWin, UpdateCheckResponse{CheckResult: res})
+			}
+		},
+	)
+	svc.updateDialogMgr.SetInstallFn(func(path string) error {
+		return svc.InstallDownloadedUpdate(path)
+	})
+	svc.updateDialogMgr.SetInstalledVersionFn(func() string {
+		return svc.ensureUpdater().InstalledVersionOnDisk()
+	})
 	go svc.healLaunchAgentIfMoved()
 	return svc
 }
@@ -183,6 +210,9 @@ func (s *ConfigService) attachMainWindow(w *mygo.Window) {
 	}
 	if s.takeoverMgr != nil {
 		s.takeoverMgr.AttachMainWindow(w)
+	}
+	if s.updateDialogMgr != nil {
+		s.updateDialogMgr.AttachMainWindow(w)
 	}
 }
 

@@ -2,11 +2,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -52,11 +49,10 @@ func resolveAppBundlePath(execPath string) string {
 }
 
 func defaultDownloadsDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return filepath.Join(cfgstore.ShareDir(), "downloads")
-	}
-	return filepath.Join(home, "Downloads")
+	// Store update artifacts under the user share directory (~/.local/share/gemini-desktop-acp/updates)
+	// rather than ~/Downloads so ad-hoc cdhash changes across app updates never re-trigger macOS
+	// Files & Folders (Downloads) TCC prompts or block background LaunchAgent pre-downloads.
+	return filepath.Join(cfgstore.ShareDir(), "updates")
 }
 
 func newDefaultUpdateManager() *updater.Manager {
@@ -116,8 +112,34 @@ func (s *ConfigService) GetUpdateStatus() UpdateCheckResponse {
 	}
 }
 
+// SetUILocale syncs the current UI language ("zh" or "en") to native MyGo dialog windows.
+func (s *ConfigService) SetUILocale(locale string) {
+	if s.updateDialogMgr != nil {
+		s.updateDialogMgr.SetLocale(locale)
+	}
+}
+
+// OpenUpdateDialog opens the standalone native MyGo UI update dialog for the latest update.
+func (s *ConfigService) OpenUpdateDialog() {
+	if s.updateDialogMgr == nil {
+		return
+	}
+	res := s.ensureUpdater().CachedStatus()
+	if res.HasUpdate && !res.IsDevBuild && strings.TrimSpace(res.LatestVersion) != "" {
+		s.updateDialogMgr.Open(res)
+	}
+}
+
+// CloseUpdateDialog closes the standalone native MyGo UI update dialog if open.
+func (s *ConfigService) CloseUpdateDialog() {
+	if s.updateDialogMgr != nil {
+		s.updateDialogMgr.Close()
+	}
+}
+
 // CheckForUpdates checks for a new release using the official website _meta/ endpoints.
 // When force is false, respects the 24h throttle and exponential failure backoff.
+// When an update is available (and not ignored on automatic checks), opens the native MyGo UI update dialog.
 func (s *ConfigService) CheckForUpdates(force bool) UpdateCheckResponse {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -125,6 +147,12 @@ func (s *ConfigService) CheckForUpdates(force bool) UpdateCheckResponse {
 	resp := UpdateCheckResponse{CheckResult: res}
 	if err != nil && force {
 		resp.Error = err.Error()
+		return resp
+	}
+	if err == nil && res.HasUpdate && !res.IsDevBuild && strings.TrimSpace(res.LatestVersion) != "" {
+		if (force || !res.Ignored) && s.updateDialogMgr != nil && s.mainWin != nil && !s.mainWin.IsDestroyed() {
+			s.updateDialogMgr.Open(res)
+		}
 	}
 	return resp
 }
@@ -163,19 +191,29 @@ func (s *ConfigService) IgnoreUpdateVersion(version string) error {
 	return s.ensureUpdater().IgnoreVersion(version)
 }
 
-// RevealDownloadedUpdate highlights the downloaded verified DMG in Finder.
-func (s *ConfigService) RevealDownloadedUpdate(path string) error {
-	p := strings.TrimSpace(path)
-	if p == "" {
-		return fmt.Errorf("empty download path")
-	}
-	if _, err := os.Stat(p); err != nil {
+// InstallDownloadedUpdate launches the detached swap script to replace the running
+// .app bundle after a graceful quit, then exits the app so the swap proceeds cleanly.
+// Returns an error without quitting if prerequisites fail so the caller can fall back
+// to OpenDownloadedUpdate (manual DMG mount).
+func (s *ConfigService) InstallDownloadedUpdate(path string) error {
+	if err := s.ensureUpdater().StartSelfInstall(path, os.Getpid()); err != nil {
 		return err
 	}
-	if runtime.GOOS == "darwin" {
-		return exec.Command("/usr/bin/open", "-R", p).Start()
-	}
+	// Gracefully close auxiliary windows and quit the main app loop on a short goroutine
+	// so the UI click handler returns cleanly before AppKit tears down the process.
+	go func() {
+		time.Sleep(80 * time.Millisecond)
+		s.CloseAccessibilityGuide()
+		s.CloseTakeoverOverlays()
+		s.CloseUpdateDialog()
+		s.Quit()
+	}()
 	return nil
+}
+
+// OpenDownloadedUpdate mounts/opens the downloaded verified DMG installer directly.
+func (s *ConfigService) OpenDownloadedUpdate(path string) error {
+	return openDMGInstallerFile(path)
 }
 
 // SetAutoCheckUpdates persists the auto_check_updates toggle and registers or unregisters the macOS LaunchAgent.

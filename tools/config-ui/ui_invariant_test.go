@@ -618,10 +618,14 @@ func TestInvariant_StartupNoWhiteFlashAndOverlayStability(t *testing.T) {
 		`BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)"`,
 		`Hidden:          true`,
 		`OnReadyToShow`,
+		`newLockFreeRevealOnce`,
 	} {
 		if !strings.Contains(mainSrc, must) {
-			t.Errorf("main.go missing startup white-screen prevention guard %q", must)
+			t.Errorf("main.go missing startup white-screen/deadlock prevention guard %q", must)
 		}
+	}
+	if strings.Contains(mainSrc, `var showOnce sync.Once`) {
+		t.Errorf("main.go must NOT wrap win.Show() in sync.Once across OnReadyToShow and time.AfterFunc (causes AB-BA main-thread deadlock)")
 	}
 
 	if !strings.Contains(indexHTML, `callGo('GetBootstrapState')`) {
@@ -645,5 +649,132 @@ func TestInvariant_StartupNoWhiteFlashAndOverlayStability(t *testing.T) {
 		if !strings.Contains(overlaySrc, must) {
 			t.Errorf("takeover_overlay.go missing anti-flicker state machine guard %q", must)
 		}
+	}
+}
+
+// TestInvariant_ManualUpdateFeedbackAndStep2Guide guards:
+// 1. Manual update check feedback is isolated inside #aboutVersionRow (never mixed into #aboutAutoUpdateRow).
+// 2. Quick Setup Step 2 detects uninstalled Gemini.app, offers the official Google Gemini macOS download URL,
+//    and triggers model list refresh via existing refreshModels(true) once Gemini is launched/running.
+func TestInvariant_ManualUpdateFeedbackAndStep2Guide(t *testing.T) {
+	s := indexHTML
+
+	// 1. Manual update feedback placement & semantics
+	verIdx := strings.Index(s, `id="aboutVersionRow"`)
+	autoIdx := strings.Index(s, `id="aboutAutoUpdateRow"`)
+	fbIdx := strings.Index(s, `id="manualUpdateFeedback"`)
+	if verIdx < 0 || autoIdx < 0 || fbIdx < 0 || !(verIdx < fbIdx && fbIdx < autoIdx) {
+		t.Errorf("manual update feedback (#manualUpdateFeedback) must be placed inside #aboutVersionRow before #aboutAutoUpdateRow")
+	}
+	if strings.Contains(s, `id="updateCheckStatus"`) {
+		t.Errorf("legacy #updateCheckStatus inside auto-check row must not exist")
+	}
+	for _, must := range []string{
+		`renderManualUpdateFeedback`,
+		`updateUpToDatePrefix`,
+		`updateAvailablePrefix`,
+		`updateCheckedAtPrefix`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing manual update feedback marker %q", must)
+		}
+	}
+
+	// 2. Step 2 not-installed guide + official URL + post-launch & unified refresh
+	for _, must := range []string{
+		`const GEMINI_DOWNLOAD_URL = 'https://gemini.google.com/app/download';`,
+		`id="btnDownloadGemini"`,
+		`id="btnRefreshStep2"`,
+		`async function refreshStep2()`,
+		`function openGeminiDownload()`,
+		`rep.gemini_installed === false`,
+		`chipNotInstalled`,
+		`step2SubNotInstalled`,
+		`btnDownloadGemini`,
+		`pendingModelRefreshAfterLaunch`,
+		`refreshModels(true, { silent: true })`,
+		`white-space: normal;`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing Step 2 guide / model refresh marker %q", must)
+		}
+	}
+	if strings.Contains(s, `仅检测进程运行状态`) {
+		t.Errorf("frontend/index.html must not contain verbose truncated Step 2 copy")
+	}
+
+	// 2b. Native MyGo UI update dialog (zero WebView)
+	dialogBytes, err := os.ReadFile("update_dialog.go")
+	if err != nil {
+		t.Fatalf("read update_dialog.go: %v", err)
+	}
+	dialogSrc := string(dialogBytes)
+	for _, must := range []string{
+		`ui.View(`,
+		`ui.ScrollView()`,
+		`ui.PrimaryButton(`,
+		`buildUpdateDialogCopy`,
+		`formatReleaseNotesBlock`,
+		`handleCancelDownload`,
+		`downloadingSig`,
+		`cancelLabelSig`,
+		`Parent: parentWin`,
+		`w.Invalidate()`,
+	} {
+		if !strings.Contains(dialogSrc, must) {
+			t.Errorf("update_dialog.go missing native MyGo UI marker %q", must)
+		}
+	}
+	clientBytes, err := os.ReadFile(filepath.Join("internal", "updater", "client.go"))
+	if err != nil {
+		t.Fatalf("read internal/updater/client.go: %v", err)
+	}
+	clientSrc := string(clientBytes)
+	for _, must := range []string{
+		`DefaultDownloadRaceWindow`,
+		`runRaceBatch`,
+		`os.CreateTemp(`,
+	} {
+		if !strings.Contains(clientSrc, must) {
+			t.Errorf("internal/updater/client.go missing concurrent racing download marker %q", must)
+		}
+	}
+	if !strings.Contains(s, `if (typeof renderUpdateBanner === 'function') renderUpdateBanner();`) {
+		t.Errorf("frontend/index.html applyLocale must re-render update banner on live locale switch")
+	}
+	if strings.Contains(dialogSrc, `LoadHTML`) {
+		t.Errorf("update_dialog.go must render with native MyGo UI, not WebView LoadHTML")
+	}
+
+	// 3. i18n t() empty-string & missing-key guardrail (prevents literal key / cross-locale leakage)
+	if strings.Contains(s, `return dict[key] || I18N.zh[key] || key;`) {
+		t.Errorf("t() must not use || fallback chain that breaks empty-string i18n values or leaks literal keys")
+	}
+	for _, must := range []string{
+		`function t(key, fallback)`,
+		`Object.prototype.hasOwnProperty.call(dict, key)`,
+		`return typeof fallback === 'string' ? fallback : '';`,
+	} {
+		if !strings.Contains(s, must) {
+			t.Errorf("frontend/index.html missing safe i18n t() guardrail %q", must)
+		}
+	}
+
+	// 4. Concise AX diagnosis copy (no verbose internal TCC/chain jargon)
+	healthBytes, err := os.ReadFile(filepath.Join("internal", "health", "health.go"))
+	if err != nil {
+		t.Fatalf("read internal/health/health.go: %v", err)
+	}
+	if strings.Contains(string(healthBytes), "运行时权限链未生效（辅助功能未授权或责任进程未继承）") {
+		t.Errorf("health.go must use concise actionable AX diagnosis copy without internal jargon")
+	}
+
+	// 5. Latest-authoritative updater policy (no SemVer gate blocking rollback)
+	updaterBytes, err := os.ReadFile(filepath.Join("internal", "updater", "updater.go"))
+	if err != nil {
+		t.Fatalf("read internal/updater/updater.go: %v", err)
+	}
+	if strings.Contains(string(updaterBytes), "CompareSemVer(") {
+		t.Errorf("updater.go must follow latest-authoritative equality check rather than CompareSemVer gate")
 	}
 }

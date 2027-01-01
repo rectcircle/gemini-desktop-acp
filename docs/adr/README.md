@@ -13,3 +13,8 @@
 | [0007](./0007-reset-config-mcp-alignment-scheme-a.md) | 恢复默认配置与已安装 MCP 双向对齐（Scheme A） | Accepted | `tools/config-ui/service.go` |
 | [0008](./0008-takeover-auto-pause-and-resume-ux.md) | 产品级人工接管自动暂停与恢复接管入口设计 | Accepted | `internal/takeover`, `tools/config-ui` |
 | [0009](./0009-task-done-retry-and-owner-recovery.md) | Task 模式裸 `DONE` 回退防护（延迟重试与 `.task-owner` 安全恢复） | Accepted | `internal/runner/runner.go` |
+| [0010](./0010-update-check-ux-and-mygo-runtime-guardrails.md) | 更新检查 UX、并发竞速下载与 MyGo 运行时护栏 | Accepted | `tools/config-ui/internal/updater`, `cfgstore`, `update_dialog.go`, `main.go` |
+| [0011](./0011-brew-cask-quarantine-and-source-build-guidance.md) | AD HOC 签名下的 Homebrew Cask 去隔离标记与源码自行编译指引 | Accepted | `Casks/gemini-acp.rb`, `README.md`, `website/` |
+| [0012](./0012-auto-install-app-replacement-and-fallback.md) | 无证书前提下的 brew 式自动原地安装（auto-install）与异常回退 | Accepted | `tools/config-ui/internal/updater/self_install.go`, `update_service.go`, `update_dialog.go` |
+| [0013](./0013-brew-copied-disk-version-poll-auto-close.md) | Homebrew 安装源复制命令后轮询磁盘版本自动关闭更新弹窗 | Accepted | `tools/config-ui/internal/updater/brew_version.go`, `update_dialog.go` |
+| [0014](./0014-dual-track-build-number-and-meta-build-field.md) | CFBundleVersion 单调 Build 号双轨与 `_meta` build 附加字段 | Accepted | `scripts/resolve-version.sh`, `package-release.sh`, `sync-release-metadata.py`, `release.yml`, `updater/client.go` |

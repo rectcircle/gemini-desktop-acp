@@ -4,6 +4,12 @@ import CoreGraphics
 import Darwin
 import Foundation
 
+// Internal monotonically increasing version for gemini-ax-helper.
+// Increment ONLY when native/ax_helper.swift behavior or protocol changes so Config UI
+// and gemini-desktop-acp can reuse the authorized stable copy across app updates
+// without invalidating macOS Accessibility TCC grants.
+let AX_HELPER_INTERNAL_VERSION = 1
+
 // MARK: - Private SkyLight / CGS Space Bridge (Dynamic dlopen + Version Probe + Safe Fallback)
 
 final class SkyLightBridge {
@@ -938,6 +944,14 @@ let args = Array(CommandLine.arguments.dropFirst())
 let cmd = args.first ?? "serve"
 
 switch cmd {
+case "version", "--version":
+    writeJSONLine([
+        "ok": true,
+        "code": 0,
+        "version": AX_HELPER_INTERNAL_VERSION
+    ])
+    exit(0)
+
 case "serve":
     runServe()
 
@@ -1016,6 +1030,6 @@ case "idle-time":
     exit(0)
 
 default:
-    writeJSONLine(["ok": false, "code": 2, "error": "unknown command: \(cmd). Use: serve | check | frontmost | tree | space-probe | idle-time"])
+    writeJSONLine(["ok": false, "code": 2, "error": "unknown command: \(cmd). Use: version | serve | check | frontmost | tree | space-probe | idle-time"])
     exit(1)
 }

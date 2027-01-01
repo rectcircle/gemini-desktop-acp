@@ -23,10 +23,7 @@ if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){2}([.-][0-9A-Za-z.-]
   exit 1
 fi
 
-CF_BUNDLE_VERSION="${BUILD_NUMBER:-$VERSION}"
-if [ "$CF_BUNDLE_VERSION" = "0" ] || [ -z "$CF_BUNDLE_VERSION" ]; then
-  CF_BUNDLE_VERSION="$VERSION"
-fi
+CF_BUNDLE_VERSION="$(cd "$ROOT" && BUILD_NUMBER="${BUILD_NUMBER:-}" CF_BUNDLE_VERSION="${CF_BUNDLE_VERSION:-}" bash "$ROOT/scripts/resolve-version.sh" --cf-bundle-version)"
 
 BUILD_COMMIT="${BUILD_COMMIT:-$(cd "$ROOT" && bash "$ROOT/scripts/resolve-version.sh" --commit 2>/dev/null || echo "dev")}"
 if [ -z "$BUILD_COMMIT" ] || [ "$BUILD_COMMIT" = "unknown" ]; then

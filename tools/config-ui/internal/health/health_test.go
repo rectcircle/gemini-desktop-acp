@@ -218,7 +218,7 @@ func TestCheckAccessibilityChainBrokenStages(t *testing.T) {
 		return []byte(`{"ok":true,"helper_path":"` + otherAxBin + `","result":{"accessibility_ok":true,"gemini_running":true}}`), nil
 	}
 	res = chk.CheckAccessibilityChain(context.Background(), acpBin, axBin)
-	if res.Trusted || res.BrokenStage != "path_mismatch" || !strings.Contains(res.Diagnosis, "路径与配置不一致") {
+	if res.Trusted || res.BrokenStage != "path_mismatch" || !strings.Contains(res.Diagnosis, "路径不一致") {
 		t.Fatalf("expected path_mismatch, got %+v", res)
 	}
 
@@ -238,5 +238,68 @@ func TestCheckAccessibilityChainBrokenStages(t *testing.T) {
 	res = chk.CheckAccessibilityChain(context.Background(), acpBin, axBin)
 	if !res.Trusted || res.BrokenStage != "" || res.GeminiRunning {
 		t.Fatalf("expected Trusted=true even when Gemini.app not running, got %+v", res)
+	}
+}
+
+func TestCheckAllGeminiInstalledStates(t *testing.T) {
+	dir := t.TempDir()
+	acpBin := filepath.Join(dir, "gemini-desktop-acp")
+	axBin := filepath.Join(dir, "gemini-ax-helper")
+	cfgPath := filepath.Join(dir, "config.json")
+	for _, bin := range []string{acpBin, axBin} {
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := cfgstore.DefaultConfig()
+	cfg.AcpBin = acpBin
+	cfg.AxHelper = axBin
+	if err := cfgstore.Save(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	orcaMgr := &orca.Manager{
+		AppSupportDir: filepath.Join(dir, "no-orca"),
+		WrapperPath:   filepath.Join(dir, "orca-slot-wrapper.sh"),
+		IsRunningFn:   func() bool { return false },
+	}
+	chk := NewChecker(cfgPath, orcaMgr)
+	chk.SettingsPath = filepath.Join(dir, "settings.json")
+	chk.MCPConfigPath = filepath.Join(dir, "mcp_config.json")
+	chk.RunDisclaimedEnvCmdFn = func(_ context.Context, _ []string, _ string, _ ...string) ([]byte, error) {
+		return []byte(`{"ok":false,"helper_path":"` + axBin + `","error":"Gemini.app is not running","result":{"accessibility_ok":true,"gemini_running":false}}`), errors.New("exit status 1")
+	}
+
+	// Case 1: Not installed
+	chk.GeminiInstalledFn = func() bool { return false }
+	repNotInstalled := chk.CheckAll(context.Background(), "gemini")
+	if repNotInstalled.GeminiInstalled || repNotInstalled.GeminiRunning {
+		t.Fatalf("expected GeminiInstalled=false GeminiRunning=false, got %+v", repNotInstalled)
+	}
+	if repNotInstalled.Items[1].Summary != "未安装" || repNotInstalled.Items[1].Action != "下载 Gemini" {
+		t.Fatalf("unexpected item2 when not installed: %+v", repNotInstalled.Items[1])
+	}
+
+	// Case 2: Installed, not running
+	chk.GeminiInstalledFn = func() bool { return true }
+	repInstalled := chk.CheckAll(context.Background(), "gemini")
+	if !repInstalled.GeminiInstalled || repInstalled.GeminiRunning {
+		t.Fatalf("expected GeminiInstalled=true GeminiRunning=false, got %+v", repInstalled)
+	}
+	if repInstalled.Items[1].Summary != "未运行" || repInstalled.Items[1].Action != "打开应用" {
+		t.Fatalf("unexpected item2 when installed but not running: %+v", repInstalled.Items[1])
+	}
+
+	// Case 3: Running implies installed even if GeminiInstalledFn returns false
+	chk.GeminiInstalledFn = func() bool { return false }
+	chk.RunDisclaimedEnvCmdFn = func(_ context.Context, _ []string, _ string, _ ...string) ([]byte, error) {
+		return []byte(`{"ok":true,"helper_path":"` + axBin + `","result":{"accessibility_ok":true,"gemini_running":true,"model":"gemini-2.5-pro"}}`), nil
+	}
+	repRunning := chk.CheckAll(context.Background(), "gemini")
+	if !repRunning.GeminiInstalled || !repRunning.GeminiRunning {
+		t.Fatalf("expected GeminiInstalled=true GeminiRunning=true when running, got %+v", repRunning)
+	}
+	if repRunning.Items[1].Status != "ok" || repRunning.Items[1].Summary != "已在运行 · gemini-2.5-pro" {
+		t.Fatalf("unexpected item2 when running: %+v", repRunning.Items[1])
 	}
 }

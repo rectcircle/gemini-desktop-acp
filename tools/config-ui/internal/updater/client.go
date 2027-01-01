@@ -13,14 +13,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	DefaultBaseURL         = "https://gemini-acp.rectcircle.cn"
-	DefaultAssetURLPrefix  = "https://github.com/rectcircle/gemini-desktop-acp/releases/download/"
-	DefaultCheckTimeout    = 8 * time.Second
-	DefaultDownloadTimeout = 3 * time.Minute
+	DefaultBaseURL            = "https://gemini-acp.rectcircle.cn"
+	DefaultAssetURLPrefix     = "https://github.com/rectcircle/gemini-desktop-acp/releases/download/"
+	DefaultCheckTimeout       = 8 * time.Second
+	DefaultDownloadTimeout    = 3 * time.Minute
+	DefaultDownloadRaceWindow = 3 * time.Second
 )
 
 var (
@@ -32,6 +35,7 @@ var (
 type LatestPointer struct {
 	SchemaVersion   int    `json:"schemaVersion"`
 	Version         string `json:"version"`
+	Build           string `json:"build,omitempty"`
 	PublishedAt     string `json:"publishedAt"`
 	ReleaseMetaPath string `json:"releaseMetaPath"`
 }
@@ -51,6 +55,7 @@ type ReleaseChangelog struct {
 type ReleaseMeta struct {
 	SchemaVersion int              `json:"schemaVersion"`
 	Version       string           `json:"version"`
+	Build         string           `json:"build,omitempty"`
 	Prerelease    bool             `json:"prerelease"`
 	PublishedAt   string           `json:"publishedAt"`
 	ReleaseURL    string           `json:"releaseUrl"`
@@ -72,8 +77,16 @@ type Client struct {
 	CurrentVersion  string
 	HTTPClient      *http.Client
 	DownloadClient  *http.Client
+	RaceWindow      time.Duration
 	AllowHTTPForDev bool
 	LogFn           func(format string, args ...any)
+}
+
+func (c *Client) raceWindow() time.Duration {
+	if c != nil && c.RaceWindow > 0 {
+		return c.RaceWindow
+	}
+	return DefaultDownloadRaceWindow
 }
 
 func (c *Client) logf(format string, args ...any) {
@@ -213,8 +226,23 @@ type DownloadProgress struct {
 	SourceName      string `json:"source_name"`
 }
 
-// DownloadAndVerify downloads asset into destDir via proxies (falling back to direct URL),
-// verifies SHA-256 against asset.SHA256, and atomically renames from .part on success.
+type downloadCandidate struct {
+	name string
+	url  string
+}
+
+type raceResult struct {
+	idx      int
+	partPath string
+	err      error
+}
+
+// DownloadAndVerify downloads asset into destDir by racing all candidate sources
+// (proxies + direct GitHub URL) concurrently. After a short racing window (default 3s),
+// the fastest active stream (most bytes downloaded) is kept and all slower streams are
+// cancelled immediately with their independent temp .part files cleaned up. If the winning
+// stream later fails or fails SHA-256 verification, it cleans up and falls back to remaining
+// candidates. Only a SHA-256-verified temp file is atomically renamed to the final path.
 func (c *Client) DownloadAndVerify(
 	ctx context.Context,
 	asset AssetInfo,
@@ -235,21 +263,25 @@ func (c *Client) DownloadAndVerify(
 		return finalPath, "cached", nil
 	}
 
-	type candidate struct {
-		name string
-		url  string
-	}
-	candidates := make([]candidate, 0, len(proxies)+1)
+	candidates := make([]downloadCandidate, 0, len(proxies)+1)
+	seenURLs := make(map[string]struct{}, len(proxies)+1)
 	for _, p := range proxies {
-		candidates = append(candidates, candidate{
+		u := p.Prefix + asset.URL
+		if _, dup := seenURLs[u]; dup {
+			continue
+		}
+		seenURLs[u] = struct{}{}
+		candidates = append(candidates, downloadCandidate{
 			name: p.Name,
-			url:  p.Prefix + asset.URL,
+			url:  u,
 		})
 	}
-	candidates = append(candidates, candidate{
-		name: "GitHub",
-		url:  asset.URL,
-	})
+	if _, dup := seenURLs[asset.URL]; !dup {
+		candidates = append(candidates, downloadCandidate{
+			name: "GitHub",
+			url:  asset.URL,
+		})
+	}
 
 	dlClient := c.DownloadClient
 	if dlClient == nil {
@@ -257,56 +289,255 @@ func (c *Client) DownloadAndVerify(
 	}
 
 	var errs []string
-	partPath := finalPath + ".part"
-	for _, cand := range candidates {
+	pool := candidates
+	for len(pool) > 0 {
 		if ctx.Err() != nil {
-			_ = os.Remove(partPath)
 			return "", "", ctx.Err()
 		}
-		err := c.downloadSingle(ctx, dlClient, cand.name, cand.url, partPath, expectedSHA, asset.Size, onProgress)
-		if err == nil {
-			if renameErr := os.Rename(partPath, finalPath); renameErr != nil {
-				_ = os.Remove(partPath)
+		winPartPath, winName, fallbackPool, batchErrs, ctxErr := c.runRaceBatch(
+			ctx, dlClient, pool, destDir, asset, expectedSHA, onProgress,
+		)
+		if ctxErr != nil {
+			return "", "", ctxErr
+		}
+		if winPartPath != "" {
+			if renameErr := os.Rename(winPartPath, finalPath); renameErr != nil {
+				_ = os.Remove(winPartPath)
 				return "", "", renameErr
 			}
-			return finalPath, cand.name, nil
+			return finalPath, winName, nil
 		}
-		_ = os.Remove(partPath)
-		c.logf("download candidate failed source=%s err=%v", cand.name, err)
-		errs = append(errs, fmt.Sprintf("%s: %v", cand.name, err))
+		errs = append(errs, batchErrs...)
+		pool = fallbackPool
 	}
 	return "", "", errors.New("all download sources failed: " + strings.Join(errs, "; "))
 }
 
-func (c *Client) downloadSingle(
+func (c *Client) runRaceBatch(
+	ctx context.Context,
+	dlClient *http.Client,
+	batch []downloadCandidate,
+	destDir string,
+	asset AssetInfo,
+	expectedSHA string,
+	onProgress func(DownloadProgress),
+) (winPartPath string, winName string, fallbackPool []downloadCandidate, batchErrs []string, ctxErr error) {
+	n := len(batch)
+	cancels := make([]context.CancelFunc, n)
+	downloaded := make([]atomic.Int64, n)
+	active := make([]bool, n)
+	failed := make([]error, n)
+	cancelledByRace := make([]bool, n)
+
+	doneCh := make(chan raceResult, n)
+	firstByteCh := make(chan int, n)
+
+	var progMu sync.Mutex
+	winnerIdx := -1
+	var lastReported int64
+
+	for i, cand := range batch {
+		candCtx, candCancel := context.WithCancel(ctx)
+		cancels[i] = candCancel
+		active[i] = true
+
+		idx := i
+		candidate := cand
+		go func() {
+			defer candCancel()
+			partPath, err := c.downloadSingleToTemp(
+				candCtx,
+				dlClient,
+				candidate.name,
+				candidate.url,
+				destDir,
+				asset.Filename,
+				expectedSHA,
+				asset.Size,
+				func(p DownloadProgress) {
+					prev := downloaded[idx].Swap(p.DownloadedBytes)
+					if prev == 0 && p.DownloadedBytes > 0 {
+						select {
+						case firstByteCh <- idx:
+						default:
+						}
+					}
+					if onProgress == nil {
+						return
+					}
+					progMu.Lock()
+					shouldEmit := false
+					if winnerIdx == -1 {
+						if p.DownloadedBytes > lastReported {
+							lastReported = p.DownloadedBytes
+							shouldEmit = true
+						}
+					} else if winnerIdx == idx {
+						lastReported = p.DownloadedBytes
+						shouldEmit = true
+					}
+					progMu.Unlock()
+					if shouldEmit {
+						onProgress(p)
+					}
+				},
+			)
+			doneCh <- raceResult{idx: idx, partPath: partPath, err: err}
+		}()
+	}
+
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	if n > 1 {
+		timer = time.NewTimer(c.raceWindow())
+		defer timer.Stop()
+		timerC = timer.C
+	}
+
+	cancelOthers := func(keepIdx int, markRaceCancelled bool) {
+		for j := 0; j < n; j++ {
+			if j == keepIdx || !active[j] {
+				continue
+			}
+			if markRaceCancelled {
+				cancelledByRace[j] = true
+			}
+			cancels[j]()
+		}
+	}
+
+	winnerSelected := false
+	waitingForFirstByte := false
+	selectWinner := func(idx int) {
+		winnerSelected = true
+		waitingForFirstByte = false
+		progMu.Lock()
+		winnerIdx = idx
+		progMu.Unlock()
+		cancelOthers(idx, true)
+		c.logf("download race winner selected source=%s bytes=%d", batch[idx].name, downloaded[idx].Load())
+	}
+
+	remaining := n
+	ctxDoneCh := ctx.Done()
+	for remaining > 0 {
+		select {
+		case res := <-doneCh:
+			remaining--
+			active[res.idx] = false
+			if res.err == nil {
+				if winPartPath == "" {
+					winPartPath = res.partPath
+					winName = batch[res.idx].name
+					if timer != nil {
+						timer.Stop()
+						timerC = nil
+					}
+					cancelOthers(res.idx, false)
+				} else if res.partPath != "" {
+					_ = os.Remove(res.partPath)
+				}
+			} else {
+				if !cancelledByRace[res.idx] {
+					failed[res.idx] = res.err
+					c.logf("download candidate failed source=%s err=%v", batch[res.idx].name, res.err)
+				}
+			}
+
+		case <-timerC:
+			timerC = nil
+			if winPartPath == "" && !winnerSelected {
+				bestIdx := -1
+				var bestBytes int64
+				for j := 0; j < n; j++ {
+					if !active[j] {
+						continue
+					}
+					b := downloaded[j].Load()
+					if b > bestBytes {
+						bestBytes = b
+						bestIdx = j
+					}
+				}
+				if bestIdx >= 0 && bestBytes > 0 {
+					selectWinner(bestIdx)
+				} else {
+					waitingForFirstByte = true
+				}
+			}
+
+		case idx := <-firstByteCh:
+			if waitingForFirstByte && winPartPath == "" && !winnerSelected && active[idx] {
+				selectWinner(idx)
+			}
+
+		case <-ctxDoneCh:
+			ctxDoneCh = nil
+			if timer != nil {
+				timer.Stop()
+				timerC = nil
+			}
+			for j := 0; j < n; j++ {
+				cancels[j]()
+			}
+		}
+	}
+
+	if ctx.Err() != nil {
+		if winPartPath != "" {
+			_ = os.Remove(winPartPath)
+		}
+		return "", "", nil, nil, ctx.Err()
+	}
+	if winPartPath != "" {
+		return winPartPath, winName, nil, nil, nil
+	}
+
+	for j := 0; j < n; j++ {
+		if cancelledByRace[j] {
+			fallbackPool = append(fallbackPool, batch[j])
+		} else if failed[j] != nil {
+			batchErrs = append(batchErrs, fmt.Sprintf("%s: %v", batch[j].name, failed[j]))
+		}
+	}
+	return "", "", fallbackPool, batchErrs, nil
+}
+
+func (c *Client) downloadSingleToTemp(
 	ctx context.Context,
 	dlClient *http.Client,
 	sourceName string,
 	rawURL string,
-	partPath string,
+	destDir string,
+	filename string,
 	expectedSHA string,
 	expectedSize int64,
 	onProgress func(DownloadProgress),
-) error {
+) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("User-Agent", c.userAgent())
 	resp, err := dlClient.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.CreateTemp(destDir, "."+filename+"-race-*.part")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer f.Close()
+	partPath := f.Name()
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(partPath)
+	}
+	_ = f.Chmod(0o644)
 
 	total := resp.ContentLength
 	if total <= 0 {
@@ -320,7 +551,8 @@ func (c *Client) downloadSingle(
 		if n > 0 {
 			chunk := buf[:n]
 			if _, wErr := f.Write(chunk); wErr != nil {
-				return wErr
+				cleanup()
+				return "", wErr
 			}
 			_, _ = hasher.Write(chunk)
 			written += int64(n)
@@ -336,17 +568,20 @@ func (c *Client) downloadSingle(
 			break
 		}
 		if readErr != nil {
-			return readErr
+			cleanup()
+			return "", readErr
 		}
 	}
 	if err := f.Close(); err != nil {
-		return err
+		_ = os.Remove(partPath)
+		return "", err
 	}
 	actualSHA := hex.EncodeToString(hasher.Sum(nil))
 	if actualSHA != expectedSHA {
-		return fmt.Errorf("sha256 mismatch: expected %s, got %s", expectedSHA, actualSHA)
+		_ = os.Remove(partPath)
+		return "", fmt.Errorf("sha256 mismatch: expected %s, got %s", expectedSHA, actualSHA)
 	}
-	return nil
+	return partPath, nil
 }
 
 func VerifyFileSHA256(path string, expectedHex string) (bool, error) {

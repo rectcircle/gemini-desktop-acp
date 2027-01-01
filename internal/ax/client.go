@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // ModelItem represents one selectable model discovered from Gemini.app's model selector.
@@ -73,13 +77,20 @@ type HelperClient struct {
 }
 
 // ResolveHelperPath locates gemini-ax-helper in priority order:
-// 1. When running inside a macOS .app bundle, the bundled sibling gemini-ax-helper
-//    always takes precedence so stale config.json paths never hijack the .app's helper.
-// 2. GEMINI_DESKTOP_AX_HELPER env var (when the path exists on disk)
+// 1. GEMINI_DESKTOP_AX_HELPER env var (when the path exists on disk)
+// 2. When running inside a macOS .app bundle, sync the bundled gemini-ax-helper into
+//    ~/.local/share/gemini-desktop-acp/gemini-ax-helper using its internal integer version
+//    (reusing the existing authorized binary whenever the internal version is unchanged).
 // 3. sibling gemini-ax-helper or ../bin/gemini-ax-helper next to current executable
 // 4. ~/.local/share/gemini-desktop-acp/gemini-ax-helper
 // 5. PATH lookup
 func ResolveHelperPath() string {
+	env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER"))
+	if env != "" {
+		if st, err := os.Stat(env); err == nil && !st.IsDir() {
+			return env
+		}
+	}
 	var exeDir string
 	if exe, err := os.Executable(); err == nil {
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
@@ -92,15 +103,12 @@ func ResolveHelperPath() string {
 				filepath.Join(exeDir, "..", "Resources", "bin", "gemini-ax-helper"),
 			} {
 				if st, err := os.Stat(c); err == nil && !st.IsDir() {
+					if stable := ensureStableBundledHelperCached(c, defaultHelperShareDir(), probeHelperVersion); stable != "" {
+						return stable
+					}
 					return c
 				}
 			}
-		}
-	}
-	env := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AX_HELPER"))
-	if env != "" {
-		if st, err := os.Stat(env); err == nil && !st.IsDir() {
-			return env
 		}
 	}
 	if exeDir != "" {
@@ -128,6 +136,178 @@ func ResolveHelperPath() string {
 		return env
 	}
 	return "gemini-ax-helper"
+}
+
+func defaultHelperShareDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, ".local", "share", "gemini-desktop-acp")
+}
+
+func ensureStableBundledHelper(bundledPath, shareDir string, probeFn func(string) (int, bool)) string {
+	if strings.TrimSpace(shareDir) == "" {
+		return bundledPath
+	}
+	stablePath := filepath.Join(shareDir, "gemini-ax-helper")
+	verPath := filepath.Join(shareDir, "gemini-ax-helper.version")
+
+	bundledVer, bundledOK := probeFn(bundledPath)
+	st, err := os.Stat(stablePath)
+	stableExists := err == nil && !st.IsDir()
+
+	if stableExists {
+		installedVer, hasSidecar := readVersionInt(verPath)
+		if !hasSidecar {
+			if pv, ok := probeFn(stablePath); ok && pv > 0 {
+				installedVer = pv
+				hasSidecar = true
+				_ = writeVersionInt(verPath, installedVer)
+			}
+		}
+		if !bundledOK || bundledVer <= 0 || (hasSidecar && installedVer == bundledVer) {
+			return stablePath
+		}
+	}
+	if err := copyBinaryAtomic(bundledPath, stablePath); err != nil {
+		if stableExists {
+			return stablePath
+		}
+		return bundledPath
+	}
+	if bundledOK && bundledVer > 0 {
+		_ = writeVersionInt(verPath, bundledVer)
+	}
+	return stablePath
+}
+
+const (
+	helperVersionProbeTimeout   = 1500 * time.Millisecond
+	helperVersionProbeWaitDelay = 500 * time.Millisecond
+)
+
+var (
+	helperSyncMu    sync.Mutex
+	helperSyncCache = map[string]string{}
+)
+
+func ensureStableBundledHelperCached(bundledPath, shareDir string, probeFn func(string) (int, bool)) string {
+	key := bundledPath + "\x00" + shareDir
+	helperSyncMu.Lock()
+	defer helperSyncMu.Unlock()
+	if cached, ok := helperSyncCache[key]; ok && cached != "" {
+		if st, err := os.Stat(cached); err == nil && !st.IsDir() {
+			return cached
+		}
+	}
+	res := ensureStableBundledHelper(bundledPath, shareDir, probeFn)
+	if res != "" {
+		helperSyncCache[key] = res
+	}
+	return res
+}
+
+func probeHelperVersion(binPath string) (int, bool) {
+	return probeHelperVersionWithTimeout(binPath, helperVersionProbeTimeout)
+}
+
+func probeHelperVersionWithTimeout(binPath string, timeout time.Duration) (int, bool) {
+	if timeout <= 0 {
+		timeout = helperVersionProbeTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binPath, "version")
+	cmd.Stdin = nil
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = helperVersionProbeWaitDelay
+	if err := cmd.Run(); err != nil {
+		return 0, false
+	}
+	var parsed struct {
+		OK      bool `json:"ok"`
+		Version int  `json:"version"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &parsed); err != nil || !parsed.OK || parsed.Version <= 0 {
+		return 0, false
+	}
+	return parsed.Version, true
+}
+
+func readVersionInt(path string) (int, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func writeVersionInt(path string, ver int) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".ax-helper-ver-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.WriteString(strconv.Itoa(ver) + "\n"); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	_ = tmp.Chmod(0o644)
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+func copyBinaryAtomic(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".ax-helper-bin-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // NewHelperClient creates a HelperClient using the resolved binary path.

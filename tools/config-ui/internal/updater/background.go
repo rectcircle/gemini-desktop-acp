@@ -68,7 +68,7 @@ func RunBackgroundCheck(
 		return OutcomeNotifiedBrew
 	}
 
-	// Non-Homebrew DMG installation: pre-download & verify SHA-256 into Downloads without touching .app.
+	// Non-Homebrew DMG installation: pre-download & verify SHA-256 into share/updates without touching .app.
 	dlReady := res.DownloadedReady
 	if !dlReady {
 		dlCtx, cancelDL := context.WithTimeout(ctx, DefaultDownloadTimeout)
@@ -83,7 +83,7 @@ func RunBackgroundCheck(
 
 	if dlReady {
 		title := fmt.Sprintf("Gemini ACP v%s 已就绪", res.LatestVersion)
-		body := "安装包已下载并校验完成，请打开“下载”目录安装。"
+		body := "安装包已下载并校验完成，请打开 Gemini ACP 完成更新。"
 		if nErr := notify(title, body); nErr != nil {
 			mgr.logf("bg notify(dmg) failed version=%s err=%v", res.LatestVersion, nErr)
 		}

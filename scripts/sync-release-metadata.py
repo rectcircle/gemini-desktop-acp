@@ -14,6 +14,7 @@ from typing import Any
 
 REPO = "rectcircle/gemini-desktop-acp"
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?$")
+BUILD_NUMBER_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PROXY_PREFIX_RE = re.compile(r"^https://[a-zA-Z0-9.-]+/$")
 ZH_HEADING_RE = re.compile(r"^###\s+.*[\u4e00-\u9fff]")
@@ -231,9 +232,19 @@ def _is_placeholder_release(existing: dict[str, Any]) -> bool:
     return not str(dmg.get("sha256", "")).strip() and not str(tar.get("sha256", "")).strip()
 
 
+def validate_build_number(build: str) -> str:
+    cleaned = build.strip()
+    if not cleaned:
+        return ""
+    if cleaned == "0" or not BUILD_NUMBER_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid build number: {build!r}")
+    return cleaned
+
+
 def _release_core_fingerprint(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "version": payload.get("version"),
+        "build": payload.get("build"),
         "prerelease": payload.get("prerelease"),
         "releaseUrl": payload.get("releaseUrl"),
         "assets": payload.get("assets"),
@@ -246,7 +257,9 @@ def sync_meta_files(
     verified: dict[str, dict[str, Any]],
     changelog_items: dict[str, list[str]],
     published_at: str,
+    build: str = "",
 ) -> None:
+    build = validate_build_number(build)
     prerelease = "-" in version
     releases_dir = meta_dir / "releases"
     releases_dir.mkdir(parents=True, exist_ok=True)
@@ -278,6 +291,8 @@ def sync_meta_files(
             },
         },
     }
+    if build:
+        release_payload["build"] = build
 
     if release_file.is_file():
         existing = json.loads(release_file.read_text(encoding="utf-8"))
@@ -296,12 +311,14 @@ def sync_meta_files(
 
     # Update latest.json pointer only for stable releases.
     if not prerelease:
-        latest_payload = {
+        latest_payload: dict[str, Any] = {
             "schemaVersion": 1,
             "version": version,
             "publishedAt": release_payload["publishedAt"],
             "releaseMetaPath": release_meta_path,
         }
+        if build:
+            latest_payload["build"] = build
         (meta_dir / "latest.json").write_text(
             json.dumps(latest_payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -317,12 +334,14 @@ def sync_meta_files(
                 e for e in idx_raw["releases"] if isinstance(e, dict) and e.get("version") != version
             ]
 
-    new_entry = {
+    new_entry: dict[str, Any] = {
         "version": version,
         "prerelease": prerelease,
         "publishedAt": release_payload["publishedAt"],
         "releaseMetaPath": release_meta_path,
     }
+    if build:
+        new_entry["build"] = build
     index_payload = {
         "schemaVersion": 1,
         "updatedAt": published_at,
@@ -376,6 +395,11 @@ def main(argv: list[str] | None = None) -> int:
     p_sync.add_argument("--meta-dir", default=Path("website/_meta"), type=Path)
     p_sync.add_argument("--changelog", default=Path("CHANGELOG.md"), type=Path)
     p_sync.add_argument("--published-at", default="", help="Optional ISO-8601 UTC timestamp")
+    p_sync.add_argument(
+        "--build",
+        default="",
+        help="Optional monotonic build number (e.g. git rev-list --count HEAD)",
+    )
 
     args = parser.parse_args(argv)
     version = args.tag.lstrip("v")
@@ -411,9 +435,10 @@ def main(argv: list[str] | None = None) -> int:
         section = extract_changelog_section(args.changelog, version)
         changelog_items = parse_bilingual_changelog_items(section)
         published_at = args.published_at.strip() or utc_now_iso()
+        build = validate_build_number(args.build)
         update_cask(args.cask, version, verified["tar.gz"]["sha256"])
         update_downloads_json(args.downloads, version, verified)
-        sync_meta_files(args.meta_dir, version, verified, changelog_items, published_at)
+        sync_meta_files(args.meta_dir, version, verified, changelog_items, published_at, build=build)
         print(
             f"Synced Cask ({args.cask}), downloads ({args.downloads}), and meta ({args.meta_dir}) for v{version}"
         )

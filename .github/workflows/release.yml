@@ -67,10 +67,11 @@ jobs:
           fi
 
           TARGET_SHA="$(git rev-parse HEAD)"
+          BUILD_NUM="$(bash scripts/resolve-version.sh --build-number)"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
           echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
-          echo "build_number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
 
       - name: Refuse to overwrite an existing public release or Git tag
         if: inputs.mode == 'draft'
@@ -347,13 +348,15 @@ jobs:
 
       - name: Sync in-repo Homebrew Cask, website/downloads.json, and website/_meta/*
         run: |
+          BUILD_NUM="$(git rev-list --count "${{ steps.draft.outputs.target_commitish }}" 2>/dev/null || bash scripts/resolve-version.sh --build-number)"
           python3 scripts/sync-release-metadata.py sync \
             "$RELEASE_TAG" \
             --assets release-assets \
             --cask Casks/gemini-acp.rb \
             --downloads website/downloads.json \
             --meta-dir website/_meta \
-            --changelog CHANGELOG.md
+            --changelog CHANGELOG.md \
+            --build "$BUILD_NUM"
 
           git add Casks/gemini-acp.rb website/downloads.json website/_meta
           if git diff --cached --quiet; then
