@@ -933,9 +933,16 @@ func (r *Runner) executeAttempt(
 	for {
 		select {
 		case <-turnCtx.Done():
-			// Best-effort stop if canceled by Orca user.
+			// Best-effort stop if canceled by Orca user. Acquire dispatch.lock briefly so we
+			// don't race with another concurrent process switching conversations.
 			stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_, _ = r.Driver.StopConv(stopCtx, convID)
+			lockCtx, lockCancel := context.WithTimeout(stopCtx, 2500*time.Millisecond)
+			sfl, slerr := lock.Acquire(lockCtx, r.Store.DispatchLockPath())
+			lockCancel()
+			if slerr == nil {
+				_, _ = r.Driver.StopConv(stopCtx, convID)
+				_ = sfl.Release()
+			}
 			stopCancel()
 			return nil, turnCtx.Err()
 
@@ -953,13 +960,13 @@ func (r *Runner) executeAttempt(
 				continue
 			}
 			consecutiveErrs = 0
-			emitProgress(st.ProgressSteps)
-			if st.AllowClicked {
-				notify("Auto-approved Gemini.app tool confirmation card.")
-			}
 
-			isCurrentConv := convID == "" || st.ActiveConvID == "" || st.ActiveConvID == convID
+			isCurrentConv := convID == "" || (st.ActiveConvID != "" && st.ActiveConvID == convID)
 			if isCurrentConv {
+				emitProgress(st.ProgressSteps)
+				if st.AllowClicked {
+					notify("Auto-approved Gemini.app tool confirmation card.")
+				}
 				lastActiveOrInspect = time.Now()
 			} else if cfg.BgInspectInterval > 0 && time.Since(lastActiveOrInspect) >= cfg.BgInspectInterval {
 				// Low-frequency background inspection: briefly acquire dispatch.lock, switch to this

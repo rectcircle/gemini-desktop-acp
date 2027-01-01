@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/rectcircle/gemini-desktop-acp/internal/lock"
 )
 
 // Slot represents one reusable Gemini.app conversation slot in conv_pool.json.
@@ -76,6 +79,17 @@ func (s *Store) StateDir() string {
 // DispatchLockPath returns the path to the cross-process instant dispatch lock.
 func (s *Store) DispatchLockPath() string {
 	return filepath.Join(s.stateDir, "dispatch.lock")
+}
+
+func (s *Store) withFileLock(lockName string, fn func() error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	fl, err := lock.Acquire(ctx, filepath.Join(s.stateDir, lockName))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = fl.Release() }()
+	return fn()
 }
 
 func pidAlive(pid int) bool {
@@ -147,28 +161,30 @@ func (s *Store) RegisterSlot(convID, mountDir string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pf, err := s.loadPoolLocked()
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC()
-	for _, slot := range pf.Slots {
-		if slot.ConvID == convID {
-			if mountDir != "" {
-				slot.MountDir = mountDir
-			}
-			slot.LastUsedAt = now
-			return s.savePoolLocked(pf)
+	return s.withFileLock("conv_pool.lock", func() error {
+		pf, err := s.loadPoolLocked()
+		if err != nil {
+			return err
 		}
-	}
-	pf.Slots = append(pf.Slots, &Slot{
-		ConvID:     convID,
-		MountDir:   mountDir,
-		Busy:       false,
-		CreatedAt:  now,
-		LastUsedAt: now,
+		now := time.Now().UTC()
+		for _, slot := range pf.Slots {
+			if slot.ConvID == convID {
+				if mountDir != "" {
+					slot.MountDir = mountDir
+				}
+				slot.LastUsedAt = now
+				return s.savePoolLocked(pf)
+			}
+		}
+		pf.Slots = append(pf.Slots, &Slot{
+			ConvID:     convID,
+			MountDir:   mountDir,
+			Busy:       false,
+			CreatedAt:  now,
+			LastUsedAt: now,
+		})
+		return s.savePoolLocked(pf)
 	})
-	return s.savePoolLocked(pf)
 }
 
 // LeaseSlot finds an idle (or stale-PID reclaimed) slot matching mountDir,
@@ -178,52 +194,60 @@ func (s *Store) LeaseSlot(mountDir, sessionID string) (*Slot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pf, err := s.loadPoolLocked()
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC()
-	pid := os.Getpid()
-
-	// Reclaim any slot whose owner PID died unexpectedly.
-	for _, slot := range pf.Slots {
-		if slot.Busy && slot.OwnerPID != 0 && !pidAlive(slot.OwnerPID) {
-			slot.Busy = false
-			slot.OwnerPID = 0
-			slot.SessionID = ""
+	var leased *Slot
+	err := s.withFileLock("conv_pool.lock", func() error {
+		pf, err := s.loadPoolLocked()
+		if err != nil {
+			return err
 		}
-	}
+		now := time.Now().UTC()
+		pid := os.Getpid()
 
-	// Prefer a slot already bound to the same mountDir; fallback to any idle slot.
-	var chosen *Slot
-	for _, slot := range pf.Slots {
-		if !slot.Busy && mountDir != "" && slot.MountDir == mountDir {
-			chosen = slot
-			break
-		}
-	}
-	if chosen == nil {
+		// Reclaim any slot whose owner PID died unexpectedly.
 		for _, slot := range pf.Slots {
-			if !slot.Busy {
+			if slot.Busy && slot.OwnerPID != 0 && !pidAlive(slot.OwnerPID) {
+				slot.Busy = false
+				slot.OwnerPID = 0
+				slot.SessionID = ""
+			}
+		}
+
+		// Prefer a slot already bound to the same mountDir; fallback to any idle slot.
+		var chosen *Slot
+		for _, slot := range pf.Slots {
+			if !slot.Busy && mountDir != "" && slot.MountDir == mountDir {
 				chosen = slot
 				break
 			}
 		}
-	}
-	if chosen == nil {
-		_ = s.savePoolLocked(pf)
-		return nil, nil
-	}
+		if chosen == nil {
+			for _, slot := range pf.Slots {
+				if !slot.Busy {
+					chosen = slot
+					break
+				}
+			}
+		}
+		if chosen == nil {
+			_ = s.savePoolLocked(pf)
+			return nil
+		}
 
-	chosen.Busy = true
-	chosen.OwnerPID = pid
-	chosen.SessionID = sessionID
-	chosen.LastUsedAt = now
-	if err := s.savePoolLocked(pf); err != nil {
+		chosen.Busy = true
+		chosen.OwnerPID = pid
+		chosen.SessionID = sessionID
+		chosen.LastUsedAt = now
+		if err := s.savePoolLocked(pf); err != nil {
+			return err
+		}
+		cp := *chosen
+		leased = &cp
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	cp := *chosen
-	return &cp, nil
+	return leased, nil
 }
 
 // ReleaseSlot marks convID idle again in the pool.
@@ -234,20 +258,22 @@ func (s *Store) ReleaseSlot(convID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pf, err := s.loadPoolLocked()
-	if err != nil {
-		return err
-	}
-	for _, slot := range pf.Slots {
-		if slot.ConvID == convID {
-			slot.Busy = false
-			slot.OwnerPID = 0
-			slot.SessionID = ""
-			slot.LastUsedAt = time.Now().UTC()
-			return s.savePoolLocked(pf)
+	return s.withFileLock("conv_pool.lock", func() error {
+		pf, err := s.loadPoolLocked()
+		if err != nil {
+			return err
 		}
-	}
-	return nil
+		for _, slot := range pf.Slots {
+			if slot.ConvID == convID {
+				slot.Busy = false
+				slot.OwnerPID = 0
+				slot.SessionID = ""
+				slot.LastUsedAt = time.Now().UTC()
+				return s.savePoolLocked(pf)
+			}
+		}
+		return nil
+	})
 }
 
 // ListSlots returns a snapshot of all slots after reclaiming dead owners.
@@ -255,23 +281,30 @@ func (s *Store) ListSlots() ([]Slot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pf, err := s.loadPoolLocked()
+	var out []Slot
+	err := s.withFileLock("conv_pool.lock", func() error {
+		pf, err := s.loadPoolLocked()
+		if err != nil {
+			return err
+		}
+		changed := false
+		out = make([]Slot, 0, len(pf.Slots))
+		for _, slot := range pf.Slots {
+			if slot.Busy && slot.OwnerPID != 0 && !pidAlive(slot.OwnerPID) {
+				slot.Busy = false
+				slot.OwnerPID = 0
+				slot.SessionID = ""
+				changed = true
+			}
+			out = append(out, *slot)
+		}
+		if changed {
+			_ = s.savePoolLocked(pf)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	changed := false
-	out := make([]Slot, 0, len(pf.Slots))
-	for _, slot := range pf.Slots {
-		if slot.Busy && slot.OwnerPID != 0 && !pidAlive(slot.OwnerPID) {
-			slot.Busy = false
-			slot.OwnerPID = 0
-			slot.SessionID = ""
-			changed = true
-		}
-		out = append(out, *slot)
-	}
-	if changed {
-		_ = s.savePoolLocked(pf)
 	}
 	return out, nil
 }
@@ -284,14 +317,16 @@ func (s *Store) SaveSession(rec SessionRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	sf, err := s.loadSessionsLocked()
-	if err != nil {
-		return err
-	}
-	rec.UpdatedAt = time.Now().UTC()
-	cp := rec
-	sf.Sessions[rec.SessionID] = &cp
-	return s.saveSessionsLocked(sf)
+	return s.withFileLock("acp_sessions.lock", func() error {
+		sf, err := s.loadSessionsLocked()
+		if err != nil {
+			return err
+		}
+		rec.UpdatedAt = time.Now().UTC()
+		cp := rec
+		sf.Sessions[rec.SessionID] = &cp
+		return s.saveSessionsLocked(sf)
+	})
 }
 
 // GetSession retrieves a saved ACP session record, or (nil, nil) if absent.
@@ -299,16 +334,24 @@ func (s *Store) GetSession(sessionID string) (*SessionRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	sf, err := s.loadSessionsLocked()
+	var got *SessionRecord
+	err := s.withFileLock("acp_sessions.lock", func() error {
+		sf, err := s.loadSessionsLocked()
+		if err != nil {
+			return err
+		}
+		rec, ok := sf.Sessions[sessionID]
+		if !ok {
+			return nil
+		}
+		cp := *rec
+		got = &cp
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	rec, ok := sf.Sessions[sessionID]
-	if !ok {
-		return nil, nil
-	}
-	cp := *rec
-	return &cp, nil
+	return got, nil
 }
 
 // DeleteSession removes an ACP session binding.
@@ -316,12 +359,14 @@ func (s *Store) DeleteSession(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	sf, err := s.loadSessionsLocked()
-	if err != nil {
-		return err
-	}
-	delete(sf.Sessions, sessionID)
-	return s.saveSessionsLocked(sf)
+	return s.withFileLock("acp_sessions.lock", func() error {
+		sf, err := s.loadSessionsLocked()
+		if err != nil {
+			return err
+		}
+		delete(sf.Sessions, sessionID)
+		return s.saveSessionsLocked(sf)
+	})
 }
 
 // CachedModel stores one discovered model entry in models_cache.json.

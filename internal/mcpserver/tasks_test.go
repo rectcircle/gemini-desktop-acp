@@ -102,3 +102,28 @@ func TestTaskManagerSendInputAndWait(t *testing.T) {
 		t.Fatalf("expected full output persisted in log file %s, got err=%v content=%q", res.LogPath, err, string(logBytes))
 	}
 }
+
+func TestTaskManagerStripsOrcaSessionEnvVars(t *testing.T) {
+	t.Setenv("ORCA_AGENT_SESSION_ID", "leaked-sess-id")
+	t.Setenv("ORCA_AGENT_SESSION_SPAWN_TOKEN", "leaked-spawn-token")
+	t.Setenv("ORCA_BOT_TOOLS_TOKEN", "leaked-bot-token")
+	t.Setenv("ORCA_PROVIDER_TREE", "leaked-provider-tree")
+	t.Setenv("GEMINI_ACP_TEST_KEEP_ENV", "keep-me-123")
+
+	dir := t.TempDir()
+	tm := NewTaskManager(dir)
+	defer tm.CleanupAll()
+
+	res, err := tm.Run(context.Background(), RunShellCommandInput{
+		Command: `printf "sid=%s|tok=%s|bot=%s|tree=%s|keep=%s\n" "$ORCA_AGENT_SESSION_ID" "$ORCA_AGENT_SESSION_SPAWN_TOKEN" "$ORCA_BOT_TOOLS_TOKEN" "$ORCA_PROVIDER_TREE" "$GEMINI_ACP_TEST_KEEP_ENV"`,
+		WaitMS:  5000,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := "sid=|tok=|bot=|tree=|keep=keep-me-123"
+	if !strings.Contains(res.Output, want) {
+		t.Fatalf("expected Orca session env vars stripped and normal env preserved, want %q in output:\n%s", want, res.Output)
+	}
+}
+

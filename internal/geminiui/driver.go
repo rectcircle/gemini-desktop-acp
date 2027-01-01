@@ -1835,8 +1835,10 @@ func isPinnedSidebarRow(desc string) bool {
 }
 
 func detectNewConversationID(rows []ax.NodeInfo, beforeSet map[string]bool, beforeSelected string) string {
-	// Priority 1: A brand-new conversation ID not present before submission (prefer selected).
-	firstNew := ""
+	// Only accept brand-new conversation IDs not present in beforeSet so concurrent
+	// sessions can never be misbound to an existing conversation.
+	firstUnpinnedNew := ""
+	firstAnyNew := ""
 	for _, r := range rows {
 		if r.ID == "" || beforeSet[r.ID] {
 			continue
@@ -1844,20 +1846,17 @@ func detectNewConversationID(rows []ax.NodeInfo, beforeSet map[string]bool, befo
 		if r.Selected {
 			return r.ID
 		}
-		if firstNew == "" {
-			firstNew = r.ID
+		if firstUnpinnedNew == "" && !isPinnedSidebarRow(r.Desc) {
+			firstUnpinnedNew = r.ID
+		}
+		if firstAnyNew == "" {
+			firstAnyNew = r.ID
 		}
 	}
-	if firstNew != "" {
-		return firstNew
+	if firstUnpinnedNew != "" {
+		return firstUnpinnedNew
 	}
-	// Priority 2: Newly selected unpinned conversation.
-	for _, r := range rows {
-		if r.ID != "" && r.Selected && r.ID != beforeSelected && !isPinnedSidebarRow(r.Desc) {
-			return r.ID
-		}
-	}
-	return ""
+	return firstAnyNew
 }
 
 func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, taskMode bool, mountDir string, isDispatch bool) (*ax.Result, error) {
@@ -1931,28 +1930,34 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 			return false
 		})
 		if activeConv == "" {
-			rows := d.listSidebarConversations(ctx, mw.Ref)
-			// Final fallback: prefer any selected unpinned row, else first unpinned row.
-			for _, r := range rows {
-				if r.ID != "" && r.Selected && !isPinnedSidebarRow(r.Desc) {
-					activeConv = r.ID
-					break
+			// Retry once after re-checking sidebar visibility, still strictly accepting
+			// only brand-new IDs absent from beforeConvSet (never blindly taking rows[0]).
+			d.ensureSidebarOpen(ctx, mw.Ref)
+			d.waitUntil(ctx, 2000*time.Millisecond, 150*time.Millisecond, func() bool {
+				rows := d.listSidebarConversations(ctx, mw.Ref)
+				if detected := detectNewConversationID(rows, beforeConvSet, beforeSelected); detected != "" {
+					activeConv = detected
+					return true
 				}
+				return false
+			})
+		}
+		if activeConv == "" {
+			res := &ax.Result{
+				OK:        false,
+				Code:      14,
+				Error:     "new conversation ID not detected in sidebar after submission (refusing to bind to an existing conversation)",
+				ConvFound: false,
+				Submitted: true,
 			}
-			if activeConv == "" {
-				for _, r := range rows {
-					if r.ID != "" && !isPinnedSidebarRow(r.Desc) {
-						activeConv = r.ID
-						break
-					}
-				}
-			}
+			return res, fmt.Errorf("%s", res.Error)
 		}
 	}
 
 	return &ax.Result{
 		OK:        true,
 		Code:      0,
+		GeminiPID: app.PID,
 		ConvID:    activeConv,
 		ConvFound: true,
 		Submitted: true,
@@ -2073,21 +2078,25 @@ func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool
 		}
 	}
 	activeConvID := prevActiveConvID
-	isCurrentConv := target == "" || activeConvID == "" || activeConvID == target
+	// Strictly require a confirmed non-empty activeConvID match when target is specified;
+	// never treat an empty activeConvID (e.g. collapsed/virtualized sidebar) as current.
+	isCurrentConv := target == "" || (activeConvID != "" && activeConvID == target)
 	switchedForInspect := false
 
 	if !isCurrentConv && selectIfNeeded && target != "" {
 		if d.selectConversation(ctx, mw.Ref, target) {
 			sidebarRows = d.listSidebarConversations(ctx, mw.Ref)
-			activeConvID = target
+			activeConvID = ""
 			for _, r := range sidebarRows {
 				if r.Selected {
 					activeConvID = r.ID
 					break
 				}
 			}
-			isCurrentConv = true
-			switchedForInspect = true
+			if activeConvID == target {
+				isCurrentConv = true
+				switchedForInspect = true
+			}
 		}
 	}
 
@@ -2140,9 +2149,29 @@ func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool
 			}
 		}
 		progressSteps = d.extractLatestProgressSteps(ctx, mw.Ref)
+
+		// Post-read double-check (TOCTOU guard): verify the sidebar selection did not
+		// drift to another conversation while we inspected the main window.
+		if target != "" {
+			afterActive := ""
+			for _, r := range d.listSidebarConversations(ctx, mw.Ref) {
+				if r.Selected {
+					afterActive = r.ID
+					break
+				}
+			}
+			if afterActive != target {
+				isCurrentConv = false
+				progressSteps = nil
+				hasStop = false
+				hasAllow = false
+				allowClicked = false
+				activeConvID = afterActive
+			}
+		}
 	}
 
-	if switchedForInspect && prevActiveConvID != "" && prevActiveConvID != target {
+	if switchedForInspect && isCurrentConv && prevActiveConvID != "" && prevActiveConvID != target {
 		d.selectConversation(ctx, mw.Ref, prevActiveConvID)
 		activeConvID = prevActiveConvID
 	}
@@ -2155,6 +2184,7 @@ func (d *Driver) ConvStatus(ctx context.Context, convID string, autoApprove bool
 	return &ax.Result{
 		OK:             true,
 		Code:           0,
+		GeminiPID:      app.PID,
 		ConvID:         convID,
 		ActiveConvID:   activeConvID,
 		IsRunning:      isRunning,
@@ -2176,7 +2206,23 @@ func (d *Driver) StopConv(ctx context.Context, convID string) (*ax.Result, error
 		return nil, err
 	}
 	if convID != "" {
-		d.selectConversation(ctx, mw.Ref, convID)
+		found, selected, diag := d.selectConversationDetailed(ctx, mw.Ref, convID)
+		if !found {
+			errMsg := "conversation not found in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 13, Error: errMsg, ConvID: convID, ConvFound: false}
+			return res, fmt.Errorf("%s", res.Error)
+		}
+		if !selected {
+			errMsg := "failed to switch to target conversation in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 14, Error: errMsg, ConvID: convID, ConvFound: true}
+			return res, fmt.Errorf("%s", res.Error)
+		}
 	}
 	btns, _ := d.ax.Query(ctx, ax.QueryOpts{
 		RootRef:  mw.Ref,
@@ -2197,12 +2243,28 @@ func (d *Driver) ReadReply(ctx context.Context, convID string) (*ax.Result, erro
 	defer d.opMu.Unlock()
 	defer d.clearRefs(ctx)
 
-	_, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
+	app, mw, err := d.ensureGeminiRunning(ctx, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
 	if convID != "" {
-		d.selectConversation(ctx, mw.Ref, convID)
+		found, selected, diag := d.selectConversationDetailed(ctx, mw.Ref, convID)
+		if !found {
+			errMsg := "conversation not found in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 13, Error: errMsg, ConvID: convID, ConvFound: false}
+			return res, fmt.Errorf("%s", res.Error)
+		}
+		if !selected {
+			errMsg := "failed to switch to target conversation in sidebar"
+			if diag != "" {
+				errMsg += " (" + diag + ")"
+			}
+			res := &ax.Result{OK: false, Code: 14, Error: errMsg, ConvID: convID, ConvFound: true}
+			return res, fmt.Errorf("%s", res.Error)
+		}
 	}
 	var copies []ax.NodeInfo
 	d.waitUntil(ctx, 3*time.Second, 200*time.Millisecond, func() bool {
@@ -2242,6 +2304,7 @@ func (d *Driver) ReadReply(ctx context.Context, convID string) (*ax.Result, erro
 	return &ax.Result{
 		OK:        true,
 		Code:      0,
+		GeminiPID: app.PID,
 		ConvID:    convID,
 		ReplyText: cp.Text,
 		CopyCount: len(copies),

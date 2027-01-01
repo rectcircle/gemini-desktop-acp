@@ -29,6 +29,7 @@ type mockTransport struct {
 	onPress         func(ref string)
 	onAction        func(ref, action string)
 	onSetBool       func(ref, attr string, val bool)
+	onQuery         func(opts ax.QueryOpts)
 }
 
 func newMockTransport() *mockTransport {
@@ -117,6 +118,9 @@ func (m *mockTransport) Children(ctx context.Context, ref string, roles []string
 	return out, nil
 }
 func (m *mockTransport) Query(ctx context.Context, opts ax.QueryOpts) ([]ax.NodeInfo, error) {
+	if m.onQuery != nil {
+		m.onQuery(opts)
+	}
 	roleSet := map[string]bool{}
 	for _, r := range opts.Match.Roles {
 		roleSet[r] = true
@@ -848,3 +852,164 @@ func TestListModelsExcludesSidebarConversationsAndNewChatButton(t *testing.T) {
 		}
 	}
 }
+
+func TestConvStatusEmptyActiveConvDoesNotReadProgressOrAllow(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	// Collapsed/unselected sidebar: toggle exists, no conversation row is Selected=true.
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_toggle", Role: "AXButton", ID: "sidebar_toggle", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_mine", Role: "AXButton", ID: "sidebar.conversation.my_conv", Desc: "我的任务，正在生成", Selected: false, Enabled: true})
+	// Foreign conversation is actually rendered in main window with progress steps, Stop, and Allow.
+	m.addNode("mw", ax.NodeInfo{Ref: "stop_btn", Role: "AXButton", Desc: "停止生成", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "allow_btn", Role: "AXButton", Desc: "允许", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "chat_row", Role: "AXRow", Enabled: true})
+	m.addNode("chat_row", ax.NodeInfo{Ref: "step_txt", Role: "AXStaticText", Value: "对比各种朱文印章变体评估版式效果", Enabled: true})
+
+	d := newFastDriver(m)
+	res, err := d.ConvStatus(context.Background(), "my_conv", true, false)
+	if err != nil {
+		t.Fatalf("ConvStatus: %v", err)
+	}
+	if len(res.ProgressSteps) != 0 {
+		t.Fatalf("MUST NOT read ProgressSteps when activeConvID is empty, got: %v", res.ProgressSteps)
+	}
+	if res.HasStopButton || res.HasAllowButton || res.AllowClicked {
+		t.Fatalf("MUST NOT read stop/allow or click allow when activeConvID is empty, got: %+v", res)
+	}
+	for _, ref := range m.pressed {
+		if ref == "allow_btn" || ref == "sb_toggle" {
+			t.Fatalf("MUST NOT press %q on selectIfNeeded=false when activeConvID is empty, pressed=%v", ref, m.pressed)
+		}
+	}
+	if !res.SidebarBusy || !res.IsRunning {
+		t.Fatalf("expected sidebarBusy=true and isRunning=true from sidebar row desc, got: %+v", res)
+	}
+}
+
+func TestConvStatusDriftingActiveConvDiscardsStaleProgress(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_mine", Role: "AXButton", ID: "sidebar.conversation.my_conv", Desc: "v2rayA任务，正在生成", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_other", Role: "AXButton", ID: "sidebar.conversation.other_conv", Desc: "印章任务", Selected: false, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "stop_btn", Role: "AXButton", Desc: "停止生成", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "chat_row", Role: "AXRow", Enabled: true})
+	m.addNode("chat_row", ax.NodeInfo{Ref: "step_txt", Role: "AXStaticText", Value: "视觉检查 v7 到 v9 变体效果", Enabled: true})
+
+	// Simulate another process switching Gemini.app to other_conv right as
+	// extractLatestProgressSteps queries chat AXRow nodes (TOCTOU race).
+	drifted := false
+	m.onQuery = func(opts ax.QueryOpts) {
+		if !drifted && len(opts.Match.Roles) == 1 && opts.Match.Roles[0] == "AXRow" {
+			drifted = true
+			m.nodes["sb_mine"].info.Selected = false
+			m.nodes["sb_other"].info.Selected = true
+		}
+	}
+
+	d := newFastDriver(m)
+	res, err := d.ConvStatus(context.Background(), "my_conv", false, false)
+	if err != nil {
+		t.Fatalf("ConvStatus: %v", err)
+	}
+	if len(res.ProgressSteps) != 0 {
+		t.Fatalf("MUST discard ProgressSteps when active conversation drifted mid-read, got: %v", res.ProgressSteps)
+	}
+	if res.HasStopButton || res.HasAllowButton || res.AllowClicked {
+		t.Fatalf("MUST discard window button state after mid-read drift, got: %+v", res)
+	}
+	if res.ActiveConvID != "sidebar.conversation.other_conv" {
+		t.Fatalf("expected updated ActiveConvID=sidebar.conversation.other_conv, got %q", res.ActiveConvID)
+	}
+	if !res.SidebarBusy || !res.IsRunning {
+		t.Fatalf("expected sidebarBusy fallback preserved after drift, got: %+v", res)
+	}
+}
+
+func TestReadReplyRefusesToCopyWhenSwitchFails(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_other", Role: "AXButton", ID: "sidebar.conversation.other_conv", Desc: "其他任务", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_target", Role: "AXButton", ID: "sidebar.conversation.target_conv", Desc: "目标任务", Selected: false, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "copy_btn", Role: "AXButton", Desc: "复制", Enabled: true})
+	// No onPress handler switches selection -> switch fails (code 14).
+
+	d := newFastDriver(m)
+	res, err := d.ReadReply(context.Background(), "target_conv")
+	if err == nil {
+		t.Fatalf("expected ReadReply error when switch fails, got res=%+v", res)
+	}
+	if res == nil || res.Code != 14 {
+		t.Fatalf("expected code=14 on switch failure, got res=%+v err=%v", res, err)
+	}
+	for _, ref := range m.pressed {
+		if ref == "copy_btn" {
+			t.Fatalf("MUST NOT press copy_btn when conversation switch failed")
+		}
+	}
+
+	// Missing conversation -> code 13.
+	resMissing, errMissing := d.ReadReply(context.Background(), "nonexistent_conv")
+	if errMissing == nil || resMissing == nil || resMissing.Code != 13 {
+		t.Fatalf("expected code=13 on missing conv, got res=%+v err=%v", resMissing, errMissing)
+	}
+}
+
+func TestStopConvRefusesToStopWhenSwitchFails(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_other", Role: "AXButton", ID: "sidebar.conversation.other_conv", Desc: "其他任务", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_target", Role: "AXButton", ID: "sidebar.conversation.target_conv", Desc: "目标任务", Selected: false, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "stop_btn", Role: "AXButton", Desc: "停止生成", Enabled: true})
+
+	d := newFastDriver(m)
+	res, err := d.StopConv(context.Background(), "target_conv")
+	if err == nil {
+		t.Fatalf("expected StopConv error when switch fails, got res=%+v", res)
+	}
+	if res == nil || res.Code != 14 {
+		t.Fatalf("expected code=14 on switch failure, got res=%+v err=%v", res, err)
+	}
+	for _, ref := range m.pressed {
+		if ref == "stop_btn" {
+			t.Fatalf("MUST NOT press stop_btn on wrong conversation when switch failed")
+		}
+	}
+
+	resMissing, errMissing := d.StopConv(context.Background(), "nonexistent_conv")
+	if errMissing == nil || resMissing == nil || resMissing.Code != 13 {
+		t.Fatalf("expected code=13 on missing conv, got res=%+v err=%v", resMissing, errMissing)
+	}
+}
+
+func TestDispatchRefusesToBindExistingConvWhenNewIDMissing(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_existing", Role: "AXButton", ID: "sidebar.conversation.existing_other", Desc: "并发老会话", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "new_chat", Role: "AXButton", ID: "new_chat", Desc: "新对话", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "composer", Role: "AXTextArea", ID: "composer", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "send_btn", Role: "AXButton", ID: "send_button", Desc: "发送", Enabled: true})
+
+	m.onPress = func(ref string) {
+		if ref == "send_btn" {
+			// Submission clears composer, but no brand-new conversation row appears in sidebar.
+			m.nodes["composer"].info.Value = ""
+		}
+	}
+
+	d := newFastDriver(m)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	res, err := d.Dispatch(ctx, "", "hello new task", false, "")
+	if err == nil {
+		t.Fatalf("expected Dispatch error when no new conversation ID appears, got res=%+v", res)
+	}
+	if res == nil || res.Code != 14 || res.ConvID != "" {
+		t.Fatalf("MUST NOT bind to existing sidebar row, got res=%+v err=%v", res, err)
+	}
+}
+

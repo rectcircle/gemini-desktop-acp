@@ -655,3 +655,94 @@ func TestRunnerDoneReplyNeverStealsOtherSessionAndWarnsWhenMissing(t *testing.T)
 		t.Fatalf("expected diagnostic warning with expected resultFile path instead of bare DONE, got: %q", resp.Text)
 	}
 }
+
+type staleProgressDriver struct {
+	mockDriver
+	pollSeq atomic.Int32
+}
+
+func (d *staleProgressDriver) ConvStatus(ctx context.Context, convID string, autoApprove bool, selectIfNeeded bool) (*ax.Result, error) {
+	if selectIfNeeded {
+		return &ax.Result{
+			OK:           true,
+			ActiveConvID: "sidebar.conversation.other-task",
+			IsRunning:    false,
+		}, nil
+	}
+	switch d.pollSeq.Add(1) {
+	case 1:
+		// Empty ActiveConvID with foreign progress steps -> MUST be ignored.
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  "",
+			IsRunning:     true,
+			SidebarBusy:   true,
+			AllowClicked:  true,
+			ProgressSteps: []string{"FOREIGN_STEP_EMPTY_ACTIVE"},
+		}, nil
+	case 2:
+		// Mismatched ActiveConvID with foreign progress steps -> MUST be ignored.
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  "sidebar.conversation.other-task",
+			IsRunning:     true,
+			SidebarBusy:   true,
+			ProgressSteps: []string{"FOREIGN_STEP_OTHER_CONV"},
+		}, nil
+	case 3:
+		// Matching ActiveConvID -> MUST be emitted.
+		return &ax.Result{
+			OK:            true,
+			ActiveConvID:  convID,
+			IsRunning:     true,
+			HasStopButton: true,
+			ProgressSteps: []string{"OWN_STEP_VALID"},
+		}, nil
+	default:
+		return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: false}, nil
+	}
+}
+
+func TestRunnerIgnoresProgressWhenActiveConvEmptyOrMismatched(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &staleProgressDriver{
+		mockDriver: mockDriver{writeResultMD: true},
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.BgInspectInterval = time.Hour
+	cfg.HubDir = t.TempDir()
+
+	r := New(drv, st, cfg)
+	var statuses []string
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-progress-filter",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "check isolation",
+		OnStatus: func(s string) {
+			statuses = append(statuses, s)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp.Source != "result.md" {
+		t.Fatalf("expected result.md, got %q", resp.Source)
+	}
+	joined := strings.Join(statuses, "\n")
+	if strings.Contains(joined, "FOREIGN_STEP_EMPTY_ACTIVE") || strings.Contains(joined, "FOREIGN_STEP_OTHER_CONV") {
+		t.Fatalf("foreign progress steps leaked into OnStatus:\n%s", joined)
+	}
+	if strings.Contains(joined, "Auto-approved Gemini.app tool confirmation card.") {
+		t.Fatalf("foreign AllowClicked notification leaked when ActiveConvID was empty:\n%s", joined)
+	}
+	if !strings.Contains(joined, "OWN_STEP_VALID") {
+		t.Fatalf("expected own valid progress step to be emitted, got:\n%s", joined)
+	}
+}
+
