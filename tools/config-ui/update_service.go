@@ -2,11 +2,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -217,21 +214,6 @@ func (s *ConfigService) InstallDownloadedUpdate(path string) error {
 // OpenDownloadedUpdate mounts/opens the downloaded verified DMG installer directly.
 func (s *ConfigService) OpenDownloadedUpdate(path string) error {
 	return openDMGInstallerFile(path)
-}
-
-// RevealDownloadedUpdate highlights the downloaded verified DMG in Finder.
-func (s *ConfigService) RevealDownloadedUpdate(path string) error {
-	p := strings.TrimSpace(path)
-	if p == "" {
-		return fmt.Errorf("empty download path")
-	}
-	if _, err := os.Stat(p); err != nil {
-		return err
-	}
-	if runtime.GOOS == "darwin" {
-		return exec.Command("/usr/bin/open", "-R", p).Start()
-	}
-	return nil
 }
 
 // SetAutoCheckUpdates persists the auto_check_updates toggle and registers or unregisters the macOS LaunchAgent.

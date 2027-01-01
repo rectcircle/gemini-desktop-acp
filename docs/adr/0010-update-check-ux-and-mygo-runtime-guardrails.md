@@ -25,6 +25,8 @@
 - `downloading` / `verifying` 阶段支持随时取消：弹窗底部「忽略此版本 / 稍后」切换为单枚「取消」按钮，触发 `context.CancelFunc` 中止在途请求、清理全部 `.part` 临时文件并恢复可交互态（不关闭弹窗）。
 
 ### 3. 原生 MyGo UI 更新弹窗 + 无证书前提不自动替换 `.app`
+> **修订注记（2027-01-01）**：本节「不自动替换 `.app`」决策已被 [ADR-0012](./0012-auto-install-app-replacement-and-fallback.md) 取代（Owner 2027-01-01 拍板落地 brew 式自动原地安装与异常回退）；原生 MyGo UI 更新弹窗架构决策继续有效。
+
 - 更新详情弹窗采用独立的 MyGo 原生 `ui.View` 窗口（零 WebView），以 `Parent: mainWin` 非模态子窗形式承载版本对比、双语更新说明、下载进度条与操作按钮；
 - 在无 Apple Developer ID 证书（ad-hoc 签名）前提下，本阶段坚持**不自动替换 `.app`**，下载并 SHA-256 校验通过后由用户手动点击「打开安装包」挂载 DMG 拖拽安装；Homebrew Cask 安装源则展示并一键复制 `brew upgrade --cask gemini-acp` 命令。
 
@@ -45,4 +47,4 @@
 ## 权衡与后果
 
 - **收益**：支持版本回滚、显著缩短慢代理环境下的下载耗时并可随时取消、跨版本免去 `ax-helper` 重复授辅助功能权限、根治启动死锁与弹窗遮挡停格两类高隐蔽性真机缺陷。
-- **边界与后续**：无证书自动替换 `.app` 的独立评估已另行沉淀；后续若引入自动原地替换，需先将更新缓存迁出 `~/Downloads` 并做好 `App Management` TCC 降级回退。
+- **边界与后续**：无证书前提下的自动原地安装与缓存目录迁移已落地并记录于 [ADR-0012](./0012-auto-install-app-replacement-and-fallback.md)；Homebrew 复制命令后自动关闭与 Build number 双轨决策见 [ADR-0013](./0013-brew-copied-disk-version-poll-auto-close.md) 与 [ADR-0014](./0014-dual-track-build-number-and-meta-build-field.md)。

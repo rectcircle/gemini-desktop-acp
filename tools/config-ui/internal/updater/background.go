@@ -68,7 +68,7 @@ func RunBackgroundCheck(
 		return OutcomeNotifiedBrew
 	}
 
-	// Non-Homebrew DMG installation: pre-download & verify SHA-256 into Downloads without touching .app.
+	// Non-Homebrew DMG installation: pre-download & verify SHA-256 into share/updates without touching .app.
 	dlReady := res.DownloadedReady
 	if !dlReady {
 		dlCtx, cancelDL := context.WithTimeout(ctx, DefaultDownloadTimeout)

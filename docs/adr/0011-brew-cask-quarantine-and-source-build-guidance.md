@@ -32,3 +32,8 @@
 
 - **收益**：在无开发者证书前提下兼顾可用性与透明度——既让信任仓库的 brew 用户能够一步排除 Gatekeeper 拦截，又为对预编译包持谨慎态度的用户提供完整可审计的源码自编译替代方案，避免静默绕过系统安全机制带来的信任风险。
 - **代价**：通过 Homebrew 首次安装或升级时，用户需手动执行一次针对 `Gemini ACP.app` 的 `xattr -dr com.apple.quarantine` 命令。
+
+## Addendum（2027-01-01）：Cask `depends_on macos:` 弃用语法修复
+
+- **变更**：将 `Casks/gemini-acp.rb` 第 11 行由 `depends_on macos: ">= :sequoia"` 修复为 `depends_on macos: :sequoia`（关联提交 `d792c23`），消除新版 Homebrew 对字符串比较格式 `">= :sequoia"` 的弃用警告。
+- **Tap 同步机制**：本项目采用 in-repo tap（`brew tap rectcircle/gemini-desktop-acp https://github.com/rectcircle/gemini-desktop-acp`），无独立 `homebrew-*` 仓库；该修复合入 `main` 后用户侧 `brew update` 即自动生效。

@@ -53,10 +53,6 @@ func (l *LaunchAgentManager) PlistPath() string {
 	return filepath.Join(l.HomeDir, "Library", "LaunchAgents", LaunchAgentLabel+".plist")
 }
 
-func RenderLaunchAgentPlist(execPath string) string {
-	return RenderLaunchAgentPlistWithLog(execPath, "")
-}
-
 func RenderLaunchAgentPlistWithLog(execPath, logPath string) string {
 	escapedExec := html.EscapeString(strings.TrimSpace(execPath))
 	outPath := strings.TrimSpace(logPath)
@@ -142,7 +138,7 @@ func (l *LaunchAgentManager) Register(execPath string) error {
 	return nil
 }
 
-func (l *LaunchAgentManager) Unregister(downloadsDir string) error {
+func (l *LaunchAgentManager) Unregister(updatesDir string) error {
 	logPath := l.resolvedLogPath()
 	if l.GOOS == "darwin" {
 		plistPath := l.PlistPath()
@@ -151,7 +147,7 @@ func (l *LaunchAgentManager) Unregister(downloadsDir string) error {
 			Logf(logPath, "launchagent unregister remove plist failed: %v", err)
 		}
 	}
-	cleanupPartFiles(downloadsDir)
+	cleanupPartFiles(updatesDir)
 	Logf(logPath, "launchagent unregistered")
 	return nil
 }
@@ -191,11 +187,11 @@ func IsAppRemovedOrTrashed(execPath string) bool {
 	return false
 }
 
-func cleanupPartFiles(downloadsDir string) {
-	if strings.TrimSpace(downloadsDir) == "" {
+func cleanupPartFiles(updatesDir string) {
+	if strings.TrimSpace(updatesDir) == "" {
 		return
 	}
-	matches, err := filepath.Glob(filepath.Join(downloadsDir, "GeminiACP-*.dmg.part"))
+	matches, err := filepath.Glob(filepath.Join(updatesDir, "GeminiACP-*.dmg.part"))
 	if err != nil {
 		return
 	}
