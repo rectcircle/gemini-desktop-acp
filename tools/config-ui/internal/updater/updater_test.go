@@ -516,3 +516,69 @@ func TestCheckLatestMismatchIncludesRollback(t *testing.T) {
 		t.Fatalf("expected no extra release fetch when versions match, got %d hits", releaseHits.Load())
 	}
 }
+
+func TestMetaBuildFieldIsAdditiveAndNotAVersionGate(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_meta/latest.json":
+			_, _ = w.Write([]byte(`{"schemaVersion":1,"version":"0.2.0","build":"99","publishedAt":"2027-01-01T00:00:00Z","releaseMetaPath":"/_meta/releases/0.2.0.json"}`))
+		case "/_meta/releases/0.2.0.json":
+			var rm ReleaseMeta
+			rm.SchemaVersion = 1
+			rm.Version = "0.2.0"
+			rm.Build = "99"
+			rm.ReleaseURL = srv.URL + "/releases/tag/v0.2.0"
+			rm.Assets.MacOSArm64Dmg = AssetInfo{
+				Filename: "GeminiACP-0.2.0-macos-arm64.dmg",
+				URL:      srv.URL + "/direct/GeminiACP-0.2.0-macos-arm64.dmg",
+				SHA256:   strings.Repeat("b", 64),
+				Size:     2048,
+			}
+			_ = json.NewEncoder(w).Encode(rm)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. Same marketing version ("0.2.0") with a build number in metadata must NOT trigger an update.
+	td := t.TempDir()
+	mgrSame := NewManager("0.2.0", td, filepath.Join(td, "updates"), "/Applications/Gemini ACP.app")
+	mgrSame.CaskroomDirs = []string{filepath.Join(td, "no-brew")}
+	mgrSame.Client.BaseURL = srv.URL
+	mgrSame.Client.AssetURLPrefix = srv.URL + "/direct/"
+	mgrSame.Client.AllowHTTPForDev = true
+
+	resSame, err := mgrSame.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Check(same marketing version with build field) failed: %v", err)
+	}
+	if resSame.HasUpdate {
+		t.Fatalf("expected build field not to gate version comparison when marketing version matches, got %+v", resSame)
+	}
+
+	// 2. Older marketing version ("0.1.0") parses latest.json and releases/0.2.0.json including additive build field.
+	td2 := t.TempDir()
+	mgrOld := NewManager("0.1.0", td2, filepath.Join(td2, "updates"), "/Applications/Gemini ACP.app")
+	mgrOld.CaskroomDirs = []string{filepath.Join(td2, "no-brew")}
+	mgrOld.Client.BaseURL = srv.URL
+	mgrOld.Client.AssetURLPrefix = srv.URL + "/direct/"
+	mgrOld.Client.AllowHTTPForDev = true
+
+	resOld, err := mgrOld.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Check(older marketing version with build field) failed: %v", err)
+	}
+	if !resOld.HasUpdate || resOld.LatestVersion != "0.2.0" {
+		t.Fatalf("expected HasUpdate=true with LatestVersion=0.2.0, got %+v", resOld)
+	}
+	latestPtr, err := mgrOld.Client.FetchLatest(context.Background())
+	if err != nil || latestPtr.Build != "99" {
+		t.Fatalf("expected FetchLatest to parse additive build=99, got ptr=%+v err=%v", latestPtr, err)
+	}
+	relMeta, err := mgrOld.Client.FetchRelease(context.Background(), latestPtr.ReleaseMetaPath)
+	if err != nil || relMeta.Build != "99" {
+		t.Fatalf("expected FetchRelease to parse additive build=99, got meta=%+v err=%v", relMeta, err)
+	}
+}

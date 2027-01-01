@@ -8,7 +8,7 @@ cask "gemini-acp" do
   homepage "https://gemini-acp.rectcircle.cn/"
 
   depends_on arch: :arm64
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "Gemini ACP.app"
 

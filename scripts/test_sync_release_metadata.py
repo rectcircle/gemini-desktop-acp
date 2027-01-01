@@ -6,6 +6,8 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -190,6 +192,145 @@ class SyncReleaseMetadataTest(unittest.TestCase):
                     "--meta-dir", str(meta_dir),
                     "--changelog", str(cl),
                 ])
+
+    def test_sync_passthrough_build_field_and_validation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            assets = root / "assets"
+            assets.mkdir()
+            _create_fake_assets(assets, "0.2.0")
+            cl = root / "CHANGELOG.md"
+            cl.write_text(SAMPLE_CHANGELOG, encoding="utf-8")
+            cask = root / "gemini-acp.rb"
+            cask.write_text(SAMPLE_CASK, encoding="utf-8")
+            downloads = root / "downloads.json"
+            meta_dir = root / "_meta"
+
+            rc = MOD.main([
+                "sync", "v0.2.0",
+                "--assets", str(assets),
+                "--cask", str(cask),
+                "--downloads", str(downloads),
+                "--meta-dir", str(meta_dir),
+                "--changelog", str(cl),
+                "--published-at", "2026-12-30T10:00:00Z",
+                "--build", "42",
+            ])
+            self.assertEqual(rc, 0)
+
+            latest = json.loads((meta_dir / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(latest["version"], "0.2.0")
+            self.assertEqual(latest["build"], "42")
+
+            rel = json.loads((meta_dir / "releases" / "0.2.0.json").read_text(encoding="utf-8"))
+            self.assertEqual(rel["version"], "0.2.0")
+            self.assertEqual(rel["build"], "42")
+
+            idx = json.loads((meta_dir / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(idx["releases"][0]["build"], "42")
+
+            # Re-syncing identical immutable release with the same build is idempotent
+            rc_same = MOD.main([
+                "sync", "v0.2.0",
+                "--assets", str(assets),
+                "--cask", str(cask),
+                "--downloads", str(downloads),
+                "--meta-dir", str(meta_dir),
+                "--changelog", str(cl),
+                "--build", "42",
+            ])
+            self.assertEqual(rc_same, 0)
+
+            # Mutating build on an already-published immutable version must fail
+            with self.assertRaises(RuntimeError):
+                MOD.main([
+                    "sync", "v0.2.0",
+                    "--assets", str(assets),
+                    "--cask", str(cask),
+                    "--downloads", str(downloads),
+                    "--meta-dir", str(meta_dir),
+                    "--changelog", str(cl),
+                    "--build", "99",
+                ])
+
+            # Invalid build numbers must be rejected
+            for bad in ("0", "abc", "-1", "12a"):
+                with self.assertRaises(ValueError):
+                    MOD.validate_build_number(bad)
+
+    def test_resolve_version_build_number_rev_list_and_env_overrides(self):
+        script = Path(__file__).resolve().parent / "resolve-version.sh"
+
+        def run_resolver(cwd: Path, extra_env: dict[str, str] | None = None, flag: str = "--cf-bundle-version"):
+            env = {k: v for k, v in os.environ.items() if k not in ("BUILD_NUMBER", "CF_BUNDLE_VERSION", "VERSION", "REPO_DIR")}
+            if extra_env:
+                env.update(extra_env)
+            return subprocess.run(
+                ["bash", str(script), flag],
+                cwd=str(cwd),
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True, env=git_env)
+            (repo / "a.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=str(repo), check=True, env=git_env)
+            subprocess.run(["git", "commit", "-q", "-m", "c1"], cwd=str(repo), check=True, env=git_env)
+
+            res1 = run_resolver(repo)
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertEqual(res1.stdout.strip(), "1")
+
+            (repo / "b.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "b.txt"], cwd=str(repo), check=True, env=git_env)
+            subprocess.run(["git", "commit", "-q", "-m", "c2"], cwd=str(repo), check=True, env=git_env)
+
+            res2 = run_resolver(repo)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertEqual(res2.stdout.strip(), "2")
+
+            # BUILD_NUMBER=0 falls back to git rev-list --count HEAD
+            res_zero = run_resolver(repo, {"BUILD_NUMBER": "0"})
+            self.assertEqual(res_zero.returncode, 0, res_zero.stderr)
+            self.assertEqual(res_zero.stdout.strip(), "2")
+
+            # Explicit BUILD_NUMBER overrides rev-list count
+            res_bn = run_resolver(repo, {"BUILD_NUMBER": "777"})
+            self.assertEqual(res_bn.returncode, 0, res_bn.stderr)
+            self.assertEqual(res_bn.stdout.strip(), "777")
+
+            # Explicit CF_BUNDLE_VERSION takes precedence over BUILD_NUMBER
+            res_cf = run_resolver(repo, {"BUILD_NUMBER": "777", "CF_BUNDLE_VERSION": "888"})
+            self.assertEqual(res_cf.returncode, 0, res_cf.stderr)
+            self.assertEqual(res_cf.stdout.strip(), "888")
+
+            # Invalid BUILD_NUMBER fails fast
+            res_bad = run_resolver(repo, {"BUILD_NUMBER": "not-a-number"})
+            self.assertNotEqual(res_bad.returncode, 0)
+
+            # Non-git directory falls back safely to "1"
+            non_git = Path(td) / "non_git"
+            non_git.mkdir()
+            res_ng = run_resolver(non_git)
+            self.assertEqual(res_ng.returncode, 0, res_ng.stderr)
+            self.assertEqual(res_ng.stdout.strip(), "1")
+
+    def test_cask_depends_on_macos_syntax(self):
+        cask_path = Path(__file__).resolve().parent.parent / "Casks" / "gemini-acp.rb"
+        content = cask_path.read_text(encoding="utf-8")
+        self.assertIn("depends_on macos: :sequoia", content)
+        self.assertNotIn('depends_on macos: ">= :sequoia"', content)
 
 
 if __name__ == "__main__":

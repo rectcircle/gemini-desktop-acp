@@ -35,6 +35,7 @@ var (
 type LatestPointer struct {
 	SchemaVersion   int    `json:"schemaVersion"`
 	Version         string `json:"version"`
+	Build           string `json:"build,omitempty"`
 	PublishedAt     string `json:"publishedAt"`
 	ReleaseMetaPath string `json:"releaseMetaPath"`
 }
@@ -54,6 +55,7 @@ type ReleaseChangelog struct {
 type ReleaseMeta struct {
 	SchemaVersion int              `json:"schemaVersion"`
 	Version       string           `json:"version"`
+	Build         string           `json:"build,omitempty"`
 	Prerelease    bool             `json:"prerelease"`
 	PublishedAt   string           `json:"publishedAt"`
 	ReleaseURL    string           `json:"releaseUrl"`
