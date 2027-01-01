@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -208,3 +209,77 @@ func TestDynamicLoopbackHTTPConcurrentWatchAndSyncNow(t *testing.T) {
 		t.Fatalf("expected active addr %s to remain healthy after concurrent SyncNow", mgr.CurrentAddr())
 	}
 }
+
+func TestDynamicLoopbackHTTPRetryOnPortRelease(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Occupy an ephemeral loopback port with a non-MCP listener (simulating a stale/dying process).
+	blocker, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen blocker: %v", err)
+	}
+	addr := blocker.Addr().String()
+
+	mgr := newDynamicLoopbackHTTPBase(ctx)
+	mgr.retryInitialBackoff = 25 * time.Millisecond
+	mgr.retryMaxBackoff = 100 * time.Millisecond
+	mgr.retryMaxAttempts = 20
+	defer mgr.Close()
+
+	if err := mgr.EnsureAddr(ctx, addr); err == nil {
+		t.Fatalf("expected initial EnsureAddr on occupied port %s to fail", addr)
+	}
+	if mgr.IsBound() {
+		t.Fatalf("expected IsBound=false while port is occupied")
+	}
+
+	// Release the occupied port; the background retry loop should bind it automatically.
+	_ = blocker.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if mgr.IsBound() && !mgr.IsReused() && probeHealthyLoopback(addr) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("expected DynamicLoopbackHTTP to retry and bind %s after release (bound=%v reused=%v)", addr, mgr.IsBound(), mgr.IsReused())
+}
+
+func TestDynamicLoopbackHTTPTakeoverAfterReusedPeerExits(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Peer 1 owns an ephemeral loopback port.
+	peer1, err := NewDynamicLoopbackHTTP(ctx, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("peer1: %v", err)
+	}
+	addr := peer1.CurrentAddr()
+
+	// Peer 2 starts on the same port and reuses peer 1's healthy listener.
+	peer2, err := NewDynamicLoopbackHTTPWithRetry(ctx, addr)
+	if err != nil {
+		t.Fatalf("peer2 initial reuse: %v", err)
+	}
+	defer peer2.Close()
+	if !peer2.IsReused() || !peer2.IsBound() {
+		t.Fatalf("expected peer2 to be bound via reuse, got bound=%v reused=%v", peer2.IsBound(), peer2.IsReused())
+	}
+
+	// Peer 1 exits, freeing the port.
+	peer1.Close()
+
+	// Peer 2's EnsureAddr/SyncNow must detect the port is free and take ownership.
+	if err := peer2.EnsureAddr(ctx, addr); err != nil {
+		t.Fatalf("peer2 takeover EnsureAddr: %v", err)
+	}
+	if peer2.IsReused() || !peer2.IsBound() {
+		t.Fatalf("expected peer2 to own listener after takeover, got bound=%v reused=%v", peer2.IsBound(), peer2.IsReused())
+	}
+	if !probeHealthyLoopback(addr) {
+		t.Fatalf("expected %s to be healthy after peer2 takeover", addr)
+	}
+}
+

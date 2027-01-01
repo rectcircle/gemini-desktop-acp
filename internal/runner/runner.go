@@ -1,22 +1,27 @@
 package runner
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
 	"github.com/rectcircle/gemini-desktop-acp/internal/config"
 	"github.com/rectcircle/gemini-desktop-acp/internal/lock"
+	"github.com/rectcircle/gemini-desktop-acp/internal/mcpserver"
 	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
@@ -29,7 +34,12 @@ const (
 	keepTranscriptBytes  = 160 * 1024
 )
 
-var errConvNotFound = errors.New("conversation not found in Gemini.app sidebar")
+var (
+	errConvNotFound = errors.New("conversation not found in Gemini.app sidebar")
+	// ErrMCPUnavailable is returned when the configured preferred MCP tool remains
+	// unavailable/unmounted after automatic retry instead of returning raw marker text as success.
+	ErrMCPUnavailable = errors.New("MCP tool unavailable")
+)
 
 func isConvNotFoundErr(res *ax.Result, err error) bool {
 	if res != nil && res.Code == 13 {
@@ -107,10 +117,16 @@ func appendTranscript(stateDir, sessionID, priorContext, userPrompt, assistantRe
 	_ = os.WriteFile(p, out, 0o600)
 }
 
+// ToolCallEvent mirrors a real-time local MCP tool call lifecycle event.
+type ToolCallEvent = mcpserver.ToolCallEvent
+
 // Config controls timeouts and behavior of the Gemini Desktop runner.
 type Config struct {
 	DefaultMode       string
 	DispatchLock      time.Duration
+	DispatchTimeout   time.Duration // Max time allowed while holding dispatch.lock for SwitchModel + Dispatch/ContinueConv.
+	InspectTimeout    time.Duration // Max time allowed while holding dispatch.lock for background ConvStatus inspection.
+	ReadReplyTimeout  time.Duration // Max time allowed while holding dispatch.lock for ReadReply.
 	DispatchCooldown  time.Duration
 	MaxConcurrency    int
 	BgInspectInterval time.Duration
@@ -120,9 +136,11 @@ type Config struct {
 	TaskDirName       string
 	HubDir            string
 	PreferredTool     string
-	PromptLang        string // "auto" (default), "zh", or "en"
-	LiveConfigPath    string // When set, reloaded before every turn so Config UI saves take effect immediately.
+	PromptLang        string                // "auto" (default), "zh", or "en"
+	LiveConfigPath    string                // When set, reloaded before every turn so Config UI saves take effect immediately.
 	OnBeforeTurn      func(context.Context) // Optional hook invoked at start of every turn (e.g. MCP port hot-rebind).
+	IsMCPReused       func() bool           // Optional check reporting whether loopback MCP is owned by another process.
+	AuditDir          string                // Optional override for MCP audit log directory (cross-process tool_call tailing).
 }
 
 func envInt(key string, fallback int) int {
@@ -180,6 +198,7 @@ func isNativeGeminiUserDir(dir string) bool {
 // DefaultConfig returns sensible production defaults with optional env overrides.
 func DefaultConfig() Config {
 	cooldownMs := envInt("GEMINI_DESKTOP_DISPATCH_COOLDOWN_MS", 2500)
+	dispatchTimeoutSec := envInt("GEMINI_DESKTOP_DISPATCH_TIMEOUT_SEC", 45)
 	maxConc := envInt("GEMINI_DESKTOP_MAX_CONCURRENCY", 10)
 	bgInspectSec := envInt("GEMINI_DESKTOP_BG_INSPECT_SEC", 18)
 	turnTimeoutSec := envInt("GEMINI_DESKTOP_TURN_TIMEOUT_SEC", config.DefaultTurnTimeoutSec)
@@ -188,6 +207,9 @@ func DefaultConfig() Config {
 	return Config{
 		DefaultMode:       ModeTask,
 		DispatchLock:      60 * time.Second,
+		DispatchTimeout:   time.Duration(dispatchTimeoutSec) * time.Second,
+		InspectTimeout:    15 * time.Second,
+		ReadReplyTimeout:  20 * time.Second,
 		DispatchCooldown:  time.Duration(cooldownMs) * time.Millisecond,
 		MaxConcurrency:    maxConc,
 		BgInspectInterval: time.Duration(bgInspectSec) * time.Second,
@@ -198,6 +220,7 @@ func DefaultConfig() Config {
 		HubDir:            defaultHubDir(),
 		PreferredTool:     preferredTool,
 		PromptLang:        promptLang,
+		AuditDir:          mcpserver.DefaultAuditDir(),
 	}
 }
 
@@ -226,7 +249,8 @@ type Request struct {
 	Mode        string // "task" or "ask"
 	Prompt      string
 	Attachments []Attachment
-	OnStatus    func(status string) // optional progress callback for ACP updates
+	OnStatus    func(status string)    // optional progress callback for ACP updates
+	OnToolCall  func(ev ToolCallEvent) // optional structured MCP tool call callback for ACP tool_call updates
 }
 
 // Response is the completed output of one turn.
@@ -275,6 +299,15 @@ func New(driver ax.Driver, store *pool.Store, cfg Config) *Runner {
 	}
 	if cfg.DispatchLock <= 0 {
 		cfg.DispatchLock = 60 * time.Second
+	}
+	if cfg.DispatchTimeout <= 0 {
+		cfg.DispatchTimeout = 45 * time.Second
+	}
+	if cfg.InspectTimeout <= 0 {
+		cfg.InspectTimeout = 15 * time.Second
+	}
+	if cfg.ReadReplyTimeout <= 0 {
+		cfg.ReadReplyTimeout = 20 * time.Second
 	}
 	if cfg.TurnTimeout <= 0 {
 		cfg.TurnTimeout = time.Duration(config.DefaultTurnTimeoutSec) * time.Second
@@ -736,12 +769,27 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		defer func() { _ = slotLock.Release() }()
 	}
 
+	// Subscribe to live in-process MCP tool call events so ACP clients receive structured
+	// tool_call / tool_call_update notifications instead of silence during tool execution.
+	var tailer *auditLogTailer
+	if req.OnToolCall != nil {
+		unsub := mcpserver.SubscribeToolEvents(func(ev ToolCallEvent) {
+			if toolEventMatchesScope(ev, cwd, hubDir) {
+				req.OnToolCall(ev)
+			}
+		})
+		defer unsub()
+		if liveCfg.AuditDir != "" && liveCfg.IsMCPReused != nil {
+			tailer = newAuditLogTailer(liveCfg.AuditDir, cwd, hubDir, liveCfg.IsMCPReused, req.OnToolCall)
+		}
+	}
+
 	convID := req.ConvID
 	currentPrompt := payloadPrompt
 	recreatedDeleted := false
 	mcpRetried := false
 	for attempt := 0; attempt < 3; attempt++ {
-		resp, err := r.executeAttempt(turnCtx, liveCfg, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify)
+		resp, err := r.executeAttempt(turnCtx, liveCfg, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify, tailer)
 		if err != nil {
 			// If the bound Gemini.app conversation was manually deleted by the user,
 			// recreate a fresh conversation and replay our local transcript via prior_context.md.
@@ -778,15 +826,17 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		if resp.ConvID != "" {
 			convID = resp.ConvID
 		}
-		// If result.md was not written and the reply indicates the preferred MCP tool was
-		// temporarily unmounted (e.g. first turn after context compaction), silently retry
-		// once on the same conversation so the client re-injects the MCP tool catalog.
-		if !mcpRetried && resp.Source != "result.md" && convID != "" &&
-			isMCPUnavailableReply(resp.Text, liveCfg.PreferredTool) {
-			mcpRetried = true
-			notify(fmt.Sprintf("检测到 %s 暂时未挂载（可能刚触发上下文压缩），正在同一会话自动重试一次...", liveCfg.PreferredTool))
-			currentPrompt = buildMCPRetryPrompt(liveCfg.PreferredTool, resultFile, zh)
-			continue
+		// Detect MCP unavailable replies regardless of whether the model replied in chat
+		// or wrote the marker into result.md. Retry once on the same conversation; if it
+		// still reports MCP unavailable, surface ErrMCPUnavailable instead of succeeding.
+		if isMCPUnavailableReply(resp.Text, liveCfg.PreferredTool) {
+			if !mcpRetried && convID != "" {
+				mcpRetried = true
+				notify(fmt.Sprintf("检测到 %s 暂时未挂载（可能刚触发上下文压缩），正在同一会话自动重试一次...", liveCfg.PreferredTool))
+				currentPrompt = buildMCPRetryPrompt(liveCfg.PreferredTool, resultFile, zh)
+				continue
+			}
+			return nil, fmt.Errorf("%w: %s (%s)", ErrMCPUnavailable, liveCfg.PreferredTool, strings.TrimSpace(resp.Text))
 		}
 		appendTranscript(stateDir, req.SessionID, priorContextText, actualUserPrompt, resp.Text)
 		return resp, nil
@@ -794,26 +844,35 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 	return nil, errors.New("unexpected retry loop termination")
 }
 
-func (r *Runner) executeAttempt(
+func (r *Runner) updateTakeoverPID(res *ax.Result) {
+	if r.Takeover != nil && res != nil && res.GeminiPID > 0 {
+		r.Takeover.UpdateTarget(res.GeminiPID, nil)
+	}
+}
+
+func (r *Runner) dispatchUnderLock(
 	turnCtx context.Context,
 	cfg Config,
 	req Request,
-	mode, cwd, convID, payloadPrompt, resultFile, stateDir string,
+	mode, convID, payloadPrompt, stateDir string,
 	notify func(string),
-) (*Response, error) {
-	// Respect takeover pause before acquiring dispatch lock.
-	if err := r.waitIfPaused(turnCtx, notify); err != nil {
-		return nil, err
-	}
-
-	// Acquire instant dispatch lock ONLY for cooldown pacing + model switch + UI submission.
+) (*ax.Result, string, error) {
 	notify("Acquiring Gemini.app dispatch lock...")
 	lockCtx, lockCancel := context.WithTimeout(turnCtx, cfg.DispatchLock)
 	fl, err := lock.Acquire(lockCtx, r.Store.DispatchLockPath())
 	lockCancel()
 	if err != nil {
-		return nil, fmt.Errorf("acquire dispatch lock: %w", err)
+		return nil, "", fmt.Errorf("acquire dispatch lock: %w", err)
 	}
+	// Always release dispatch.lock on any exit path (success, error, timeout, or cancel).
+	defer func() { _ = fl.Release() }()
+
+	dispatchTimeout := cfg.DispatchTimeout
+	if dispatchTimeout <= 0 {
+		dispatchTimeout = 45 * time.Second
+	}
+	dispatchCtx, dispatchCancel := context.WithTimeout(turnCtx, dispatchTimeout)
+	defer dispatchCancel()
 
 	// Enforce minimum pacing between UI dispatches across all processes.
 	lastDispatchFile := filepath.Join(stateDir, "last_dispatch.ts")
@@ -823,9 +882,11 @@ func (r *Runner) executeAttempt(
 				elapsed := time.Since(time.UnixMilli(prevMs))
 				if wait := cfg.DispatchCooldown - elapsed; wait > 0 {
 					select {
-					case <-turnCtx.Done():
-						_ = fl.Release()
-						return nil, turnCtx.Err()
+					case <-dispatchCtx.Done():
+						if turnCtx.Err() != nil {
+							return nil, "", turnCtx.Err()
+						}
+						return nil, "", fmt.Errorf("dispatch cooldown timed out after %s: %w", dispatchTimeout, dispatchCtx.Err())
 					case <-time.After(wait):
 					}
 				}
@@ -837,10 +898,12 @@ func (r *Runner) executeAttempt(
 	var fallbackModelID string
 	dispatchPrompt := payloadPrompt
 	if req.Model != "" && req.Model != "gemini-auto" {
-		if swRes, merr := r.Driver.SwitchModel(turnCtx, req.Model); merr != nil {
+		if swRes, merr := r.Driver.SwitchModel(dispatchCtx, req.Model); merr != nil {
 			if turnCtx.Err() != nil {
-				_ = fl.Release()
-				return nil, turnCtx.Err()
+				return nil, "", turnCtx.Err()
+			}
+			if dispatchCtx.Err() != nil {
+				return nil, "", fmt.Errorf("switch model timed out after %s: %w", dispatchTimeout, dispatchCtx.Err())
 			}
 			notify(fmt.Sprintf("Model switch to %s skipped: %v", req.Model, merr))
 		} else if swRes != nil && swRes.ModelFallback {
@@ -855,10 +918,9 @@ func (r *Runner) executeAttempt(
 	}
 
 	notify("Dispatching prompt to Gemini.app in background...")
-	attemptStartedAt := time.Now()
 	var submitRes *ax.Result
 	if convID != "" {
-		submitRes, err = r.Driver.ContinueConv(turnCtx, convID, dispatchPrompt)
+		submitRes, err = r.Driver.ContinueConv(dispatchCtx, convID, dispatchPrompt)
 	} else {
 		mountDir := ""
 		hub := cfg.HubDir
@@ -874,17 +936,81 @@ func (r *Runner) executeAttempt(
 				mountDir = hub
 			}
 		}
-		submitRes, err = r.Driver.Dispatch(turnCtx, "", dispatchPrompt, mode == ModeTask, mountDir)
+		submitRes, err = r.Driver.Dispatch(dispatchCtx, "", dispatchPrompt, mode == ModeTask, mountDir)
 	}
 	_ = os.WriteFile(lastDispatchFile, []byte(strconv.FormatInt(time.Now().UnixMilli(), 10)), 0o600)
-	// Release dispatch lock immediately after UI submission so other Orca tabs can dispatch!
-	_ = fl.Release()
+	r.updateTakeoverPID(submitRes)
 
 	if err != nil {
-		if convID != "" && isConvNotFoundErr(submitRes, err) {
-			return nil, fmt.Errorf("%w: %v", errConvNotFound, err)
+		if turnCtx.Err() == nil && errors.Is(dispatchCtx.Err(), context.DeadlineExceeded) {
+			return submitRes, fallbackModelID, fmt.Errorf("dispatch to Gemini.app timed out after %s: %w", dispatchTimeout, context.DeadlineExceeded)
 		}
-		return nil, fmt.Errorf("submit to Gemini.app: %w", err)
+		if convID != "" && isConvNotFoundErr(submitRes, err) {
+			return submitRes, fallbackModelID, fmt.Errorf("%w: %v", errConvNotFound, err)
+		}
+		return submitRes, fallbackModelID, fmt.Errorf("submit to Gemini.app: %w", err)
+	}
+	return submitRes, fallbackModelID, nil
+}
+
+func (r *Runner) inspectConvUnderLock(turnCtx context.Context, inspectTimeout time.Duration, convID string, autoApprove bool) (*ax.Result, error, bool) {
+	if inspectTimeout <= 0 {
+		inspectTimeout = 15 * time.Second
+	}
+	lockCtx, lockCancel := context.WithTimeout(turnCtx, 10*time.Second)
+	ifl, ilerr := lock.Acquire(lockCtx, r.Store.DispatchLockPath())
+	lockCancel()
+	if ilerr != nil {
+		return nil, ilerr, false
+	}
+	defer func() { _ = ifl.Release() }()
+
+	opCtx, opCancel := context.WithTimeout(turnCtx, inspectTimeout)
+	defer opCancel()
+	ist, iserr := r.Driver.ConvStatus(opCtx, convID, autoApprove, true)
+	r.updateTakeoverPID(ist)
+	return ist, iserr, true
+}
+
+func (r *Runner) readReplyUnderLock(turnCtx context.Context, readTimeout time.Duration, convID string) (*ax.Result, error) {
+	if readTimeout <= 0 {
+		readTimeout = 20 * time.Second
+	}
+	readLockCtx, readLockCancel := context.WithTimeout(turnCtx, 15*time.Second)
+	rfl, rlerr := lock.Acquire(readLockCtx, r.Store.DispatchLockPath())
+	readLockCancel()
+	if rlerr != nil {
+		return nil, fmt.Errorf("acquire lock to read reply: %w", rlerr)
+	}
+	defer func() { _ = rfl.Release() }()
+
+	opCtx, opCancel := context.WithTimeout(turnCtx, readTimeout)
+	defer opCancel()
+	res, err := r.Driver.ReadReply(opCtx, convID)
+	r.updateTakeoverPID(res)
+	if err != nil && turnCtx.Err() == nil && errors.Is(opCtx.Err(), context.DeadlineExceeded) {
+		return res, fmt.Errorf("read reply timed out after %s: %w", readTimeout, context.DeadlineExceeded)
+	}
+	return res, err
+}
+
+func (r *Runner) executeAttempt(
+	turnCtx context.Context,
+	cfg Config,
+	req Request,
+	mode, cwd, convID, payloadPrompt, resultFile, stateDir string,
+	notify func(string),
+	tailer *auditLogTailer,
+) (*Response, error) {
+	// Respect takeover pause before acquiring dispatch lock.
+	if err := r.waitIfPaused(turnCtx, notify); err != nil {
+		return nil, err
+	}
+
+	attemptStartedAt := time.Now()
+	submitRes, fallbackModelID, err := r.dispatchUnderLock(turnCtx, cfg, req, mode, convID, payloadPrompt, stateDir, notify)
+	if err != nil {
+		return nil, err
 	}
 	if submitRes != nil && submitRes.ConvID != "" {
 		convID = submitRes.ConvID
@@ -947,6 +1073,9 @@ func (r *Runner) executeAttempt(
 			return nil, turnCtx.Err()
 
 		case <-ticker.C:
+			if tailer != nil {
+				tailer.Poll()
+			}
 			if err := r.waitIfPaused(turnCtx, notify); err != nil {
 				return nil, err
 			}
@@ -960,6 +1089,7 @@ func (r *Runner) executeAttempt(
 				continue
 			}
 			consecutiveErrs = 0
+			r.updateTakeoverPID(st)
 
 			isCurrentConv := convID == "" || (st.ActiveConvID != "" && st.ActiveConvID == convID)
 			if isCurrentConv {
@@ -971,12 +1101,7 @@ func (r *Runner) executeAttempt(
 			} else if cfg.BgInspectInterval > 0 && time.Since(lastActiveOrInspect) >= cfg.BgInspectInterval {
 				// Low-frequency background inspection: briefly acquire dispatch.lock, switch to this
 				// conversation to check/approve any waiting confirmation card and sync progress steps.
-				inspectCtx, inspectCancel := context.WithTimeout(turnCtx, 10*time.Second)
-				ifl, ilerr := lock.Acquire(inspectCtx, r.Store.DispatchLockPath())
-				inspectCancel()
-				if ilerr == nil {
-					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, cfg.AutoApprove, true)
-					_ = ifl.Release()
+				if ist, iserr, acquired := r.inspectConvUnderLock(turnCtx, cfg.InspectTimeout, convID, cfg.AutoApprove); acquired {
 					lastActiveOrInspect = time.Now()
 					if iserr == nil && ist != nil {
 						st = ist
@@ -1025,12 +1150,7 @@ func (r *Runner) executeAttempt(
 			// inspect it once with --select-if-needed so a waiting confirmation card (e.g. "允许") is
 			// auto-approved instead of prematurely failing or hanging.
 			if !isCurrentConv && convID != "" {
-				inspectCtx, inspectCancel := context.WithTimeout(turnCtx, 10*time.Second)
-				ifl, ilerr := lock.Acquire(inspectCtx, r.Store.DispatchLockPath())
-				inspectCancel()
-				if ilerr == nil {
-					ist, iserr := r.Driver.ConvStatus(turnCtx, convID, cfg.AutoApprove, true)
-					_ = ifl.Release()
+				if ist, iserr, acquired := r.inspectConvUnderLock(turnCtx, cfg.InspectTimeout, convID, cfg.AutoApprove); acquired {
 					lastActiveOrInspect = time.Now()
 					if iserr == nil && ist != nil {
 						emitProgress(ist.ProgressSteps)
@@ -1058,14 +1178,7 @@ func (r *Runner) executeAttempt(
 			}
 
 			// Fallback (or Ask mode): read reply via native AX helper (copy-button with clipboard restore).
-			readLockCtx, readLockCancel := context.WithTimeout(turnCtx, 15*time.Second)
-			rfl, rlerr := lock.Acquire(readLockCtx, r.Store.DispatchLockPath())
-			readLockCancel()
-			if rlerr != nil {
-				return nil, fmt.Errorf("acquire lock to read reply: %w", rlerr)
-			}
-			replyRes, rerr := r.Driver.ReadReply(turnCtx, convID)
-			_ = rfl.Release()
+			replyRes, rerr := r.readReplyUnderLock(turnCtx, cfg.ReadReplyTimeout, convID)
 			if rerr != nil {
 				if text, ok := readResultFile(); ok {
 					return &Response{
@@ -1270,3 +1383,124 @@ func recoverMismatchedResultFile(expectedResultFile, sessionID string, attemptSt
 	}
 	return best.text, best.path, true
 }
+
+func pathWithinDir(target, dir string) bool {
+	target = strings.TrimSpace(target)
+	dir = strings.TrimSpace(dir)
+	if target == "" || dir == "" {
+		return false
+	}
+	cleanTarget := filepath.Clean(target)
+	cleanDir := filepath.Clean(dir)
+	if cleanTarget == cleanDir {
+		return true
+	}
+	return strings.HasPrefix(cleanTarget, cleanDir+string(filepath.Separator))
+}
+
+func toolEventMatchesScope(ev ToolCallEvent, cwd, hubDir string) bool {
+	if strings.TrimSpace(cwd) == "" {
+		return true
+	}
+	if strings.TrimSpace(ev.Path) == "" && strings.TrimSpace(ev.Cwd) == "" {
+		return true
+	}
+	if pathWithinDir(ev.Path, cwd) || pathWithinDir(ev.Cwd, cwd) {
+		return true
+	}
+	if hubDir != "" && (pathWithinDir(ev.Path, hubDir) || pathWithinDir(ev.Cwd, hubDir)) {
+		return true
+	}
+	return false
+}
+
+var auditTailSeq atomic.Int64
+
+// auditLogTailer tails today's MCP JSONL audit log when this process is reusing
+// another process's loopback MCP server so tool_call updates are still emitted.
+type auditLogTailer struct {
+	auditDir   string
+	cwd        string
+	hubDir     string
+	isReused   func() bool
+	onToolCall func(ToolCallEvent)
+	day        string
+	offset     int64
+}
+
+func newAuditLogTailer(auditDir, cwd, hubDir string, isReused func() bool, onToolCall func(ToolCallEvent)) *auditLogTailer {
+	day := time.Now().Format("2006-01-02")
+	var offset int64
+	if st, err := os.Stat(filepath.Join(auditDir, day+".jsonl")); err == nil && !st.IsDir() {
+		offset = st.Size()
+	}
+	return &auditLogTailer{
+		auditDir:   auditDir,
+		cwd:        cwd,
+		hubDir:     hubDir,
+		isReused:   isReused,
+		onToolCall: onToolCall,
+		day:        day,
+		offset:     offset,
+	}
+}
+
+func (t *auditLogTailer) Poll() {
+	if t == nil || t.onToolCall == nil || t.auditDir == "" {
+		return
+	}
+	if t.isReused != nil && !t.isReused() {
+		return
+	}
+	day := time.Now().Format("2006-01-02")
+	if day != t.day {
+		t.day = day
+		t.offset = 0
+	}
+	p := filepath.Join(t.auditDir, day+".jsonl")
+	f, err := os.Open(p)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if st, serr := f.Stat(); serr == nil && st.Size() < t.offset {
+		t.offset = 0
+	}
+	if _, err := f.Seek(t.offset, io.SeekStart); err != nil {
+		return
+	}
+	reader := bufio.NewReader(f)
+	for {
+		line, rerr := reader.ReadBytes('\n')
+		if len(line) > 0 && line[len(line)-1] == '\n' {
+			t.offset += int64(len(line))
+			var rec mcpserver.AuditRecord
+			if jerr := json.Unmarshal(line, &rec); jerr == nil && rec.Tool != "" {
+				status := "completed"
+				if rec.Status == "error" {
+					status = "failed"
+				}
+				ev := ToolCallEvent{
+					ID:         fmt.Sprintf("mcp-audit-%d", auditTailSeq.Add(1)),
+					Tool:       rec.Tool,
+					Kind:       mcpserver.ToolKind(rec.Tool),
+					Title:      mcpserver.FormatToolTitle(rec),
+					Status:     status,
+					Path:       rec.Path,
+					Cwd:        rec.Cwd,
+					Command:    rec.Command,
+					DurationMS: rec.DurationMS,
+					Summary:    rec.Summary,
+					Error:      rec.Error,
+				}
+				if toolEventMatchesScope(ev, t.cwd, t.hubDir) {
+					t.onToolCall(ev)
+				}
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+}
+

@@ -8,10 +8,111 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// ToolCallEvent represents a real-time lifecycle event for a local MCP tool call.
+type ToolCallEvent struct {
+	ID         string
+	Tool       string
+	Kind       string // ACP tool kind: "read", "edit", "search", "execute", "other"
+	Title      string
+	Status     string // "in_progress", "completed", "failed"
+	Path       string
+	Cwd        string
+	Command    string
+	DurationMS int64
+	Summary    string
+	Error      string
+}
+
+var (
+	toolEventMu    sync.RWMutex
+	toolEventNext  atomic.Int64
+	toolEventSeq   atomic.Int64
+	toolEventSubs  = map[int64]func(ToolCallEvent){}
+)
+
+// SubscribeToolEvents registers a listener for live in-process MCP tool call events
+// and returns an unsubscribe function.
+func SubscribeToolEvents(fn func(ToolCallEvent)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	id := toolEventNext.Add(1)
+	toolEventMu.Lock()
+	toolEventSubs[id] = fn
+	toolEventMu.Unlock()
+	return func() {
+		toolEventMu.Lock()
+		delete(toolEventSubs, id)
+		toolEventMu.Unlock()
+	}
+}
+
+func emitToolEvent(ev ToolCallEvent) {
+	toolEventMu.RLock()
+	if len(toolEventSubs) == 0 {
+		toolEventMu.RUnlock()
+		return
+	}
+	subs := make([]func(ToolCallEvent), 0, len(toolEventSubs))
+	for _, fn := range toolEventSubs {
+		subs = append(subs, fn)
+	}
+	toolEventMu.RUnlock()
+	for _, fn := range subs {
+		fn(ev)
+	}
+}
+
+// ToolKind maps a local MCP tool name to the standard ACP tool_call kind.
+func ToolKind(toolName string) string {
+	switch toolName {
+	case "read_file", "list_directory":
+		return "read"
+	case "write_file", "replace":
+		return "edit"
+	case "grep_search", "glob":
+		return "search"
+	case "run_shell_command", "manage_shell_task":
+		return "execute"
+	default:
+		return "other"
+	}
+}
+
+// FormatToolTitle produces a concise human-readable title for a tool call event.
+func FormatToolTitle(rec AuditRecord) string {
+	switch rec.Tool {
+	case "run_shell_command":
+		if cmd := truncateAuditText(rec.Command, 80); cmd != "" {
+			return fmt.Sprintf("run_shell_command: %s", cmd)
+		}
+	case "manage_shell_task":
+		if rec.Action != "" && rec.TaskID != "" {
+			return fmt.Sprintf("manage_shell_task: %s (%s)", rec.Action, rec.TaskID)
+		}
+		if rec.Action != "" {
+			return fmt.Sprintf("manage_shell_task: %s", rec.Action)
+		}
+	case "grep_search", "glob":
+		if pat := truncateAuditText(rec.Pattern, 60); pat != "" {
+			return fmt.Sprintf("%s: %s", rec.Tool, pat)
+		}
+	}
+	if rec.Path != "" {
+		base := filepath.Base(rec.Path)
+		if base != "" && base != "." && base != string(filepath.Separator) {
+			return fmt.Sprintf("%s: %s", rec.Tool, base)
+		}
+		return fmt.Sprintf("%s: %s", rec.Tool, truncateAuditText(rec.Path, 80))
+	}
+	return rec.Tool
+}
 
 const (
 	auditRetentionDays = 14
@@ -211,25 +312,55 @@ func auditedTool[In any](
 ) func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, any, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		start := time.Now()
-		res, out, err := fn(ctx, req, in)
+		callID := fmt.Sprintf("mcp-%d", toolEventSeq.Add(1))
 		rec := AuditRecord{
-			Tool:       toolName,
-			Status:     "ok",
-			DurationMS: time.Since(start).Milliseconds(),
+			Tool:   toolName,
+			Status: "ok",
 		}
 		if populate != nil {
 			populate(in, &rec)
 		}
+		kind := ToolKind(toolName)
+		title := FormatToolTitle(rec)
+		emitToolEvent(ToolCallEvent{
+			ID:      callID,
+			Tool:    toolName,
+			Kind:    kind,
+			Title:   title,
+			Status:  "in_progress",
+			Path:    rec.Path,
+			Cwd:     rec.Cwd,
+			Command: rec.Command,
+		})
+
+		res, out, err := fn(ctx, req, in)
+		rec.DurationMS = time.Since(start).Milliseconds()
+		evStatus := "completed"
 		if err != nil {
 			rec.Status = "error"
 			rec.Error = err.Error()
+			evStatus = "failed"
 		} else if res != nil && res.IsError {
 			rec.Status = "error"
 			rec.Error = extractResultText(res)
+			evStatus = "failed"
 		} else {
 			rec.Summary = extractResultText(res)
 		}
 		logger.Record(rec)
+		emitToolEvent(ToolCallEvent{
+			ID:         callID,
+			Tool:       toolName,
+			Kind:       kind,
+			Title:      title,
+			Status:     evStatus,
+			Path:       rec.Path,
+			Cwd:        rec.Cwd,
+			Command:    rec.Command,
+			DurationMS: rec.DurationMS,
+			Summary:    truncateAuditText(rec.Summary, maxAuditTextLen),
+			Error:      truncateAuditText(rec.Error, maxAuditTextLen),
+		})
 		return res, out, err
 	}
 }

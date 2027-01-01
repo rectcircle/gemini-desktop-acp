@@ -2,17 +2,23 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
+	"github.com/rectcircle/gemini-desktop-acp/internal/lock"
+	"github.com/rectcircle/gemini-desktop-acp/internal/mcpserver"
 	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
+	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
 
 type mockDriver struct {
@@ -745,4 +751,280 @@ func TestRunnerIgnoresProgressWhenActiveConvEmptyOrMismatched(t *testing.T) {
 		t.Fatalf("expected own valid progress step to be emitted, got:\n%s", joined)
 	}
 }
+
+type alwaysMCPUnavailableDriver struct {
+	mockDriver
+	writeToResultFile bool
+}
+
+func (d *alwaysMCPUnavailableDriver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
+	d.dispatchCalls.Add(1)
+	if d.writeToResultFile {
+		re := regexp.MustCompile(`(/[^\s]+/result\.md)`)
+		if m := re.FindStringSubmatch(prompt); len(m) == 2 {
+			_ = os.WriteFile(m[1], []byte("[MCP_UNAVAILABLE: @gemini-local-mcp]"), 0o644)
+		}
+	}
+	return &ax.Result{OK: true, ConvID: "sidebar.conversation.mcp-fail", GeminiPID: 4242, Submitted: true}, nil
+}
+
+func (d *alwaysMCPUnavailableDriver) ContinueConv(ctx context.Context, convID string, prompt string) (*ax.Result, error) {
+	d.continueCalls.Add(1)
+	if d.writeToResultFile {
+		re := regexp.MustCompile(`(/[^\s]+/result\.md)`)
+		if m := re.FindStringSubmatch(prompt); len(m) == 2 {
+			_ = os.WriteFile(m[1], []byte("[MCP_UNAVAILABLE: @gemini-local-mcp]"), 0o644)
+		}
+	}
+	return &ax.Result{OK: true, ConvID: convID, GeminiPID: 4242, Submitted: true}, nil
+}
+
+func (d *alwaysMCPUnavailableDriver) ReadReply(ctx context.Context, convID string) (*ax.Result, error) {
+	return &ax.Result{OK: true, ConvID: convID, ReplyText: "[MCP_UNAVAILABLE: @gemini-local-mcp]", CopyCount: 1}, nil
+}
+
+func TestRunnerMCPUnavailableReturnsErrorAfterRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		writeResultFile bool
+	}{
+		{name: "chat_reply", writeResultFile: false},
+		{name: "result_md_file", writeResultFile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := pool.NewStore(t.TempDir())
+			if err != nil {
+				t.Fatalf("NewStore: %v", err)
+			}
+			drv := &alwaysMCPUnavailableDriver{writeToResultFile: tc.writeResultFile}
+			cfg := DefaultConfig()
+			cfg.PollInterval = 10 * time.Millisecond
+			cfg.DispatchCooldown = 0
+			cfg.HubDir = t.TempDir()
+			cfg.PreferredTool = "@gemini-local-mcp"
+
+			r := New(drv, st, cfg)
+			_, err = r.RunTurn(context.Background(), Request{
+				SessionID: "sess-mcp-err-" + tc.name,
+				Cwd:       t.TempDir(),
+				Mode:      ModeTask,
+				Prompt:    "check repo",
+			})
+			if !errors.Is(err, ErrMCPUnavailable) {
+				t.Fatalf("expected ErrMCPUnavailable after retry, got err=%v", err)
+			}
+			if drv.continueCalls.Load() != 1 {
+				t.Fatalf("expected exactly 1 automatic retry via ContinueConv, got %d", drv.continueCalls.Load())
+			}
+		})
+	}
+}
+
+func TestRunnerUpdatesTakeoverTargetPID(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &alwaysMCPUnavailableDriver{writeToResultFile: false}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = t.TempDir()
+	cfg.PreferredTool = "@gemini-local-mcp"
+
+	tk := takeover.NewController(filepath.Join(t.TempDir(), "takeover.json"), true, 5)
+	if err := tk.BeginTask(0); err != nil {
+		t.Fatalf("BeginTask: %v", err)
+	}
+	defer tk.EndTask()
+
+	r := New(drv, st, cfg)
+	r.Takeover = tk
+	_, _ = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-pid",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "hello",
+	})
+	if got := tk.Snapshot().TargetPID; got != 4242 {
+		t.Fatalf("Takeover TargetPID = %d, want 4242", got)
+	}
+}
+
+type hangingDispatchDriver struct {
+	mockDriver
+	hangDispatch  bool
+	hangReadReply bool
+}
+
+func (d *hangingDispatchDriver) Dispatch(ctx context.Context, convID string, prompt string, taskMode bool, mountDir string) (*ax.Result, error) {
+	if d.hangDispatch {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &ax.Result{OK: true, ConvID: "sidebar.conversation.hang-read", Submitted: true}, nil
+}
+
+func (d *hangingDispatchDriver) ConvStatus(ctx context.Context, convID string, autoApprove bool, selectIfNeeded bool) (*ax.Result, error) {
+	return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: false}, nil
+}
+
+func (d *hangingDispatchDriver) ReadReply(ctx context.Context, convID string) (*ax.Result, error) {
+	if d.hangReadReply {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &ax.Result{OK: true, ConvID: convID, ReplyText: "ok"}, nil
+}
+
+func TestRunnerDispatchTimeoutReleasesLock(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &hangingDispatchDriver{hangDispatch: true}
+	cfg := DefaultConfig()
+	cfg.DispatchTimeout = 80 * time.Millisecond
+	cfg.TurnTimeout = 5 * time.Second
+	cfg.DispatchCooldown = 0
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.HubDir = t.TempDir()
+
+	r := New(drv, st, cfg)
+	start := time.Now()
+	_, err = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-dispatch-timeout",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "hang on dispatch",
+	})
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded on hanging dispatch, got %v", err)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("dispatch timeout took too long (%v), expected ~80ms", elapsed)
+	}
+
+	// Verify dispatch.lock was released immediately and is acquirable without blocking.
+	fl, ok, lerr := lock.TryAcquire(st.DispatchLockPath())
+	if lerr != nil || !ok {
+		t.Fatalf("expected dispatch.lock to be released after dispatch timeout (ok=%v err=%v)", ok, lerr)
+	}
+	_ = fl.Release()
+}
+
+func TestRunnerReadReplyTimeoutReleasesLock(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	drv := &hangingDispatchDriver{hangReadReply: true}
+	cfg := DefaultConfig()
+	cfg.ReadReplyTimeout = 80 * time.Millisecond
+	cfg.TurnTimeout = 5 * time.Second
+	cfg.DispatchCooldown = 0
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.HubDir = t.TempDir()
+
+	r := New(drv, st, cfg)
+	_, err = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-read-timeout",
+		Cwd:       t.TempDir(),
+		Mode:      ModeAsk,
+		Prompt:    "hang on read reply",
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded on hanging ReadReply, got %v", err)
+	}
+
+	// Verify dispatch.lock was released immediately.
+	fl, ok, lerr := lock.TryAcquire(st.DispatchLockPath())
+	if lerr != nil || !ok {
+		t.Fatalf("expected dispatch.lock to be released after ReadReply timeout (ok=%v err=%v)", ok, lerr)
+	}
+	_ = fl.Release()
+}
+
+type auditEmittingDriver struct {
+	mockDriver
+	auditDir   string
+	projectCwd string
+	emitted    atomic.Bool
+}
+
+func (d *auditEmittingDriver) ConvStatus(ctx context.Context, convID string, autoApprove bool, selectIfNeeded bool) (*ax.Result, error) {
+	n := d.polls.Add(1)
+	if n == 1 && d.emitted.CompareAndSwap(false, true) {
+		// Simulate a peer process writing an MCP audit log line for this project's cwd
+		// and an unrelated project's cwd (which must be filtered out).
+		day := time.Now().Format("2006-01-02")
+		p := filepath.Join(d.auditDir, day+".jsonl")
+		rec1, _ := json.Marshal(mcpserver.AuditRecord{
+			Tool:       "run_shell_command",
+			Command:    "go test ./...",
+			Cwd:        d.projectCwd,
+			Status:     "ok",
+			DurationMS: 42,
+			Summary:    "ok",
+		})
+		rec2, _ := json.Marshal(mcpserver.AuditRecord{
+			Tool:       "read_file",
+			Path:       "/other/unrelated/repo/secret.go",
+			Status:     "ok",
+			DurationMS: 5,
+		})
+		_ = os.WriteFile(p, append(append(rec1, '\n'), append(rec2, '\n')...), 0o600)
+		return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: true, HasStopButton: true}, nil
+	}
+	return &ax.Result{OK: true, ActiveConvID: convID, IsRunning: false}, nil
+}
+
+func TestRunnerForwardsMCPToolCallEventsAndAuditTail(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	auditDir := t.TempDir()
+	projCwd := t.TempDir()
+
+	drv := &auditEmittingDriver{
+		mockDriver: mockDriver{writeResultMD: true},
+		auditDir:   auditDir,
+		projectCwd: projCwd,
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 15 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = t.TempDir()
+	cfg.AuditDir = auditDir
+	cfg.IsMCPReused = func() bool { return true }
+
+	r := New(drv, st, cfg)
+	var mu sync.Mutex
+	var events []ToolCallEvent
+	_, err = r.RunTurn(context.Background(), Request{
+		SessionID: "sess-tool-events",
+		Cwd:       projCwd,
+		Mode:      ModeTask,
+		Prompt:    "run checks",
+		OnToolCall: func(ev ToolCallEvent) {
+			mu.Lock()
+			events = append(events, ev)
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 1 {
+		t.Fatalf("expected exactly 1 scoped tool call event from audit tail, got %d: %+v", len(events), events)
+	}
+	if events[0].Tool != "run_shell_command" || events[0].Kind != "execute" || events[0].Status != "completed" {
+		t.Fatalf("unexpected tool call event: %+v", events[0])
+	}
+}
+
 

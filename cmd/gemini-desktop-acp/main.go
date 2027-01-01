@@ -152,14 +152,12 @@ func runACP(ctx context.Context) error {
 		}
 		return mcpserver.ResolveHTTPAddr()
 	}
-	var mcpMgr *mcpserver.DynamicLoopbackHTTP
-	if mgr, mcpErr := mcpserver.NewDynamicLoopbackHTTP(ctx, resolveLiveMCPAddr()); mcpErr == nil {
-		mcpMgr = mgr
-		defer mcpMgr.Close()
-		mcpMgr.StartWatch(ctx, cfgPath, 1500*time.Millisecond, resolveLiveMCPAddr)
-	} else {
-		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: loopback MCP HTTP server unavailable: %v\n", mcpErr)
+	mcpMgr, mcpErr := mcpserver.NewDynamicLoopbackHTTPWithRetry(ctx, resolveLiveMCPAddr())
+	if mcpErr != nil {
+		fmt.Fprintf(os.Stderr, "[gemini-desktop-acp] warning: loopback MCP HTTP server initial bind failed (retrying in background): %v\n", mcpErr)
 	}
+	defer mcpMgr.Close()
+	mcpMgr.StartWatch(ctx, cfgPath, 1500*time.Millisecond, resolveLiveMCPAddr)
 
 	stateDir, defaultModel, defaultMode, autoApprove := loadConfig()
 	store, err := pool.NewStore(stateDir)
@@ -173,9 +171,8 @@ func runACP(ctx context.Context) error {
 	cfg.DefaultMode = defaultMode
 	cfg.AutoApprove = autoApprove
 	cfg.LiveConfigPath = cfgPath
-	if mcpMgr != nil {
-		cfg.OnBeforeTurn = mcpMgr.SyncNow
-	}
+	cfg.OnBeforeTurn = mcpMgr.SyncNow
+	cfg.IsMCPReused = mcpMgr.IsReused
 
 	autoPause := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AUTO_PAUSE")) != "0"
 	tk := takeover.NewController(takeover.DefaultStatePath(stateDir), autoPause, takeover.DefaultAutoResumeSec)

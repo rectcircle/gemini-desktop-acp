@@ -163,3 +163,65 @@ func TestSessionPromptRejectedWhileTakeoverPaused(t *testing.T) {
 		t.Fatalf("takeover state after turn end = %q, want idle", got)
 	}
 }
+
+type toolCallEmittingRunner struct {
+	resp *runner.Response
+}
+
+func (f *toolCallEmittingRunner) RunTurn(ctx context.Context, req runner.Request) (*runner.Response, error) {
+	if req.OnToolCall != nil {
+		req.OnToolCall(runner.ToolCallEvent{
+			ID:     "mcp-42",
+			Tool:   "run_shell_command",
+			Kind:   "execute",
+			Title:  "run_shell_command: go test ./...",
+			Status: "in_progress",
+		})
+		req.OnToolCall(runner.ToolCallEvent{
+			ID:         "mcp-42",
+			Tool:       "run_shell_command",
+			Kind:       "execute",
+			Title:      "run_shell_command: go test ./...",
+			Status:     "completed",
+			DurationMS: 120,
+			Summary:    "ok",
+		})
+	}
+	return f.resp, nil
+}
+
+func TestACPSessionPromptEmitsToolCallUpdates(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	fr := &toolCallEmittingRunner{resp: &runner.Response{ConvID: "c1", Text: "done", Source: "result.md"}}
+	var out bytes.Buffer
+	srv := NewServer(fr, st, &out, "gemini-4-neon", runner.ModeTask)
+
+	newRes, err := srv.HandleRequest(context.Background(), "session/new", json.RawMessage(`{"cwd":"/tmp/demo"}`))
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	ss := newRes.(SessionState)
+
+	promptParams, _ := json.Marshal(SessionPromptParams{
+		SessionID: ss.SessionID,
+		Prompt:    []PromptBlock{{Type: "text", Text: "run tests"}},
+	})
+	if _, err := srv.HandleRequest(context.Background(), "session/prompt", promptParams); err != nil {
+		t.Fatalf("session/prompt: %v", err)
+	}
+
+	raw := out.String()
+	if !strings.Contains(raw, `"sessionUpdate":"tool_call"`) {
+		t.Fatalf("expected tool_call update in ACP output, got:\n%s", raw)
+	}
+	if !strings.Contains(raw, `"sessionUpdate":"tool_call_update"`) {
+		t.Fatalf("expected tool_call_update in ACP output, got:\n%s", raw)
+	}
+	if !strings.Contains(raw, `"toolCallId":"mcp-42"`) || !strings.Contains(raw, `"kind":"execute"`) {
+		t.Fatalf("expected toolCallId and kind in ACP output, got:\n%s", raw)
+	}
+}
+
