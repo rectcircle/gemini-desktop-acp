@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.1",
+  "prerelease": false,
+  "publishedAt": "2027-01-01T05:46:59Z",
+  "releaseUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/tag/v0.1.1",
+  "changelog": {
+    "zh": [
+      "新增极简后台更新检查（`launchd` LaunchAgent，按需唤醒、零常驻内存）与应用内更新提示条，支持通过官网多文件隐藏元数据校验 SHA-256、社区免费 GitHub 代理加速下载以及 Homebrew Cask 安装分流引导。",
+      "新增 MyGo 原生更新弹窗（零 WebView、中英双语实时重渲染），支持全候选源并发竞速下载（3 秒窗口保留最快流、SHA-256 失败自动回退下一候选）与下载中随时取消并清理临时文件。",
+      "新增无证书前提下的 brew 式自动原地安装（auto-install）：更新缓存迁至 `share/updates` 规避 `~/Downloads` TCC 弹窗，SHA-256 校验通过后单击「重启并安装」自动完成优雅退出、原子备份替换、`lsregister` 重注册与重启，不满足条件或异常时自动回滚并回退至打开 DMG 安装。",
+      "新增 Homebrew 安装源复制升级命令后的磁盘版本后台轮询（3 秒间隔、30 分钟上限），检测到已升级至最新版本时自动静默关闭更新弹窗。",
+      "新增 Build number 双轨（`CFBundleVersion` 默认取 `git rev-list --count HEAD` 并支持 `BUILD_NUMBER` / `CF_BUNDLE_VERSION` 覆盖）与 `_meta` 向后兼容附加 `build` 字段。",
+      "新增标准化 `CHANGELOG.md` 与 GitHub Release 代理下载表格自动生成流程。",
+      "修复 `Casks/gemini-acp.rb` 中已弃用的 `depends_on macos: \">= :sequoia\"` 语法为 `depends_on macos: :sequoia`。"
+    ],
+    "en": [
+      "Add a lightweight background update checker (`launchd` LaunchAgent with on-demand wakeups and zero resident memory) and an in-app update banner, with SHA-256 verification from website metadata, community GitHub proxy downloads, and Homebrew Cask upgrade guidance.",
+      "Add a native MyGo update dialog (zero WebView, live bilingual re-rendering) with concurrent multi-source download racing (3-second window keeping the fastest stream, automatic fallback on SHA-256 mismatch) and mid-download cancellation with temporary file cleanup.",
+      "Add brew-style in-place auto-install: move update downloads to `share/updates` to avoid `~/Downloads` TCC prompts, let users click \"Restart & Install\" after SHA-256 verification to gracefully quit, atomically backup and swap `.app`, re-register via `lsregister`, and relaunch, with automatic rollback and DMG fallback on gate or swap failure.",
+      "Add background on-disk version polling (3s interval, 30-minute cap) after copying the Homebrew upgrade command so the update dialog silently auto-closes once the disk bundle reaches the latest version.",
+      "Add dual-track build numbers (`CFBundleVersion` defaults to `git rev-list --count HEAD` with `BUILD_NUMBER` / `CF_BUNDLE_VERSION` overrides) and an additive `build` field in `_meta` release metadata.",
+      "Add standardized `CHANGELOG.md` tracking and automatic GitHub Release proxy download tables.",
+      "Fix deprecated `depends_on macos: \">= :sequoia\"` syntax in `Casks/gemini-acp.rb` to `depends_on macos: :sequoia`."
+    ]
+  },
+  "assets": {
+    "macosArm64Dmg": {
+      "filename": "GeminiACP-0.1.1-macos-arm64.dmg",
+      "url": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.1/GeminiACP-0.1.1-macos-arm64.dmg",
+      "sha256": "a8e28afe27f05dcf0ab08da974db01a8f78395537bc0510bb18401e9d27a5c52",
+      "size": 12504441
+    },
+    "macosArm64Tar": {
+      "filename": "GeminiACP-0.1.1-macos-arm64.tar.gz",
+      "url": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.1/GeminiACP-0.1.1-macos-arm64.tar.gz",
+      "sha256": "e9c7b252d24e92aa182cfcd4b67e56edf9d0275698cf460a8ef2ea5314877ac6",
+      "size": 11319877
+    }
+  },
+  "build": "42"
+}

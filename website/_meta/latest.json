@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.0",
-  "publishedAt": "2026-12-31T02:49:31Z",
-  "releaseMetaPath": "/_meta/releases/0.1.0.json"
+  "version": "0.1.1",
+  "publishedAt": "2027-01-01T05:46:59Z",
+  "releaseMetaPath": "/_meta/releases/0.1.1.json",
+  "build": "42"
 }
