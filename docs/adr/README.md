@@ -18,3 +18,8 @@
 | [0012](./0012-auto-install-app-replacement-and-fallback.md) | 无证书前提下的 brew 式自动原地安装（auto-install）与异常回退 | Accepted | `tools/config-ui/internal/updater/self_install.go`, `update_service.go`, `update_dialog.go` |
 | [0013](./0013-brew-copied-disk-version-poll-auto-close.md) | Homebrew 安装源复制命令后轮询磁盘版本自动关闭更新弹窗 | Accepted | `tools/config-ui/internal/updater/brew_version.go`, `update_dialog.go` |
 | [0014](./0014-dual-track-build-number-and-meta-build-field.md) | CFBundleVersion 单调 Build 号双轨与 `_meta` build 附加字段 | Accepted | `scripts/resolve-version.sh`, `package-release.sh`, `sync-release-metadata.py`, `release.yml`, `updater/client.go` |
+| [0015](./0015-macos-multi-task-crosstalk-fix-invariants.md) | macOS 多任务串扰修复不变量（严格当前会话判定、进度发射门控、dispatch 锁保护） | Accepted | `internal/geminiui/driver.go`, `internal/runner/runner.go`, `internal/pool/pool.go`, `internal/mcpserver/tasks.go` |
+| [0016](./0016-mcp-unavailable-error-chain-restoration.md) | MCP 不可用错误链路恢复原设计行为（结构化错误 + 遮罩真实 PID，不新增 UI 形态） | Accepted | `internal/runner/runner.go`, `internal/acp/server.go`, `tools/config-ui` |
+| [0017](./0017-dispatch-bounded-timeouts-and-lock-release.md) | dispatch/巡检/读回复有界超时与 dispatch.lock 必然释放 | Accepted | `internal/runner/runner.go` |
+| [0018](./0018-tool-call-visibility-observer-and-audit-tailer.md) | tool_call 透出——进程内 observer + 跨进程审计 tailer，与 agent_thought_chunk 的边界 | Accepted | `internal/mcpserver/audit.go`, `internal/runner/runner.go`, `internal/acp/server.go` |
+| [0019](./0019-e2e-gate-exemption-and-release-backfill.md) | E2E 门禁豁免口径——先 commit、发版前补真实 GUI E2E | Accepted | 流程决策 |
