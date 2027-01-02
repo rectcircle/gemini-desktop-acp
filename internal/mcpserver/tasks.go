@@ -249,6 +249,25 @@ func NewTaskManager(tasksDir string) *TaskManager {
 	}
 }
 
+var strippedChildEnvKeys = map[string]bool{
+	"ORCA_AGENT_SESSION_ID":          true,
+	"ORCA_AGENT_SESSION_SPAWN_TOKEN": true,
+	"ORCA_BOT_TOOLS_TOKEN":           true,
+	"ORCA_PROVIDER_TREE":             true,
+}
+
+func sanitizedChildEnv(base []string) []string {
+	out := make([]string, 0, len(base))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && strippedChildEnvKeys[k] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 func newTaskID() string {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
@@ -304,6 +323,7 @@ func (m *TaskManager) Run(reqCtx context.Context, in RunShellCommandInput) (*Run
 
 	shell := resolveUserShell()
 	cmd := exec.CommandContext(procCtx, shell, "-c", in.Command)
+	cmd.Env = sanitizedChildEnv(os.Environ())
 	if cwd := expandPath(in.DirPath); cwd != "" {
 		cmd.Dir = cwd
 	}

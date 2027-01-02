@@ -147,7 +147,12 @@ func startLoopbackHTTPOnly(ctx context.Context, addr string) (endpointURL string
 	return "http://" + actualAddr + DefaultHTTPPath, stopFn, false, nil
 }
 
-const defaultDrainDelay = 20 * time.Second
+const (
+	defaultDrainDelay          = 20 * time.Second
+	defaultRetryInitialBackoff = 500 * time.Millisecond
+	defaultRetryMaxBackoff     = 10 * time.Second
+	defaultRetryMaxAttempts    = 30
+)
 
 type drainingListener struct {
 	addr   string
@@ -156,32 +161,56 @@ type drainingListener struct {
 }
 
 // DynamicLoopbackHTTP manages the in-process loopback Streamable HTTP MCP listener
-// with live port hot-rebind and graceful dual-port drain on config.json changes.
+// with live port hot-rebind, bounded exponential-backoff bind retry on port contention,
+// and automatic takeover when a previously reused peer listener exits.
 type DynamicLoopbackHTTP struct {
-	rebindMu    sync.Mutex
-	mu          sync.Mutex
-	baseCtx     context.Context
-	currentAddr string
-	actualURL   string
-	currentStop func()
-	drainDelay  time.Duration
-	draining    map[string]*drainingListener
-	resolveFn   func() string
-	closed      bool
+	rebindMu            sync.Mutex
+	mu                  sync.Mutex
+	baseCtx             context.Context
+	currentAddr         string
+	actualURL           string
+	currentStop         func()
+	reused              bool
+	pendingAddr         string
+	retryCancel         context.CancelFunc
+	retryInitialBackoff time.Duration
+	retryMaxBackoff     time.Duration
+	retryMaxAttempts    int
+	drainDelay          time.Duration
+	draining            map[string]*drainingListener
+	resolveFn           func() string
+	closed              bool
+}
+
+func newDynamicLoopbackHTTPBase(ctx context.Context) *DynamicLoopbackHTTP {
+	return &DynamicLoopbackHTTP{
+		baseCtx:             ctx,
+		drainDelay:          defaultDrainDelay,
+		retryInitialBackoff: defaultRetryInitialBackoff,
+		retryMaxBackoff:     defaultRetryMaxBackoff,
+		retryMaxAttempts:    defaultRetryMaxAttempts,
+		draining:            make(map[string]*drainingListener),
+	}
 }
 
 // NewDynamicLoopbackHTTP starts an initial loopback HTTP listener on initialAddr
 // and returns a manager capable of hot-rebinding to new ports without restarting the process.
 func NewDynamicLoopbackHTTP(ctx context.Context, initialAddr string) (*DynamicLoopbackHTTP, error) {
-	m := &DynamicLoopbackHTTP{
-		baseCtx:    ctx,
-		drainDelay: defaultDrainDelay,
-		draining:   make(map[string]*drainingListener),
-	}
+	m := newDynamicLoopbackHTTPBase(ctx)
 	if err := m.EnsureAddr(ctx, initialAddr); err != nil {
+		m.Close()
 		return nil, err
 	}
 	return m, nil
+}
+
+// NewDynamicLoopbackHTTPWithRetry always returns a live manager even if initialAddr is
+// temporarily occupied by another process: it attempts an immediate bind and, on failure,
+// automatically retries with bounded exponential backoff until the port is released.
+func NewDynamicLoopbackHTTPWithRetry(ctx context.Context, initialAddr string) (*DynamicLoopbackHTTP, error) {
+	m := newDynamicLoopbackHTTPBase(ctx)
+	err := m.EnsureAddr(ctx, initialAddr)
+	return m, err
 }
 
 // CurrentAddr returns the currently bound loopback host:port (or resolved actual address).
@@ -198,16 +227,106 @@ func (m *DynamicLoopbackHTTP) ActualURL() string {
 	return m.actualURL
 }
 
+// IsReused reports whether this manager is currently delegating to another healthy
+// gemini-local-mcp process on the same port instead of owning the listener itself.
+func (m *DynamicLoopbackHTTP) IsReused() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reused
+}
+
+// IsBound reports whether a healthy loopback listener (owned or reused) is active.
+func (m *DynamicLoopbackHTTP) IsBound() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.currentStop != nil && m.currentAddr != ""
+}
+
+func (m *DynamicLoopbackHTTP) stopRetryLocked() {
+	if m.retryCancel != nil {
+		m.retryCancel()
+		m.retryCancel = nil
+	}
+	m.pendingAddr = ""
+}
+
+func (m *DynamicLoopbackHTTP) scheduleRetryLocked(addr string) {
+	if m.closed || addr == "" {
+		return
+	}
+	if m.pendingAddr == addr && m.retryCancel != nil {
+		return
+	}
+	m.stopRetryLocked()
+	baseCtx := m.baseCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	rctx, cancel := context.WithCancel(baseCtx)
+	m.pendingAddr = addr
+	m.retryCancel = cancel
+
+	initial := m.retryInitialBackoff
+	if initial <= 0 {
+		initial = defaultRetryInitialBackoff
+	}
+	maxBackoff := m.retryMaxBackoff
+	if maxBackoff < initial {
+		maxBackoff = initial
+	}
+	maxAttempts := m.retryMaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultRetryMaxAttempts
+	}
+
+	go func() {
+		defer func() {
+			m.mu.Lock()
+			if m.pendingAddr == addr {
+				m.retryCancel = nil
+				m.pendingAddr = ""
+			}
+			m.mu.Unlock()
+			cancel()
+		}()
+
+		backoff := initial
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-rctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			if err := m.tryBindAddr(rctx, addr, false); err == nil {
+				fmt.Fprintf(os.Stderr, "[gemini-local-mcp] recovered loopback bind on %s after %d retry attempt(s)\n", addr, attempt)
+				return
+			}
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+		}
+		fmt.Fprintf(os.Stderr, "[gemini-local-mcp] warning: exhausted %d bind retry attempts for %s\n", maxAttempts, addr)
+	}()
+}
+
 // EnsureAddr ensures the loopback HTTP server is listening on addr.
 // When addr differs from the current address, it binds the new port FIRST so clients
 // can connect immediately, then drains and closes the old port after drainDelay.
+// If binding fails due to port contention, a bounded exponential-backoff retry loop is started.
 func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error {
+	return m.tryBindAddr(ctx, addr, true)
+}
+
+func (m *DynamicLoopbackHTTP) tryBindAddr(ctx context.Context, addr string, startRetryOnFail bool) error {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
 		addr = ResolveHTTPAddr()
 	}
 
-	// Serialize concurrent rebind attempts (e.g. StartWatch ticker + pre-turn SyncNow)
+	// Serialize concurrent rebind attempts (e.g. StartWatch ticker + pre-turn SyncNow + retry loop)
 	// so two callers never race to bind the same new port simultaneously.
 	m.rebindMu.Lock()
 	defer m.rebindMu.Unlock()
@@ -217,7 +336,8 @@ func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error
 		m.mu.Unlock()
 		return errors.New("dynamic loopback http manager is closed")
 	}
-	if addr == m.currentAddr && m.currentStop != nil {
+	if addr == m.currentAddr && m.currentStop != nil && !m.reused {
+		m.stopRetryLocked()
 		m.mu.Unlock()
 		return nil
 	}
@@ -227,10 +347,15 @@ func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error
 		dl.cancel()
 		oldAddr := m.currentAddr
 		oldStop := m.currentStop
+		oldReused := m.reused
 		m.currentAddr = addr
 		m.actualURL = "http://" + addr + DefaultHTTPPath
 		m.currentStop = dl.stop
-		m.scheduleDrainLocked(oldAddr, oldStop)
+		m.reused = false
+		m.stopRetryLocked()
+		if !oldReused {
+			m.scheduleDrainLocked(oldAddr, oldStop)
+		}
 		m.mu.Unlock()
 		return nil
 	}
@@ -240,8 +365,19 @@ func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error
 	if bindCtx == nil {
 		bindCtx = ctx
 	}
-	endpointURL, newStop, _, err := startLoopbackHTTPOnly(bindCtx, addr)
+	endpointURL, newStop, newReused, err := startLoopbackHTTPOnly(bindCtx, addr)
 	if err != nil {
+		m.mu.Lock()
+		// If we previously relied on a reused peer on this same address and it is now gone/unhealthy,
+		// mark ourselves unbound so watchers/SyncNow will keep retrying.
+		if addr == m.currentAddr && m.reused {
+			m.currentStop = nil
+			m.reused = false
+		}
+		if startRetryOnFail {
+			m.scheduleRetryLocked(addr)
+		}
+		m.mu.Unlock()
 		return err
 	}
 	boundAddr := strings.TrimPrefix(strings.TrimSuffix(endpointURL, DefaultHTTPPath), "http://")
@@ -254,10 +390,13 @@ func (m *DynamicLoopbackHTTP) EnsureAddr(ctx context.Context, addr string) error
 	}
 	oldAddr := m.currentAddr
 	oldStop := m.currentStop
+	oldReused := m.reused
 	m.currentAddr = boundAddr
 	m.actualURL = endpointURL
 	m.currentStop = newStop
-	if oldStop != nil && oldAddr != "" && oldAddr != boundAddr {
+	m.reused = newReused
+	m.stopRetryLocked()
+	if !oldReused && oldStop != nil && oldAddr != "" && oldAddr != boundAddr {
 		m.scheduleDrainLocked(oldAddr, oldStop)
 	}
 	return nil
@@ -320,17 +459,27 @@ func (m *DynamicLoopbackHTTP) StartWatch(ctx context.Context, configPath string,
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				st, err := os.Stat(configPath)
-				if err != nil {
-					continue
+				configChanged := false
+				if st, err := os.Stat(configPath); err == nil {
+					if !st.ModTime().Equal(lastMod) || st.Size() != lastSize {
+						lastMod = st.ModTime()
+						lastSize = st.Size()
+						configChanged = true
+					}
 				}
-				if !st.ModTime().Equal(lastMod) || st.Size() != lastSize {
-					lastMod = st.ModTime()
-					lastSize = st.Size()
+				if configChanged {
 					if next := strings.TrimSpace(resolveAddr()); next != "" {
 						if err := m.EnsureAddr(ctx, next); err != nil {
 							fmt.Fprintf(os.Stderr, "[gemini-local-mcp] warning: hot-rebind to %s failed: %v\n", next, err)
 						}
+					}
+					continue
+				}
+				// Even when config.json did not change, periodically check if a reused peer
+				// listener exited so we can immediately take over ownership of the port.
+				if m.IsReused() {
+					if next := strings.TrimSpace(resolveAddr()); next != "" {
+						_ = m.EnsureAddr(ctx, next)
 					}
 				}
 			}
@@ -361,8 +510,10 @@ func (m *DynamicLoopbackHTTP) Close() {
 		return
 	}
 	m.closed = true
+	m.stopRetryLocked()
 	curStop := m.currentStop
 	m.currentStop = nil
+	m.reused = false
 	draining := make([]*drainingListener, 0, len(m.draining))
 	for k, dl := range m.draining {
 		draining = append(draining, dl)

@@ -315,3 +315,14 @@ wait
 		t.Fatalf("concurrent SendPrompt failed: %v", e)
 	}
 }
+
+func TestHumanizeErrorMCPUnavailable(t *testing.T) {
+	msg, code := HumanizeError(errors.New("MCP tool unavailable: @gemini-local-mcp ([MCP_UNAVAILABLE: @gemini-local-mcp])"))
+	if code != "mcp_unavailable" {
+		t.Fatalf("code = %q, want mcp_unavailable", code)
+	}
+	if !strings.Contains(msg, "MCP") {
+		t.Fatalf("expected MCP guidance in message, got %q", msg)
+	}
+}
+

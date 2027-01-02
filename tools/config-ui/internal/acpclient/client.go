@@ -177,6 +177,8 @@ func HumanizeError(err error) (msg string, code string) {
 	case strings.Contains(low, "accessibility permission not granted") ||
 		strings.Contains(low, "ax_helper") && strings.Contains(low, "permission"):
 		return "辅助功能权限未生效，请前往「快速设置」第 1 步重新授权后再试。", "accessibility_denied"
+	case strings.Contains(low, "mcp_unavailable") || strings.Contains(low, "mcp tool unavailable") || strings.Contains(low, "missing tool connection"):
+		return "内置本地工具未挂载或连接已断开，请前往「快速设置」检查并重新启用内置 MCP（必要时重启 Gemini 应用）后重试。", "mcp_unavailable"
 	case strings.Contains(low, "is not running") && strings.Contains(low, "gemini"):
 		return "Gemini 应用未运行，请先打开 Gemini 应用后再发送消息。", "gemini_not_running"
 	case strings.Contains(low, "context deadline exceeded") || strings.Contains(low, "timed out") || strings.Contains(low, "timeout"):

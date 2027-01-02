@@ -146,12 +146,30 @@ func (m *Manager) buildCheckResult(st State, fromCache bool) CheckResult {
 		res.Ignored = true
 	}
 	if res.HasUpdate && st.DownloadedVersion == st.LatestKnownVersion && st.DownloadedDMGPath != "" {
-		if _, err := os.Stat(st.DownloadedDMGPath); err == nil {
-			res.DownloadedDMGPath = st.DownloadedDMGPath
-			res.DownloadedReady = true
+		if m.isManagedDownloadPath(st.DownloadedDMGPath) {
+			if _, err := os.Stat(st.DownloadedDMGPath); err == nil {
+				res.DownloadedDMGPath = st.DownloadedDMGPath
+				res.DownloadedReady = true
+			}
 		}
 	}
 	return res
+}
+
+// isManagedDownloadPath verifies p resides inside m.DownloadsDir (e.g. share/updates)
+// so legacy ~/Downloads cached paths from older versions do not trigger macOS TCC
+// failures in detached hdiutil attach during auto-install.
+func (m *Manager) isManagedDownloadPath(p string) bool {
+	if strings.TrimSpace(m.DownloadsDir) == "" {
+		return true
+	}
+	base := filepath.Clean(m.DownloadsDir)
+	target := filepath.Clean(p)
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // CachedStatus reads local update-state.json without any network call.

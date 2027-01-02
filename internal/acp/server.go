@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 	"github.com/rectcircle/gemini-desktop-acp/internal/runner"
@@ -58,10 +59,11 @@ type Server struct {
 	// When paused, new session/prompt requests are immediately rejected with "用户已暂停接管，请手动恢复".
 	Takeover *takeover.Controller
 
-	outMu    sync.Mutex
-	out      io.Writer
-	sessMu   sync.Mutex
-	sessions map[string]*session
+	outMu      sync.Mutex
+	out        io.Writer
+	sessMu     sync.Mutex
+	sessions   map[string]*session
+	thoughtSeq atomic.Int64
 }
 
 // NewServer creates an ACP v1 Server.
@@ -443,11 +445,58 @@ func (s *Server) HandleRequest(ctx context.Context, method string, rawParams jso
 			OnStatus: func(status string) {
 				s.sendUpdate(sess.id, map[string]any{
 					"sessionUpdate": "agent_thought_chunk",
+					"messageId":     fmt.Sprintf("thought-%s-%d", sess.id, s.thoughtSeq.Add(1)),
 					"content": map[string]any{
 						"type": "text",
 						"text": status + "\n",
 					},
 				})
+			},
+			OnToolCall: func(ev runner.ToolCallEvent) {
+				if ev.CallID == "" {
+					return
+				}
+				if ev.Status == "in_progress" {
+					update := map[string]any{
+						"sessionUpdate": "tool_call",
+						"toolCallId":    ev.CallID,
+						"title":         ev.Title,
+						"kind":          ev.Kind,
+						"status":        "in_progress",
+					}
+					if len(ev.RawInput) > 0 {
+						update["rawInput"] = ev.RawInput
+					}
+					s.sendUpdate(sess.id, update)
+					return
+				}
+				acpStatus := "completed"
+				outText := ev.Summary
+				if ev.Status == "error" || ev.Status == "failed" {
+					acpStatus = "failed"
+					if ev.Error != "" {
+						outText = ev.Error
+					}
+				}
+				update := map[string]any{
+					"sessionUpdate": "tool_call_update",
+					"toolCallId":    ev.CallID,
+					"title":         ev.Title,
+					"kind":          ev.Kind,
+					"status":        acpStatus,
+				}
+				if outText != "" {
+					update["content"] = []map[string]any{
+						{
+							"type": "content",
+							"content": map[string]any{
+								"type": "text",
+								"text": outText,
+							},
+						},
+					}
+				}
+				s.sendUpdate(sess.id, update)
 			},
 		}
 		sess.mu.Unlock()

@@ -1,6 +1,8 @@
 package pool
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -108,3 +110,61 @@ func TestModelsCacheTTL(t *testing.T) {
 		t.Fatalf("expected stale cache hit with fresh=false, got=%+v fresh=%v err=%v", gotStale, fresh2, err)
 	}
 }
+
+func TestStoreConcurrentCrossStoreSaveSession(t *testing.T) {
+	dir := t.TempDir()
+	st1, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore 1: %v", err)
+	}
+	st2, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore 2: %v", err)
+	}
+
+	const n = 20
+	var wg sync.WaitGroup
+	errCh := make(chan error, n*2)
+	for i := 0; i < n; i++ {
+		i := i
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := st1.SaveSession(SessionRecord{
+				SessionID: fmt.Sprintf("gd-p1-%02d", i),
+				ConvID:    fmt.Sprintf("sidebar.conversation.p1-%02d", i),
+				Cwd:       "/tmp/p1",
+				Mode:      "task",
+			}); err != nil {
+				errCh <- err
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if err := st2.SaveSession(SessionRecord{
+				SessionID: fmt.Sprintf("gd-p2-%02d", i),
+				ConvID:    fmt.Sprintf("sidebar.conversation.p2-%02d", i),
+				Cwd:       "/tmp/p2",
+				Mode:      "task",
+			}); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent SaveSession error: %v", err)
+	}
+
+	for i := 0; i < n; i++ {
+		for _, p := range []string{"p1", "p2"} {
+			sid := fmt.Sprintf("gd-%s-%02d", p, i)
+			got, err := st1.GetSession(sid)
+			if err != nil || got == nil {
+				t.Fatalf("missing session %s after concurrent writes: got=%v err=%v", sid, got, err)
+			}
+		}
+	}
+}
+

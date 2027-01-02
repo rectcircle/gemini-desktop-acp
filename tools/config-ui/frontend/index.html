@@ -2138,6 +2138,7 @@
       chatActOpenGemini: '打开 Gemini 应用',
       chatActStop: '停止当前回复',
       chatActNewRetry: '新建对话重试',
+      chatActFixMCP: '前往快速设置检查 MCP',
       modelLoading: '正在加载可用模型列表...',
       modelSyncing: '正在同步可用模型列表...',
       modelRefreshing: '刷新中...',
@@ -2335,6 +2336,7 @@
       chatActOpenGemini: 'Open Gemini App',
       chatActStop: 'Stop Current Reply',
       chatActNewRetry: 'New Chat & Retry',
+      chatActFixMCP: 'Check MCP in Quick Setup',
       modelLoading: 'Loading available models...',
       modelSyncing: 'Syncing available models...',
       modelRefreshing: 'Refreshing...',
@@ -3895,6 +3897,8 @@
           inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatCancelActive()">' + escHTML(t('chatActStop')) + '</button></div>';
         } else if (m.error_code === 'disconnected') {
           inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="chatNewSession()">' + escHTML(t('chatActNewRetry')) + '</button></div>';
+        } else if (m.error_code === 'mcp_unavailable') {
+          inner += '<div style="margin-top:6px;"><button class="btn btn-sm" onclick="switchPane(\'setup\'); runRecheck();">' + escHTML(t('chatActFixMCP')) + '</button></div>';
         }
         inner += '</div>';
       }

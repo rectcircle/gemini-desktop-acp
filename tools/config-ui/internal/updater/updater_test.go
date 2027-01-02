@@ -582,3 +582,49 @@ func TestMetaBuildFieldIsAdditiveAndNotAVersionGate(t *testing.T) {
 		t.Fatalf("expected FetchRelease to parse additive build=99, got meta=%+v err=%v", relMeta, err)
 	}
 }
+
+func TestCachedStatusIgnoresLegacyDownloadsOutsideManagedDir(t *testing.T) {
+	shareDir := t.TempDir()
+	managedDir := filepath.Join(shareDir, "updates")
+	legacyDownloads := t.TempDir()
+	legacyDMG := filepath.Join(legacyDownloads, "GeminiACP-0.1.1-macos-arm64.dmg")
+	if err := os.WriteFile(legacyDMG, []byte("dmg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	managedDMG := filepath.Join(managedDir, "GeminiACP-0.1.1-macos-arm64.dmg")
+	if err := os.MkdirAll(managedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(managedDMG, []byte("dmg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager("0.1.0", shareDir, managedDir, "/Applications/Gemini ACP.app")
+	mgr.CaskroomDirs = []string{filepath.Join(shareDir, "no-brew")}
+
+	// 1. Legacy ~/Downloads path must NOT be reused as DownloadedReady.
+	if err := SaveState(mgr.StatePath, State{
+		LatestKnownVersion: "0.1.1",
+		DownloadedVersion:  "0.1.1",
+		DownloadedDMGPath:  legacyDMG,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resLegacy := mgr.CachedStatus()
+	if resLegacy.DownloadedReady || resLegacy.DownloadedDMGPath != "" {
+		t.Fatalf("expected legacy external DMG path to be ignored, got ready=%v path=%q", resLegacy.DownloadedReady, resLegacy.DownloadedDMGPath)
+	}
+
+	// 2. Managed share/updates path IS reused normally.
+	if err := SaveState(mgr.StatePath, State{
+		LatestKnownVersion: "0.1.1",
+		DownloadedVersion:  "0.1.1",
+		DownloadedDMGPath:  managedDMG,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resManaged := mgr.CachedStatus()
+	if !resManaged.DownloadedReady || resManaged.DownloadedDMGPath != managedDMG {
+		t.Fatalf("expected managed DMG path to be ready, got ready=%v path=%q", resManaged.DownloadedReady, resManaged.DownloadedDMGPath)
+	}
+}
