@@ -1,6 +1,6 @@
 # ADR-0018: tool_call 透出——进程内 observer + 跨进程审计 tailer，与 agent_thought_chunk 的边界
 
-- **状态**：Accepted
+- **状态**：Superseded by [ADR-0020](./0020-thought-chunk-unique-message-id-over-tool-call-tailer.md)（2027-01-02：经 Orca 源码与运行态 DB 实证，10 分钟 no-progress 误报根因为 `agent_thought_chunk` 未带 `messageId` 导致未触发 `journal_events` 发布；已撤回本 ADR 的 observer/tailer/作用域过滤实现，改由每条 `agent_thought_chunk` 携带独立 `messageId` 解决）
 - **日期**：2027-01-02
 - **关联提交**：`0b55dc2`（跟进台账 #7）
 - **关联模块**：`internal/mcpserver/audit.go`、`internal/runner/runner.go`、`internal/acp/server.go`

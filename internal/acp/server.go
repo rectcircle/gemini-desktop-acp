@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 	"github.com/rectcircle/gemini-desktop-acp/internal/runner"
@@ -58,10 +59,11 @@ type Server struct {
 	// When paused, new session/prompt requests are immediately rejected with "用户已暂停接管，请手动恢复".
 	Takeover *takeover.Controller
 
-	outMu    sync.Mutex
-	out      io.Writer
-	sessMu   sync.Mutex
-	sessions map[string]*session
+	outMu      sync.Mutex
+	out        io.Writer
+	sessMu     sync.Mutex
+	sessions   map[string]*session
+	thoughtSeq atomic.Int64
 }
 
 // NewServer creates an ACP v1 Server.
@@ -443,30 +445,12 @@ func (s *Server) HandleRequest(ctx context.Context, method string, rawParams jso
 			OnStatus: func(status string) {
 				s.sendUpdate(sess.id, map[string]any{
 					"sessionUpdate": "agent_thought_chunk",
+					"messageId":     fmt.Sprintf("thought-%s-%d", sess.id, s.thoughtSeq.Add(1)),
 					"content": map[string]any{
 						"type": "text",
 						"text": status + "\n",
 					},
 				})
-			},
-			OnToolCall: func(ev runner.ToolCallEvent) {
-				updateKind := "tool_call_update"
-				if ev.Status == "in_progress" || ev.Status == "pending" {
-					updateKind = "tool_call"
-				}
-				update := map[string]any{
-					"sessionUpdate": updateKind,
-					"toolCallId":    ev.ID,
-					"title":         ev.Title,
-					"kind":          ev.Kind,
-					"status":        ev.Status,
-				}
-				if ev.Summary != "" {
-					update["rawOutput"] = map[string]any{"summary": ev.Summary, "duration_ms": ev.DurationMS}
-				} else if ev.Error != "" {
-					update["rawOutput"] = map[string]any{"error": ev.Error, "duration_ms": ev.DurationMS}
-				}
-				s.sendUpdate(sess.id, update)
 			},
 		}
 		sess.mu.Unlock()

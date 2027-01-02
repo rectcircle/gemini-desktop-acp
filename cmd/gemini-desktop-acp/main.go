@@ -172,7 +172,6 @@ func runACP(ctx context.Context) error {
 	cfg.AutoApprove = autoApprove
 	cfg.LiveConfigPath = cfgPath
 	cfg.OnBeforeTurn = mcpMgr.SyncNow
-	cfg.IsMCPReused = mcpMgr.IsReused
 
 	autoPause := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_AUTO_PAUSE")) != "0"
 	tk := takeover.NewController(takeover.DefaultStatePath(stateDir), autoPause, takeover.DefaultAutoResumeSec)

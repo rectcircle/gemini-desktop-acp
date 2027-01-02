@@ -164,38 +164,33 @@ func TestSessionPromptRejectedWhileTakeoverPaused(t *testing.T) {
 	}
 }
 
-type toolCallEmittingRunner struct {
-	resp *runner.Response
+type thoughtEmittingRunner struct {
+	resp     *runner.Response
+	statuses []string
 }
 
-func (f *toolCallEmittingRunner) RunTurn(ctx context.Context, req runner.Request) (*runner.Response, error) {
-	if req.OnToolCall != nil {
-		req.OnToolCall(runner.ToolCallEvent{
-			ID:     "mcp-42",
-			Tool:   "run_shell_command",
-			Kind:   "execute",
-			Title:  "run_shell_command: go test ./...",
-			Status: "in_progress",
-		})
-		req.OnToolCall(runner.ToolCallEvent{
-			ID:         "mcp-42",
-			Tool:       "run_shell_command",
-			Kind:       "execute",
-			Title:      "run_shell_command: go test ./...",
-			Status:     "completed",
-			DurationMS: 120,
-			Summary:    "ok",
-		})
+func (f *thoughtEmittingRunner) RunTurn(ctx context.Context, req runner.Request) (*runner.Response, error) {
+	if req.OnStatus != nil {
+		for _, st := range f.statuses {
+			req.OnStatus(st)
+		}
 	}
 	return f.resp, nil
 }
 
-func TestACPSessionPromptEmitsToolCallUpdates(t *testing.T) {
+func TestACPSessionPromptEmitsUniqueMessageIDPerThoughtChunk(t *testing.T) {
 	st, err := pool.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	fr := &toolCallEmittingRunner{resp: &runner.Response{ConvID: "c1", Text: "done", Source: "result.md"}}
+	fr := &thoughtEmittingRunner{
+		resp: &runner.Response{ConvID: "c1", Text: "done", Source: "result.md"},
+		statuses: []string{
+			"Waiting for Gemini.app response (conv=c1)...",
+			"• 正在深入思考",
+			"• Gemini Local MCP：Run shell command",
+		},
+	}
 	var out bytes.Buffer
 	srv := NewServer(fr, st, &out, "gemini-4-neon", runner.ModeTask)
 
@@ -213,15 +208,47 @@ func TestACPSessionPromptEmitsToolCallUpdates(t *testing.T) {
 		t.Fatalf("session/prompt: %v", err)
 	}
 
-	raw := out.String()
-	if !strings.Contains(raw, `"sessionUpdate":"tool_call"`) {
-		t.Fatalf("expected tool_call update in ACP output, got:\n%s", raw)
+	seenIDs := map[string]struct{}{}
+	var thoughtIDs []string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var env struct {
+			Method string `json:"method"`
+			Params struct {
+				Update struct {
+					SessionUpdate string `json:"sessionUpdate"`
+					MessageID     string `json:"messageId"`
+					Content       struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(line), &env); err != nil {
+			t.Fatalf("unmarshal update line: %v", err)
+		}
+		if env.Method != "session/update" {
+			continue
+		}
+		if env.Params.Update.SessionUpdate == "tool_call" || env.Params.Update.SessionUpdate == "tool_call_update" {
+			t.Fatalf("unexpected tool_call update after revert: %s", line)
+		}
+		if env.Params.Update.SessionUpdate == "agent_thought_chunk" {
+			id := env.Params.Update.MessageID
+			if id == "" {
+				t.Fatalf("expected non-empty messageId on agent_thought_chunk, got: %s", line)
+			}
+			if _, dup := seenIDs[id]; dup {
+				t.Fatalf("expected unique messageId per agent_thought_chunk, duplicate %q in:\n%s", id, out.String())
+			}
+			seenIDs[id] = struct{}{}
+			thoughtIDs = append(thoughtIDs, id)
+		}
 	}
-	if !strings.Contains(raw, `"sessionUpdate":"tool_call_update"`) {
-		t.Fatalf("expected tool_call_update in ACP output, got:\n%s", raw)
-	}
-	if !strings.Contains(raw, `"toolCallId":"mcp-42"`) || !strings.Contains(raw, `"kind":"execute"`) {
-		t.Fatalf("expected toolCallId and kind in ACP output, got:\n%s", raw)
+	if len(thoughtIDs) != len(fr.statuses) {
+		t.Fatalf("expected %d agent_thought_chunk updates, got %d (%v)", len(fr.statuses), len(thoughtIDs), thoughtIDs)
 	}
 }
 

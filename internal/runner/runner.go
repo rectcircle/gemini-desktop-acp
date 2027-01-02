@@ -1,27 +1,22 @@
 package runner
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/rectcircle/gemini-desktop-acp/internal/ax"
 	"github.com/rectcircle/gemini-desktop-acp/internal/config"
 	"github.com/rectcircle/gemini-desktop-acp/internal/lock"
-	"github.com/rectcircle/gemini-desktop-acp/internal/mcpserver"
 	"github.com/rectcircle/gemini-desktop-acp/internal/pool"
 	"github.com/rectcircle/gemini-desktop-acp/internal/takeover"
 )
@@ -117,9 +112,6 @@ func appendTranscript(stateDir, sessionID, priorContext, userPrompt, assistantRe
 	_ = os.WriteFile(p, out, 0o600)
 }
 
-// ToolCallEvent mirrors a real-time local MCP tool call lifecycle event.
-type ToolCallEvent = mcpserver.ToolCallEvent
-
 // Config controls timeouts and behavior of the Gemini Desktop runner.
 type Config struct {
 	DefaultMode       string
@@ -139,8 +131,6 @@ type Config struct {
 	PromptLang        string                // "auto" (default), "zh", or "en"
 	LiveConfigPath    string                // When set, reloaded before every turn so Config UI saves take effect immediately.
 	OnBeforeTurn      func(context.Context) // Optional hook invoked at start of every turn (e.g. MCP port hot-rebind).
-	IsMCPReused       func() bool           // Optional check reporting whether loopback MCP is owned by another process.
-	AuditDir          string                // Optional override for MCP audit log directory (cross-process tool_call tailing).
 }
 
 func envInt(key string, fallback int) int {
@@ -220,7 +210,6 @@ func DefaultConfig() Config {
 		HubDir:            defaultHubDir(),
 		PreferredTool:     preferredTool,
 		PromptLang:        promptLang,
-		AuditDir:          mcpserver.DefaultAuditDir(),
 	}
 }
 
@@ -249,8 +238,7 @@ type Request struct {
 	Mode        string // "task" or "ask"
 	Prompt      string
 	Attachments []Attachment
-	OnStatus    func(status string)    // optional progress callback for ACP updates
-	OnToolCall  func(ev ToolCallEvent) // optional structured MCP tool call callback for ACP tool_call updates
+	OnStatus    func(status string) // optional progress callback for ACP updates
 }
 
 // Response is the completed output of one turn.
@@ -769,27 +757,12 @@ func (r *Runner) RunTurn(ctx context.Context, req Request) (*Response, error) {
 		defer func() { _ = slotLock.Release() }()
 	}
 
-	// Subscribe to live in-process MCP tool call events so ACP clients receive structured
-	// tool_call / tool_call_update notifications instead of silence during tool execution.
-	var tailer *auditLogTailer
-	if req.OnToolCall != nil {
-		unsub := mcpserver.SubscribeToolEvents(func(ev ToolCallEvent) {
-			if toolEventMatchesScope(ev, cwd, hubDir) {
-				req.OnToolCall(ev)
-			}
-		})
-		defer unsub()
-		if liveCfg.AuditDir != "" && liveCfg.IsMCPReused != nil {
-			tailer = newAuditLogTailer(liveCfg.AuditDir, cwd, hubDir, liveCfg.IsMCPReused, req.OnToolCall)
-		}
-	}
-
 	convID := req.ConvID
 	currentPrompt := payloadPrompt
 	recreatedDeleted := false
 	mcpRetried := false
 	for attempt := 0; attempt < 3; attempt++ {
-		resp, err := r.executeAttempt(turnCtx, liveCfg, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify, tailer)
+		resp, err := r.executeAttempt(turnCtx, liveCfg, req, mode, cwd, convID, currentPrompt, resultFile, stateDir, notify)
 		if err != nil {
 			// If the bound Gemini.app conversation was manually deleted by the user,
 			// recreate a fresh conversation and replay our local transcript via prior_context.md.
@@ -1000,7 +973,6 @@ func (r *Runner) executeAttempt(
 	req Request,
 	mode, cwd, convID, payloadPrompt, resultFile, stateDir string,
 	notify func(string),
-	tailer *auditLogTailer,
 ) (*Response, error) {
 	// Respect takeover pause before acquiring dispatch lock.
 	if err := r.waitIfPaused(turnCtx, notify); err != nil {
@@ -1073,9 +1045,6 @@ func (r *Runner) executeAttempt(
 			return nil, turnCtx.Err()
 
 		case <-ticker.C:
-			if tailer != nil {
-				tailer.Poll()
-			}
 			if err := r.waitIfPaused(turnCtx, notify); err != nil {
 				return nil, err
 			}
@@ -1382,125 +1351,5 @@ func recoverMismatchedResultFile(expectedResultFile, sessionID string, attemptSt
 		return "", "", false
 	}
 	return best.text, best.path, true
-}
-
-func pathWithinDir(target, dir string) bool {
-	target = strings.TrimSpace(target)
-	dir = strings.TrimSpace(dir)
-	if target == "" || dir == "" {
-		return false
-	}
-	cleanTarget := filepath.Clean(target)
-	cleanDir := filepath.Clean(dir)
-	if cleanTarget == cleanDir {
-		return true
-	}
-	return strings.HasPrefix(cleanTarget, cleanDir+string(filepath.Separator))
-}
-
-func toolEventMatchesScope(ev ToolCallEvent, cwd, hubDir string) bool {
-	if strings.TrimSpace(cwd) == "" {
-		return true
-	}
-	if strings.TrimSpace(ev.Path) == "" && strings.TrimSpace(ev.Cwd) == "" {
-		return true
-	}
-	if pathWithinDir(ev.Path, cwd) || pathWithinDir(ev.Cwd, cwd) {
-		return true
-	}
-	if hubDir != "" && (pathWithinDir(ev.Path, hubDir) || pathWithinDir(ev.Cwd, hubDir)) {
-		return true
-	}
-	return false
-}
-
-var auditTailSeq atomic.Int64
-
-// auditLogTailer tails today's MCP JSONL audit log when this process is reusing
-// another process's loopback MCP server so tool_call updates are still emitted.
-type auditLogTailer struct {
-	auditDir   string
-	cwd        string
-	hubDir     string
-	isReused   func() bool
-	onToolCall func(ToolCallEvent)
-	day        string
-	offset     int64
-}
-
-func newAuditLogTailer(auditDir, cwd, hubDir string, isReused func() bool, onToolCall func(ToolCallEvent)) *auditLogTailer {
-	day := time.Now().Format("2006-01-02")
-	var offset int64
-	if st, err := os.Stat(filepath.Join(auditDir, day+".jsonl")); err == nil && !st.IsDir() {
-		offset = st.Size()
-	}
-	return &auditLogTailer{
-		auditDir:   auditDir,
-		cwd:        cwd,
-		hubDir:     hubDir,
-		isReused:   isReused,
-		onToolCall: onToolCall,
-		day:        day,
-		offset:     offset,
-	}
-}
-
-func (t *auditLogTailer) Poll() {
-	if t == nil || t.onToolCall == nil || t.auditDir == "" {
-		return
-	}
-	if t.isReused != nil && !t.isReused() {
-		return
-	}
-	day := time.Now().Format("2006-01-02")
-	if day != t.day {
-		t.day = day
-		t.offset = 0
-	}
-	p := filepath.Join(t.auditDir, day+".jsonl")
-	f, err := os.Open(p)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if st, serr := f.Stat(); serr == nil && st.Size() < t.offset {
-		t.offset = 0
-	}
-	if _, err := f.Seek(t.offset, io.SeekStart); err != nil {
-		return
-	}
-	reader := bufio.NewReader(f)
-	for {
-		line, rerr := reader.ReadBytes('\n')
-		if len(line) > 0 && line[len(line)-1] == '\n' {
-			t.offset += int64(len(line))
-			var rec mcpserver.AuditRecord
-			if jerr := json.Unmarshal(line, &rec); jerr == nil && rec.Tool != "" {
-				status := "completed"
-				if rec.Status == "error" {
-					status = "failed"
-				}
-				ev := ToolCallEvent{
-					ID:         fmt.Sprintf("mcp-audit-%d", auditTailSeq.Add(1)),
-					Tool:       rec.Tool,
-					Kind:       mcpserver.ToolKind(rec.Tool),
-					Title:      mcpserver.FormatToolTitle(rec),
-					Status:     status,
-					Path:       rec.Path,
-					Cwd:        rec.Cwd,
-					Command:    rec.Command,
-					DurationMS: rec.DurationMS,
-					Summary:    rec.Summary,
-					Error:      rec.Error,
-				}
-				if toolEventMatchesScope(ev, t.cwd, t.hubDir) {
-					t.onToolCall(ev)
-				}
-			}
-		}
-		if rerr != nil {
-			break
-		}
-	}
 }
 
