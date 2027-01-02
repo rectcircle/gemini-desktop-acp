@@ -1,6 +1,6 @@
 # ADR-0020: 用每条 `agent_thought_chunk` 独立 `messageId` 取代 `tool_call` observer 与跨进程审计 tailer
 
-- **状态**：Accepted（取代 [ADR-0018](./0018-tool-call-visibility-observer-and-audit-tailer.md)）
+- **状态**：Accepted（取代 [ADR-0018](./0018-tool-call-visibility-observer-and-audit-tailer.md)；`messageId` 基线由 [ADR-0021](./0021-turn-id-per-turn-audit-tool-call-visibility-and-ax-progress-fix.md) 保留延续，但其「撤回后 tool_call 不可见」的过渡状态已被修订二推翻——`54dadaa` 起以全链路 `turn_id` 审计单轨恢复 tool_call 透出）
 - **日期**：2027-01-02
 - **关联模块**：`internal/acp/server.go`、`internal/acp/server_test.go`（并撤回 `0b55dc2` 中 `internal/mcpserver/audit.go`、`internal/runner/runner.go`、`cmd/gemini-desktop-acp/main.go` 的 #7 observer/tailer 代码）
 
