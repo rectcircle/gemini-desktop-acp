@@ -213,15 +213,17 @@ else
   fi
   MNT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gemini-acp-update-mnt.XXXXXX")" || fail_and_fallback "mktemp mount dir failed"
   ATTACH_OK=0
+  ATTACH_ERR=""
   for ATTEMPT in 1 2 3; do
-    if /usr/bin/hdiutil attach -nobrowse -readonly -mountpoint "$MNT_DIR" "$DMG_PATH" >/dev/null 2>&1; then
+    if ATTACH_OUT="$(/usr/bin/hdiutil attach -nobrowse -readonly -noverify -mountpoint "$MNT_DIR" "$DMG_PATH" 2>&1)"; then
       ATTACH_OK=1
       break
     fi
+    ATTACH_ERR="$ATTACH_OUT"
     sleep 0.5
   done
   if [ "$ATTACH_OK" -ne 1 ]; then
-    fail_and_fallback "hdiutil attach failed for $DMG_PATH"
+    fail_and_fallback "hdiutil attach failed for $DMG_PATH: $(printf '%s' "$ATTACH_ERR" | tr '\n' ' ')"
   fi
   if [ ! -d "$MNT_DIR/$APP_NAME" ]; then
     fail_and_fallback "mounted dmg missing $APP_NAME"
