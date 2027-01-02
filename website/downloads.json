@@ -1,13 +1,13 @@
 {
-  "version": "0.1.1",
-  "releaseUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/tag/v0.1.1",
+  "version": "0.1.2",
+  "releaseUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/tag/v0.1.2",
   "allReleasesUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases",
   "artifacts": {
-    "macosArm64Dmg": "GeminiACP-0.1.1-macos-arm64.dmg",
-    "macosArm64DmgUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.1/GeminiACP-0.1.1-macos-arm64.dmg",
-    "macosArm64DmgSha256": "a8e28afe27f05dcf0ab08da974db01a8f78395537bc0510bb18401e9d27a5c52",
-    "macosArm64Tar": "GeminiACP-0.1.1-macos-arm64.tar.gz",
-    "macosArm64TarUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.1/GeminiACP-0.1.1-macos-arm64.tar.gz",
-    "macosArm64TarSha256": "e9c7b252d24e92aa182cfcd4b67e56edf9d0275698cf460a8ef2ea5314877ac6"
+    "macosArm64Dmg": "GeminiACP-0.1.2-macos-arm64.dmg",
+    "macosArm64DmgUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.2/GeminiACP-0.1.2-macos-arm64.dmg",
+    "macosArm64DmgSha256": "2a7f54ebad96de16e6a7dad1261eaa77accb65b48b8d39d31dd13cbe6bdb8ff7",
+    "macosArm64Tar": "GeminiACP-0.1.2-macos-arm64.tar.gz",
+    "macosArm64TarUrl": "https://github.com/rectcircle/gemini-desktop-acp/releases/download/v0.1.2/GeminiACP-0.1.2-macos-arm64.tar.gz",
+    "macosArm64TarSha256": "cbc6095a924d46361b7ad6a12c90fa3497395428f22704dc75c9ab1dec5ba93d"
   }
 }

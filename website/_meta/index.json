@@ -1,7 +1,14 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2027-01-01T05:46:59Z",
+  "updatedAt": "2027-01-02T17:18:19Z",
   "releases": [
+    {
+      "version": "0.1.2",
+      "prerelease": false,
+      "publishedAt": "2027-01-02T17:18:19Z",
+      "releaseMetaPath": "/_meta/releases/0.1.2.json",
+      "build": "52"
+    },
     {
       "version": "0.1.1",
       "prerelease": false,
