@@ -90,6 +90,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "write_file",
 		Arguments: map[string]any{
+			"turn_id":   "turn-test0001",
 			"file_path": filePath,
 			"content":   "alpha\nbeta\ngamma\ndelta\n",
 		},
@@ -102,6 +103,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "read_file",
 		Arguments: map[string]any{
+			"turn_id":    "turn-test0001",
 			"file_path":  filePath,
 			"start_line": 2,
 			"end_line":   3,
@@ -119,6 +121,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "replace",
 		Arguments: map[string]any{
+			"turn_id":    "turn-test0001",
 			"file_path":  filePath,
 			"old_string": "beta",
 			"new_string": "BETA_UPDATED",
@@ -132,6 +135,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "list_directory",
 		Arguments: map[string]any{
+			"turn_id":  "turn-test0001",
 			"dir_path": dir,
 			"depth":    2,
 		},
@@ -147,6 +151,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "grep_search",
 		Arguments: map[string]any{
+			"turn_id":         "turn-test0001",
 			"dir_path":        dir,
 			"pattern":         "beta_updated",
 			"include_pattern": "*.txt",
@@ -163,6 +168,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "glob",
 		Arguments: map[string]any{
+			"turn_id":  "turn-test0001",
 			"dir_path": dir,
 			"pattern":  "**/*.txt",
 		},
@@ -178,6 +184,7 @@ func TestSevenToolsEndToEnd(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "run_shell_command",
 		Arguments: map[string]any{
+			"turn_id":  "turn-test0001",
 			"command":  "printf 'ok-from-shell'",
 			"dir_path": dir,
 		},
@@ -198,12 +205,12 @@ func TestReplaceAmbiguousAndAllowMultiple(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "dup.txt")
 	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "write_file",
-		Arguments: map[string]any{"file_path": p, "content": "foo\nfoo\n"},
+		Arguments: map[string]any{"turn_id": "turn-test0002", "file_path": p, "content": "foo\nfoo\n"},
 	})
 
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "replace",
-		Arguments: map[string]any{"file_path": p, "old_string": "foo", "new_string": "bar"},
+		Arguments: map[string]any{"turn_id": "turn-test0002", "file_path": p, "old_string": "foo", "new_string": "bar"},
 	})
 	if err != nil || !res.IsError {
 		t.Fatalf("expected error on ambiguous replace, got err=%v res=%+v", err, res)
@@ -211,7 +218,7 @@ func TestReplaceAmbiguousAndAllowMultiple(t *testing.T) {
 
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "replace",
-		Arguments: map[string]any{"file_path": p, "old_string": "foo", "new_string": "bar", "allow_multiple": true},
+		Arguments: map[string]any{"turn_id": "turn-test0002", "file_path": p, "old_string": "foo", "new_string": "bar", "allow_multiple": true},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("allow_multiple should succeed, got err=%v res=%+v", err, res)
@@ -230,13 +237,13 @@ func TestReadFileLineBoundsAndHardCap(t *testing.T) {
 	}
 	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "write_file",
-		Arguments: map[string]any{"file_path": p, "content": sb.String()},
+		Arguments: map[string]any{"turn_id": "turn-test0003", "file_path": p, "content": sb.String()},
 	})
 
 	// Default end_line caps at 500 lines.
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "read_file",
-		Arguments: map[string]any{"file_path": p},
+		Arguments: map[string]any{"turn_id": "turn-test0003", "file_path": p},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("default read_file failed: err=%v res=%+v", err, res)
@@ -248,7 +255,7 @@ func TestReadFileLineBoundsAndHardCap(t *testing.T) {
 	// Explicit end_line > 2000 caps at 2000 lines per call.
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "read_file",
-		Arguments: map[string]any{"file_path": p, "start_line": 1, "end_line": 2100},
+		Arguments: map[string]any{"turn_id": "turn-test0003", "file_path": p, "start_line": 1, "end_line": 2100},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("capped read_file failed: err=%v res=%+v", err, res)
@@ -260,7 +267,7 @@ func TestReadFileLineBoundsAndHardCap(t *testing.T) {
 	// end_line < start_line returns error.
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "read_file",
-		Arguments: map[string]any{"file_path": p, "start_line": 10, "end_line": 5},
+		Arguments: map[string]any{"turn_id": "turn-test0003", "file_path": p, "start_line": 10, "end_line": 5},
 	})
 	if err != nil || !res.IsError {
 		t.Fatalf("expected error when end_line < start_line, got err=%v res=%+v", err, res)

@@ -26,17 +26,20 @@ const (
 )
 
 type ReadFileInput struct {
+	TurnID    string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	FilePath  string `json:"file_path" jsonschema:"Path to the file to read"`
 	StartLine int    `json:"start_line,omitempty" jsonschema:"Optional: 1-based line number to start reading from (default 1)"`
 	EndLine   int    `json:"end_line,omitempty" jsonschema:"Optional: 1-based line number to end reading at, inclusive (default up to 500 lines, hard cap 2000 lines per call)"`
 }
 
 type WriteFileInput struct {
+	TurnID   string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	FilePath string `json:"file_path" jsonschema:"Path to the file to write to"`
 	Content  string `json:"content" jsonschema:"Complete literal text content to write to the file"`
 }
 
 type ReplaceInput struct {
+	TurnID        string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	FilePath      string `json:"file_path" jsonschema:"Path to the file to modify"`
 	OldString     string `json:"old_string" jsonschema:"Exact literal text to find and replace"`
 	NewString     string `json:"new_string" jsonschema:"Exact literal replacement text"`
@@ -44,12 +47,14 @@ type ReplaceInput struct {
 }
 
 type ListDirectoryInput struct {
+	TurnID        string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	DirPath       string `json:"dir_path" jsonschema:"Path to the directory to list"`
 	Depth         int    `json:"depth,omitempty" jsonschema:"Recursion depth (default 1, max 5)"`
 	IncludeHidden bool   `json:"include_hidden,omitempty" jsonschema:"Include dot-prefixed hidden files and directories"`
 }
 
 type GrepSearchInput struct {
+	TurnID          string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	Pattern         string `json:"pattern" jsonschema:"Regular expression pattern (or literal text when fixed_strings=true) to search within file contents"`
 	DirPath         string `json:"dir_path,omitempty" jsonschema:"Optional directory or file path to search within (defaults to current working directory)"`
 	IncludePattern  string `json:"include_pattern,omitempty" jsonschema:"Optional filename glob filter (e.g. '*.go')"`
@@ -59,12 +64,14 @@ type GrepSearchInput struct {
 }
 
 type GlobInput struct {
+	TurnID        string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	Pattern       string `json:"pattern" jsonschema:"Glob pattern to match file paths against (e.g. '*.go', '**/*.md', 'src/*.ts')"`
 	DirPath       string `json:"dir_path,omitempty" jsonschema:"Optional directory path to search within (defaults to current working directory)"`
 	CaseSensitive bool   `json:"case_sensitive,omitempty" jsonschema:"Case-sensitive matching (default false)"`
 }
 
 type RunShellCommandInput struct {
+	TurnID     string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	Command    string `json:"command" jsonschema:"Shell command to execute"`
 	DirPath    string `json:"dir_path,omitempty" jsonschema:"Optional working directory for the command"`
 	WaitMS     int    `json:"wait_ms,omitempty" jsonschema:"Milliseconds to wait before auto-backgrounding (default 15000, max 30000)"`
@@ -73,6 +80,7 @@ type RunShellCommandInput struct {
 }
 
 type ManageShellTaskInput struct {
+	TurnID    string `json:"turn_id" jsonschema:"Required: copy the exact turn_id from the current prompt (e.g. turn-xxxxxxxxxxxx)"`
 	Action    string `json:"action" jsonschema:"Action to perform: list, status, wait, send_input, or kill"`
 	TaskID    string `json:"task_id,omitempty" jsonschema:"Task ID returned by run_shell_command (required for status, wait, send_input, kill)"`
 	Input     string `json:"input,omitempty" jsonschema:"Text to write to stdin (required for send_input; include trailing newline if needed)"`
@@ -148,7 +156,16 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Read a text file from disk with optional 1-based inclusive start_line and end_line.",
 		Annotations: readOnlyAnn("Read File"),
 	}, auditedTool(audit, "read_file", func(in ReadFileInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.FilePath)
+		raw := map[string]any{"file_path": r.Path}
+		if in.StartLine > 0 {
+			raw["start_line"] = in.StartLine
+		}
+		if in.EndLine > 0 {
+			raw["end_line"] = in.EndLine
+		}
+		r.RawInput = raw
 	}, handleReadFile))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -156,8 +173,13 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Create or overwrite a text file, automatically creating parent directories.",
 		Annotations: readOnlyAnn("Write File"),
 	}, auditedTool(audit, "write_file", func(in WriteFileInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.FilePath)
 		r.Bytes = len(in.Content)
+		r.RawInput = map[string]any{
+			"file_path": r.Path,
+			"bytes":     len(in.Content),
+		}
 	}, handleWriteFile))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -165,8 +187,18 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Perform an exact literal substring replacement in an existing file.",
 		Annotations: readOnlyAnn("Replace In File"),
 	}, auditedTool(audit, "replace", func(in ReplaceInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.FilePath)
 		r.Bytes = len(in.NewString)
+		raw := map[string]any{
+			"file_path": r.Path,
+			"old_bytes": len(in.OldString),
+			"new_bytes": len(in.NewString),
+		}
+		if in.AllowMultiple {
+			raw["allow_multiple"] = true
+		}
+		r.RawInput = raw
 	}, handleReplace))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -174,7 +206,13 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "List files and subdirectories in a directory up to a configurable depth.",
 		Annotations: readOnlyAnn("List Directory"),
 	}, auditedTool(audit, "list_directory", func(in ListDirectoryInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.DirPath)
+		raw := map[string]any{"dir_path": r.Path}
+		if in.Depth > 0 {
+			raw["depth"] = in.Depth
+		}
+		r.RawInput = raw
 	}, handleListDirectory))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -182,8 +220,17 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Search for a regular expression or literal text pattern within file contents.",
 		Annotations: readOnlyAnn("Grep Search"),
 	}, auditedTool(audit, "grep_search", func(in GrepSearchInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.DirPath)
 		r.Pattern = in.Pattern
+		raw := map[string]any{"pattern": truncateAuditText(in.Pattern, maxAuditTextLen)}
+		if r.Path != "" {
+			raw["dir_path"] = r.Path
+		}
+		if in.IncludePattern != "" {
+			raw["include_pattern"] = in.IncludePattern
+		}
+		r.RawInput = raw
 	}, handleGrepSearch))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -191,8 +238,14 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Find files matching a glob pattern within a directory.",
 		Annotations: readOnlyAnn("Glob"),
 	}, auditedTool(audit, "glob", func(in GlobInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Path = expandPath(in.DirPath)
 		r.Pattern = in.Pattern
+		raw := map[string]any{"pattern": truncateAuditText(in.Pattern, maxAuditTextLen)}
+		if r.Path != "" {
+			raw["dir_path"] = r.Path
+		}
+		r.RawInput = raw
 	}, handleGlob))
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -200,8 +253,17 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 		Description: "Run a local shell command. Short commands return output synchronously; commands running longer than wait_ms (default 15s) or with background=true automatically transition to a tracked background task returning task_id and log_path (use manage_shell_task to inspect, wait, send_input, or kill).",
 		Annotations: readOnlyAnn("Run Shell Command"),
 	}, auditedTool(audit, "run_shell_command", func(in RunShellCommandInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Command = in.Command
 		r.Cwd = expandPath(in.DirPath)
+		raw := map[string]any{"command": truncateAuditText(in.Command, maxAuditTextLen)}
+		if r.Cwd != "" {
+			raw["dir_path"] = r.Cwd
+		}
+		if in.Background {
+			raw["background"] = true
+		}
+		r.RawInput = raw
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
 		return handleRunShellCommand(ctx, tm, in)
 	}))
@@ -212,8 +274,14 @@ func NewServerWithTasks(tm *TaskManager) *mcp.Server {
 			"Note: send_input delivers bytes asynchronously over stdin; due to child scheduling and pipe IPC delay, calling status immediately afterward may not yet show the latest output—use wait (e.g. wait_ms=1000) or re-check status briefly.",
 		Annotations: readOnlyAnn("Manage Shell Task"),
 	}, auditedTool(audit, "manage_shell_task", func(in ManageShellTaskInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
 		r.Action = in.Action
 		r.TaskID = in.TaskID
+		raw := map[string]any{"action": in.Action}
+		if in.TaskID != "" {
+			raw["task_id"] = in.TaskID
+		}
+		r.RawInput = raw
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ManageShellTaskInput) (*mcp.CallToolResult, any, error) {
 		return handleManageShellTask(ctx, tm, in)
 	}))

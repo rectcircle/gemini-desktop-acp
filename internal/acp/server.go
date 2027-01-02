@@ -452,6 +452,52 @@ func (s *Server) HandleRequest(ctx context.Context, method string, rawParams jso
 					},
 				})
 			},
+			OnToolCall: func(ev runner.ToolCallEvent) {
+				if ev.CallID == "" {
+					return
+				}
+				if ev.Status == "in_progress" {
+					update := map[string]any{
+						"sessionUpdate": "tool_call",
+						"toolCallId":    ev.CallID,
+						"title":         ev.Title,
+						"kind":          ev.Kind,
+						"status":        "in_progress",
+					}
+					if len(ev.RawInput) > 0 {
+						update["rawInput"] = ev.RawInput
+					}
+					s.sendUpdate(sess.id, update)
+					return
+				}
+				acpStatus := "completed"
+				outText := ev.Summary
+				if ev.Status == "error" || ev.Status == "failed" {
+					acpStatus = "failed"
+					if ev.Error != "" {
+						outText = ev.Error
+					}
+				}
+				update := map[string]any{
+					"sessionUpdate": "tool_call_update",
+					"toolCallId":    ev.CallID,
+					"title":         ev.Title,
+					"kind":          ev.Kind,
+					"status":        acpStatus,
+				}
+				if outText != "" {
+					update["content"] = []map[string]any{
+						{
+							"type": "content",
+							"content": map[string]any{
+								"type": "text",
+								"text": outText,
+							},
+						},
+					}
+				}
+				s.sendUpdate(sess.id, update)
+			},
 		}
 		sess.mu.Unlock()
 

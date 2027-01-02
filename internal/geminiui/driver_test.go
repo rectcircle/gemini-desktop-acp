@@ -927,6 +927,40 @@ func TestConvStatusDriftingActiveConvDiscardsStaleProgress(t *testing.T) {
 	}
 }
 
+func TestExtractLatestProgressStepsIgnoresHeadingInsideAssistantRow(t *testing.T) {
+	m := newMockTransport()
+	m.windows = []string{"mw"}
+	m.addNode("", ax.NodeInfo{Ref: "mw", Role: "AXWindow", Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "sb_mine", Role: "AXButton", ID: "sidebar.conversation.c_live", Desc: "系统分析，正在生成", Selected: true, Enabled: true})
+	m.addNode("mw", ax.NodeInfo{Ref: "stop_btn", Role: "AXButton", Desc: "停止生成", Enabled: true})
+
+	// Row 0: real user prompt row carrying userMessage.* identifier.
+	m.addNode("mw", ax.NodeInfo{Ref: "row_user", Role: "AXRow", Enabled: true})
+	m.addNode("row_user", ax.NodeInfo{Ref: "user_hd", Role: "AXHeading", ID: "userMessage.expandButton-userMessage.expandButton", Desc: "分析系统情况", Enabled: true})
+
+	// Row 1: live assistant thinking row that ALSO contains an AXHeading (without userMessage.*).
+	// Previously this tricked lastUserIdx into pointing at row_asst and skipping all live steps.
+	m.addNode("mw", ax.NodeInfo{Ref: "row_asst", Role: "AXRow", Enabled: true})
+	m.addNode("row_asst", ax.NodeInfo{Ref: "asst_hd", Role: "AXHeading", Title: "正在深入思考", Enabled: true})
+	m.addNode("row_asst", ax.NodeInfo{Ref: "step_1", Role: "AXStaticText", Value: "收集你的系统运行状态", Enabled: true})
+	m.addNode("row_asst", ax.NodeInfo{Ref: "step_2", Role: "AXStaticText", Value: "Gemini Local MCP：Run shell command", Enabled: true})
+
+	// Row 2: empty trailing row.
+	m.addNode("mw", ax.NodeInfo{Ref: "row_tail", Role: "AXRow", Enabled: true})
+
+	d := newFastDriver(m)
+	res, err := d.ConvStatus(context.Background(), "c_live", false, false)
+	if err != nil {
+		t.Fatalf("ConvStatus: %v", err)
+	}
+	if len(res.ProgressSteps) < 2 {
+		t.Fatalf("expected live progress steps from assistant row despite AXHeading, got: %v", res.ProgressSteps)
+	}
+	if res.ProgressSteps[0] != "收集你的系统运行状态" || res.ProgressSteps[1] != "Gemini Local MCP：Run shell command" {
+		t.Fatalf("unexpected progress steps: %v", res.ProgressSteps)
+	}
+}
+
 func TestReadReplyRefusesToCopyWhenSwitchFails(t *testing.T) {
 	m := newMockTransport()
 	m.windows = []string{"mw"}

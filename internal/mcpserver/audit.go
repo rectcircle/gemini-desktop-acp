@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,24 +16,99 @@ import (
 
 const (
 	auditRetentionDays = 14
-	maxAuditTextLen    = 240
+	maxAuditTextLen    = 1600
 )
 
-// AuditRecord is one NDJSON line recording a local MCP tool execution.
+var auditCallSeq atomic.Int64
+
+// AuditRecord is one NDJSON line recording a local MCP tool execution lifecycle event.
 type AuditRecord struct {
-	Timestamp  string `json:"ts"`
-	Tool       string `json:"tool"`
-	Path       string `json:"path,omitempty"`
-	Command    string `json:"command,omitempty"`
-	Cwd        string `json:"cwd,omitempty"`
-	Pattern    string `json:"pattern,omitempty"`
-	Action     string `json:"action,omitempty"`
-	TaskID     string `json:"task_id,omitempty"`
-	Bytes      int    `json:"bytes,omitempty"`
-	Status     string `json:"status"` // "ok" or "error"
-	DurationMS int64  `json:"duration_ms"`
-	Summary    string `json:"summary,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Timestamp  string         `json:"ts"`
+	CallID     string         `json:"call_id,omitempty"`
+	TurnID     string         `json:"turn_id,omitempty"`
+	Tool       string         `json:"tool"`
+	Kind       string         `json:"kind,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	Path       string         `json:"path,omitempty"`
+	Command    string         `json:"command,omitempty"`
+	Cwd        string         `json:"cwd,omitempty"`
+	Pattern    string         `json:"pattern,omitempty"`
+	Action     string         `json:"action,omitempty"`
+	TaskID     string         `json:"task_id,omitempty"`
+	Bytes      int            `json:"bytes,omitempty"`
+	RawInput   map[string]any `json:"raw_input,omitempty"`
+	Status     string         `json:"status"` // "in_progress", "ok", or "error"
+	DurationMS int64          `json:"duration_ms,omitempty"`
+	Summary    string         `json:"summary,omitempty"`
+	Error      string         `json:"error,omitempty"`
+}
+
+// IsValidTurnID validates that turnID is a safe single path segment (no slashes or traversal).
+func IsValidTurnID(turnID string) bool {
+	if len(turnID) < 4 || len(turnID) > 64 {
+		return false
+	}
+	for i := 0; i < len(turnID); i++ {
+		c := turnID[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// TurnAuditPath returns the per-turn JSONL audit file path under auditDir.
+func TurnAuditPath(auditDir, turnID string) string {
+	return filepath.Join(auditDir, "turns", turnID+".jsonl")
+}
+
+// ToolKind maps a local MCP tool name to the ACP tool_call kind vocabulary.
+func ToolKind(tool string) string {
+	switch tool {
+	case "read_file", "list_directory":
+		return "read"
+	case "write_file", "replace":
+		return "edit"
+	case "grep_search", "glob":
+		return "search"
+	case "run_shell_command", "manage_shell_task":
+		return "execute"
+	default:
+		return "other"
+	}
+}
+
+// FormatToolTitle builds a concise human-readable action title for an MCP tool call.
+// Primary arguments (command/file_path/pattern) are intentionally omitted here because
+// ACP clients (such as Orca) render rawInput alongside title on the same row.
+func FormatToolTitle(rec AuditRecord) string {
+	switch rec.Tool {
+	case "read_file":
+		return "Read file"
+	case "write_file":
+		return "Write file"
+	case "replace":
+		return "Edit file"
+	case "list_directory":
+		return "List directory"
+	case "grep_search":
+		return "Grep search"
+	case "glob":
+		return "Glob"
+	case "run_shell_command":
+		return "Run shell command"
+	case "manage_shell_task":
+		if rec.Action != "" {
+			return "Shell task (" + rec.Action + ")"
+		}
+		return "Manage shell task"
+	default:
+		if rec.Tool != "" {
+			return rec.Tool
+		}
+		return "MCP tool"
+	}
 }
 
 // AuditLogger appends daily JSONL audit logs with 0600 permissions and automatic retention pruning.
@@ -101,8 +177,10 @@ func (l *AuditLogger) warnWriteError(err error) {
 	})
 }
 
-// Record appends rec as one JSON line to today's audit log file. Errors are best-effort
-// and emit at most one stderr warning so they never disrupt MCP tool execution.
+// Record appends rec as one JSON line. When rec.TurnID is a valid turn ID, it writes
+// to <dir>/turns/<turn_id>.jsonl (per-turn isolated, no midnight rollover); otherwise it
+// falls back to <dir>/YYYY-MM-DD.jsonl. Errors are best-effort and emit at most one
+// stderr warning so they never disrupt MCP tool execution.
 func (l *AuditLogger) Record(rec AuditRecord) {
 	if l == nil || strings.TrimSpace(l.dir) == "" {
 		return
@@ -110,6 +188,12 @@ func (l *AuditLogger) Record(rec AuditRecord) {
 	now := l.now()
 	if rec.Timestamp == "" {
 		rec.Timestamp = now.Format(time.RFC3339)
+	}
+	if rec.Kind == "" {
+		rec.Kind = ToolKind(rec.Tool)
+	}
+	if rec.Title == "" {
+		rec.Title = FormatToolTitle(rec)
 	}
 	rec.Summary = truncateAuditText(rec.Summary, maxAuditTextLen)
 	rec.Error = truncateAuditText(rec.Error, maxAuditTextLen)
@@ -124,12 +208,20 @@ func (l *AuditLogger) Record(rec AuditRecord) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if err := os.MkdirAll(l.dir, 0o700); err != nil {
+	day := now.Format("2006-01-02")
+	var targetDir, logPath string
+	if IsValidTurnID(rec.TurnID) {
+		targetDir = filepath.Join(l.dir, "turns")
+		logPath = TurnAuditPath(l.dir, rec.TurnID)
+	} else {
+		targetDir = l.dir
+		logPath = filepath.Join(l.dir, day+".jsonl")
+	}
+
+	if err := os.MkdirAll(targetDir, 0o700); err != nil {
 		l.warnWriteError(err)
 		return
 	}
-	day := now.Format("2006-01-02")
-	logPath := filepath.Join(l.dir, day+".jsonl")
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		l.warnWriteError(err)
@@ -155,18 +247,28 @@ func (l *AuditLogger) pruneOldLocked(now time.Time) {
 	if l.retentionDay <= 0 {
 		return
 	}
-	cutoff := now.AddDate(0, 0, -l.retentionDay).Format("2006-01-02")
-	entries, err := os.ReadDir(l.dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
-			continue
+	cutoffTime := now.AddDate(0, 0, -l.retentionDay)
+	cutoff := cutoffTime.Format("2006-01-02")
+	if entries, err := os.ReadDir(l.dir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			stem := strings.TrimSuffix(e.Name(), ".jsonl")
+			if len(stem) == 10 && stem < cutoff {
+				_ = os.Remove(filepath.Join(l.dir, e.Name()))
+			}
 		}
-		stem := strings.TrimSuffix(e.Name(), ".jsonl")
-		if len(stem) == 10 && stem < cutoff {
-			_ = os.Remove(filepath.Join(l.dir, e.Name()))
+	}
+	turnsDir := filepath.Join(l.dir, "turns")
+	if entries, err := os.ReadDir(turnsDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			if info, ierr := e.Info(); ierr == nil && info.ModTime().Before(cutoffTime) {
+				_ = os.Remove(filepath.Join(turnsDir, e.Name()))
+			}
 		}
 	}
 }
@@ -177,15 +279,6 @@ func truncateAuditText(s string, max int) string {
 		return s
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if idx := strings.IndexByte(s, '\n'); idx >= 0 && idx < max {
-		// Keep first line for concise summary, appending ellipsis if multiline.
-		rest := strings.TrimSpace(s[idx+1:])
-		if rest != "" {
-			s = strings.TrimSpace(s[:idx]) + " ..."
-		} else {
-			s = strings.TrimSpace(s[:idx])
-		}
-	}
 	r := []rune(s)
 	if len(r) > max {
 		return string(r[:max]) + "..."
@@ -210,26 +303,42 @@ func auditedTool[In any](
 	fn func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, any, error),
 ) func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, any, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		start := time.Now()
-		res, out, err := fn(ctx, req, in)
-		rec := AuditRecord{
-			Tool:       toolName,
-			Status:     "ok",
-			DurationMS: time.Since(start).Milliseconds(),
+		base := AuditRecord{
+			Tool: toolName,
+			Kind: ToolKind(toolName),
 		}
 		if populate != nil {
-			populate(in, &rec)
+			populate(in, &base)
 		}
+		base.Title = FormatToolTitle(base)
+		hasTurn := IsValidTurnID(base.TurnID)
+		if hasTurn {
+			base.CallID = fmt.Sprintf("tc-%s-%d", base.TurnID, auditCallSeq.Add(1))
+			startRec := base
+			startRec.Status = "in_progress"
+			logger.Record(startRec)
+		}
+
+		start := time.Now()
+		res, out, err := fn(ctx, req, in)
+
+		endRec := base
+		endRec.Status = "ok"
+		endRec.DurationMS = time.Since(start).Milliseconds()
 		if err != nil {
-			rec.Status = "error"
-			rec.Error = err.Error()
+			endRec.Status = "error"
+			endRec.Error = err.Error()
 		} else if res != nil && res.IsError {
-			rec.Status = "error"
-			rec.Error = extractResultText(res)
+			endRec.Status = "error"
+			endRec.Error = extractResultText(res)
 		} else {
-			rec.Summary = extractResultText(res)
+			endRec.Summary = extractResultText(res)
 		}
-		logger.Record(rec)
+		// Keep raw_input on the start record; omit redundant copy on completion for per-turn logs.
+		if hasTurn {
+			endRec.RawInput = nil
+		}
+		logger.Record(endRec)
 		return res, out, err
 	}
 }

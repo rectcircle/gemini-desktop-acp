@@ -102,3 +102,76 @@ func TestAuditLoggerWarnsOnceOnWriteFailure(t *testing.T) {
 	}
 }
 
+func TestAuditLoggerPerTurnIsolationAndPruning(t *testing.T) {
+	dir := t.TempDir()
+	turnsDir := filepath.Join(dir, "turns")
+	if err := os.MkdirAll(turnsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	expiredTurn := filepath.Join(turnsDir, "turn-oldexpired01.jsonl")
+	if err := os.WriteFile(expiredTurn, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().AddDate(0, 0, -20)
+	if err := os.Chtimes(expiredTurn, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := NewAuditLogger(dir)
+	wrapped := auditedTool(logger, "run_shell_command", func(in RunShellCommandInput, r *AuditRecord) {
+		r.TurnID = strings.TrimSpace(in.TurnID)
+		r.Command = in.Command
+		r.RawInput = map[string]any{"command": in.Command}
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in RunShellCommandInput) (*mcp.CallToolResult, any, error) {
+		return textResult("exit_code: 0\nhello"), nil, nil
+	})
+
+	// Valid turn_id writes in_progress + ok to turns/<turn_id>.jsonl.
+	if _, _, err := wrapped(context.Background(), nil, RunShellCommandInput{TurnID: "turn-abc12345", Command: "echo hi"}); err != nil {
+		t.Fatalf("wrapped valid turn_id failed: %v", err)
+	}
+	turnFile := TurnAuditPath(dir, "turn-abc12345")
+	raw, err := os.ReadFile(turnFile)
+	if err != nil {
+		t.Fatalf("expected turn audit file %s: %v", turnFile, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 lifecycle lines (in_progress + ok), got %d:\n%s", len(lines), string(raw))
+	}
+	var startRec, endRec AuditRecord
+	if err := json.Unmarshal([]byte(lines[0]), &startRec); err != nil {
+		t.Fatalf("unmarshal start record: %v", err)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &endRec); err != nil {
+		t.Fatalf("unmarshal end record: %v", err)
+	}
+	if startRec.Status != "in_progress" || endRec.Status != "ok" {
+		t.Fatalf("unexpected statuses: start=%q end=%q", startRec.Status, endRec.Status)
+	}
+	if startRec.CallID == "" || startRec.CallID != endRec.CallID {
+		t.Fatalf("expected matching non-empty call_id, got start=%q end=%q", startRec.CallID, endRec.CallID)
+	}
+	if startRec.RawInput["command"] != "echo hi" || endRec.RawInput != nil {
+		t.Fatalf("expected raw_input only on start record, got start=%v end=%v", startRec.RawInput, endRec.RawInput)
+	}
+	if startRec.Title != "Run shell command" {
+		t.Fatalf("expected clean action title without duplicated command, got %q", startRec.Title)
+	}
+	if endRec.Summary != "exit_code: 0\nhello" {
+		t.Fatalf("expected multiline summary preserved without first-newline truncation, got %q", endRec.Summary)
+	}
+	if _, err := os.Stat(expiredTurn); !os.IsNotExist(err) {
+		t.Fatalf("expected expired turn audit file %s to be pruned", expiredTurn)
+	}
+
+	// Invalid/traversal turn_id degrades gracefully to daily YYYY-MM-DD.jsonl without failing execution.
+	if _, _, err := wrapped(context.Background(), nil, RunShellCommandInput{TurnID: "../escape", Command: "pwd"}); err != nil {
+		t.Fatalf("wrapped invalid turn_id should degrade gracefully: %v", err)
+	}
+	dailyFile := filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl")
+	if _, err := os.Stat(dailyFile); err != nil {
+		t.Fatalf("expected fallback daily audit file %s: %v", dailyFile, err)
+	}
+}
+

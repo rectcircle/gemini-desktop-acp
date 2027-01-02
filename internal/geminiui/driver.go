@@ -1952,6 +1952,12 @@ func (d *Driver) dispatchOrContinue(ctx context.Context, convID, prompt string, 
 			}
 			return res, fmt.Errorf("%s", res.Error)
 		}
+		// Ensure the newly created sidebar row is marked AXSelected so subsequent
+		// 1.5s ConvStatus polls recognize it as isCurrentConv immediately instead
+		// of waiting for BgInspectInterval. Best-effort: never fail a submitted turn.
+		if _, selected, _, _ := d.sidebarSelectionState(ctx, mw.Ref, activeConv); !selected {
+			_ = d.selectConversation(ctx, mw.Ref, activeConv)
+		}
 	}
 
 	return &ax.Result{
@@ -1981,18 +1987,37 @@ func (d *Driver) extractLatestProgressSteps(ctx context.Context, mwRef string) [
 		return nil
 	}
 
-	// Locate the last user prompt row (contains AXHeading) and inspect only subsequent assistant rows.
+	// Locate the last user prompt row via Gemini.app's dedicated "userMessage.*"
+	// identifier so an AXHeading inside an active assistant thinking row is never
+	// mistaken for a user prompt row. Fall back to AXHeading only when no
+	// userMessage.* row exists in the AX tree.
 	lastUserIdx := -1
+	lastHeadingIdx := -1
 	for idx, row := range rows {
-		headings, _ := d.ax.Query(ctx, ax.QueryOpts{
+		userNodes, _ := d.ax.Query(ctx, ax.QueryOpts{
 			RootRef:  row.Ref,
 			MaxDepth: 6,
 			Limit:    1,
-			Match:    ax.QueryMatch{Roles: []string{"AXHeading"}},
+			Match:    ax.QueryMatch{IDPrefix: "userMessage."},
 		})
-		if len(headings) > 0 {
+		if len(userNodes) > 0 {
 			lastUserIdx = idx
+			continue
 		}
+		if lastUserIdx < 0 {
+			headings, _ := d.ax.Query(ctx, ax.QueryOpts{
+				RootRef:  row.Ref,
+				MaxDepth: 6,
+				Limit:    1,
+				Match:    ax.QueryMatch{Roles: []string{"AXHeading"}},
+			})
+			if len(headings) > 0 {
+				lastHeadingIdx = idx
+			}
+		}
+	}
+	if lastUserIdx < 0 {
+		lastUserIdx = lastHeadingIdx
 	}
 	startIdx := lastUserIdx + 1
 	if lastUserIdx < 0 {

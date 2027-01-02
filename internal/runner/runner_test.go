@@ -581,7 +581,7 @@ func TestRunnerDoneReplyRecoversHallucinatedSplicedTaskID(t *testing.T) {
 		Prompt:    "test spliced task id recovery",
 		OnStatus: func(s string) {
 			if !splicedWritten && strings.Contains(s, "Waiting for Gemini.app response") {
-				re := regexp.MustCompile(`(/[^\s（]+/(t-[0-9a-f]+)/result\.md)`)
+				re := regexp.MustCompile(`(/[^\s（]+/(turn-[0-9a-f]+)/result\.md)`)
 				if match := re.FindStringSubmatch(drv.lastPrompt); len(match) > 2 {
 					splicedWritten = true
 					actualID := match[2]
@@ -941,6 +941,72 @@ func TestRunnerReadReplyTimeoutReleasesLock(t *testing.T) {
 		t.Fatalf("expected dispatch.lock to be released after ReadReply timeout (ok=%v err=%v)", ok, lerr)
 	}
 	_ = fl.Release()
+}
+
+func TestRunnerTailsPerTurnAuditEventsIsolated(t *testing.T) {
+	st, err := pool.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	auditDir := t.TempDir()
+	hubDir := t.TempDir()
+	drv := &mockDriver{
+		writeResultMD: true,
+		replyText:     "done with tools",
+	}
+	cfg := DefaultConfig()
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.DispatchCooldown = 0
+	cfg.HubDir = hubDir
+	cfg.AuditDir = auditDir
+
+	r := New(drv, st, cfg)
+	var events []ToolCallEvent
+	wroteEvents := false
+	resp, err := r.RunTurn(context.Background(), Request{
+		SessionID: "sess-tool-tail",
+		Cwd:       t.TempDir(),
+		Mode:      ModeTask,
+		Prompt:    "run a tool",
+		OnStatus: func(s string) {
+			if !wroteEvents && strings.Contains(s, "Waiting for Gemini.app response") {
+				re := regexp.MustCompile(`turn-[0-9a-f]+`)
+				turnID := re.FindString(drv.lastPrompt)
+				if turnID == "" {
+					return
+				}
+				wroteEvents = true
+				turnsDir := filepath.Join(auditDir, "turns")
+				_ = os.MkdirAll(turnsDir, 0o700)
+				// Foreign turn file must never leak into this turn.
+				_ = os.WriteFile(filepath.Join(turnsDir, "turn-foreign999999.jsonl"),
+					[]byte(`{"call_id":"tc-foreign-1","turn_id":"turn-foreign999999","tool":"read_file","kind":"read","title":"Read secret","status":"in_progress"}`+"\n"), 0o600)
+				// Own turn file with in_progress + ok.
+				ownPath := filepath.Join(turnsDir, turnID+".jsonl")
+				content := `{"call_id":"tc-own-1","turn_id":"` + turnID + `","tool":"run_shell_command","kind":"execute","title":"Run: ls","raw_input":{"command":"ls"},"status":"in_progress"}` + "\n" +
+					`{"call_id":"tc-own-1","turn_id":"` + turnID + `","tool":"run_shell_command","kind":"execute","title":"Run: ls","status":"ok","duration_ms":12,"summary":"exit_code: 0"}` + "\n"
+				_ = os.WriteFile(ownPath, []byte(content), 0o600)
+			}
+		},
+		OnToolCall: func(ev ToolCallEvent) {
+			events = append(events, ev)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if resp == nil || resp.Text == "" {
+		t.Fatalf("unexpected resp: %+v", resp)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected 2 isolated tool events, got %d: %+v", len(events), events)
+	}
+	if events[0].CallID != "tc-own-1" || events[0].Status != "in_progress" {
+		t.Fatalf("unexpected first event: %+v", events[0])
+	}
+	if events[1].CallID != "tc-own-1" || events[1].Status != "ok" || events[1].DurationMS != 12 {
+		t.Fatalf("unexpected second event: %+v", events[1])
+	}
 }
 
 

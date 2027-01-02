@@ -24,3 +24,4 @@
 | [0018](./0018-tool-call-visibility-observer-and-audit-tailer.md) | tool_call 透出——进程内 observer + 跨进程审计 tailer，与 agent_thought_chunk 的边界 | Superseded by 0020 | `internal/mcpserver/audit.go`, `internal/runner/runner.go`, `internal/acp/server.go` |
 | [0019](./0019-e2e-gate-exemption-and-release-backfill.md) | E2E 门禁豁免口径——先 commit、发版前补真实 GUI E2E | Accepted | 流程决策 |
 | [0020](./0020-thought-chunk-unique-message-id-over-tool-call-tailer.md) | 用每条 `agent_thought_chunk` 独立 `messageId` 取代 `tool_call` observer 与跨进程审计 tailer | Accepted | `internal/acp/server.go` |
+| [0021](./0021-turn-id-per-turn-audit-tool-call-visibility-and-ax-progress-fix.md) | 全链路 `turn_id` 复用审计单轨透出 `tool_call` 与 AX 实时思考进度修复 | Accepted | `internal/mcpserver`, `internal/runner`, `internal/acp`, `internal/geminiui` |
